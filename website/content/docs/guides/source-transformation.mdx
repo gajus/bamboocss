@@ -207,10 +207,25 @@ cx(base, variant === 'secondary' && secondary, variant === 'ghost' && ghost, ful
 ```
 
 Up to thirty-two combinations a value can reach are compiled this way — five independent conditions, or more that
-compare one value with different literals; a call with more, a condition that reads a Bamboo import or a recipe, or a
-binding that is not a `const` whose call is static stays the runtime `cx` it was written as, which keeps the last class
-per property and conditions, so the later argument still wins. A component choosing between that many styles is better
-written as a recipe.
+compare one value with different literals. Past that, conditions that set properties no other condition sets are
+compiled apart. The call is split into the classes no condition changes and, per group of conditions that set a property
+in common, the classes each of the group's answers gives, each written once into a table the module declares. The
+groups' ternaries choose a number, and `cxJoin`, which the plugin serves with the rest of what compiled code calls,
+joins the table's strings for it once and returns that string again whenever the number comes back:
+
+```tsx
+cx(base, active && raised, size === 'sm' && small, size === 'lg' && large, wide && full, dense && tight, muted && soft)
+// compiles to: cxJoin(table, ((active) ? 0 : 1) + 2 * (/* size */ …) + 6 * ((wide) ? 0 : 1) + …)
+```
+
+Each group asks its own conditions, so a call compiled this way asks a condition the others have decided where written
+out whole it would not, which only a condition that runs nothing but reads can be. A call with a condition that could
+run something is not split, and neither is one passing a class through as written.
+
+A call with a group of more than thirty-two combinations, or that does not split, a condition that reads a Bamboo import
+or a recipe, or a binding that is not a `const` whose call is static stays the runtime `cx` it was written as, which
+keeps the last class per property and conditions, so the later argument still wins. A component choosing between that
+many styles is better written as a recipe.
 
 For a finite dynamic recipe plus static Bamboo styles, the static styles are composed into every decision-table leaf.
 

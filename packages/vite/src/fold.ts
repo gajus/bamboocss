@@ -15,6 +15,7 @@ import MagicString from 'magic-string'
 import {
   AMBIGUOUS,
   collectRecipeConfigs,
+  CX_JOIN_HELPER,
   ensureRecipeHelperImport,
   type HelperInsert,
   lowerRecipeCall,
@@ -143,6 +144,9 @@ export interface FoldResult {
    * merged, so where two set one property the stylesheet's order decides. No class string the
    * compiler writes holds them together, so this is what tells the per-chunk split to keep such
    * a pair in one sheet, where they keep the order the unsplit sheet gives them.
+   *
+   * A `cx()` compiled in segments (`cxJoin`) says the same of its own: the constant classes with
+   * each answer, and each answer with each of another group's, which `cxJoin` joins at runtime.
    */
   joinGroups?: string[]
 }
@@ -332,9 +336,12 @@ const countCxCombinations = <C>(items: CxItem<C>[], limit: number, known: CxKnow
   )
 }
 
+/** A leaf as `writeCxBranches` writes it with no parentheses around it: a string or a number. */
+const LITERAL_LEAF = /^(?:"|\d)/
+
 /**
- * A ternary choosing between the class strings `items` compose to, one per combination of answers
- * a value can reach.
+ * A ternary choosing between what `leaf` writes for each combination of answers a value can reach:
+ * the class string `items` compose to there, or the index of a group's answer.
  *
  * Each condition is asked where its argument asked it, and only on the path that reached it: the
  * conditions after it are asked again in each of its answers, as they would have been once in the
@@ -350,7 +357,7 @@ const writeCxBranches = <C>(
   known: CxKnown = [],
 ): string => {
   const index = items.findIndex((item) => item.kind === 'branch')
-  if (index < 0) return JSON.stringify(leaf([...before, ...(items as CxPart<C>[])]))
+  if (index < 0) return leaf([...before, ...(items as CxPart<C>[])])
   const branch = items[index] as CxBranch<C>
   const rest = items.slice(index + 1)
   const prefix = [...before, ...(items.slice(0, index) as CxPart<C>[])]
@@ -366,7 +373,7 @@ const writeCxBranches = <C>(
       prefix,
       afterAnswer(known, branch.condition, given),
     )
-    return written.startsWith('"') ? written : `(${written})`
+    return LITERAL_LEAF.test(written) ? written : `(${written})`
   }
   return `(${testSource(branch.test)}) ? ${answer(branch.then, true)} : ${answer(branch.otherwise, false)}`
 }
@@ -394,6 +401,117 @@ const composeCxParts = <C extends { styleSet?: Dict }>(parts: CxPart<C>[], style
     }
   }
   return classParts.join(' ')
+}
+
+/** Whether every condition `items` hold, in any answer, runs nothing but the reads it makes. */
+const inertCx = <C>(items: CxItem<C>[]): boolean =>
+  items.every(
+    (item) =>
+      item.kind !== 'branch' || (item.condition?.inert === true && inertCx(item.then) && inertCx(item.otherwise)),
+  )
+
+/** What a `cx()` the fold reads compiles to, and what writing it needs. */
+interface ComposedCx {
+  /** A class string, a ternary choosing one, or a `cxJoin` of segments. */
+  written: string
+  /** Every class string `written` holds. */
+  classNames: string[]
+  /** The `cxJoin` import segments need, where the module has none. */
+  insert?: HelperInsert
+  /** The segments table `written` reads by name. */
+  tables?: string[]
+  /**
+   * Classes segments can put on one element together, which no one string of `classNames` says:
+   * space-separated, each string a set any two of which meet. @see FoldResult.joinGroups
+   */
+  together?: string[]
+}
+
+/** A `cx()` compiled in segments: the classes every answer gives, then each group's answers. */
+interface FactoredCx {
+  constant: string
+  groups: Array<{ leaves: string[]; source: string }>
+}
+
+/**
+ * A `cx()` as segments: the conditions grouped so that no two groups set a property under the same
+ * conditions, the classes no condition changes on their own, and per group a ternary choosing the
+ * index of what its answers compose to. Absent where it cannot be split that way: an argument that is
+ * not a style, a condition that could run something, or a group with more combinations than one call
+ * writes out.
+ *
+ * A declaration keeps the last argument setting its merge key, and every argument setting a group's
+ * keys is either unconditional or in the group, so each group composes its keys exactly as the whole
+ * call does, from the arguments its own answers give. Each condition is asked in its group only, once,
+ * where the call asked it once or not at all: its reads change nothing, so that is the same.
+ */
+const factorCx = <C extends { styleSet?: Dict }>(
+  items: CxItem<C>[],
+  styleCompiler: StaticStyleSetCompiler,
+  testSource: (span: FoldSpan) => string,
+): FactoredCx | undefined => {
+  const parts = flattenCxItems(items)
+  if (!parts.every((part) => part.kind === 'style' && part.candidate.styleSet)) return undefined
+  if (!inertCx(items)) return undefined
+
+  const styleOf = (part: CxPart<C>) => part.candidate!.styleSet!
+  const keysOf = (list: CxItem<C>[]) =>
+    new Set(flattenCxItems(list).flatMap((part) => styleCompiler.mergeKeys(styleOf(part))))
+
+  // Conditions setting a key in common are one group, however far apart they are written.
+  const branches = items.filter((item): item is CxBranch<C> => item.kind === 'branch')
+  const branchKeys = branches.map((branch) => keysOf([branch]))
+  const parent = branches.map((_, index) => index)
+  const root = (index: number): number => (parent[index] === index ? index : (parent[index] = root(parent[index]!)))
+  for (let i = 0; i < branches.length; i++) {
+    for (let j = i + 1; j < branches.length; j++) {
+      if (root(i) === root(j)) continue
+      for (const key of branchKeys[j]!) {
+        if (!branchKeys[i]!.has(key)) continue
+        parent[root(j)] = root(i)
+        break
+      }
+    }
+  }
+  const groups = new Map<number, { branches: Set<CxItem<C>>; keys: Set<string> }>()
+  for (const [index, branch] of branches.entries()) {
+    const group = groups.get(root(index)) ?? { branches: new Set(), keys: new Set() }
+    group.branches.add(branch)
+    for (const key of branchKeys[index]!) group.keys.add(key)
+    groups.set(root(index), group)
+  }
+
+  const classesOf = (keys: ReadonlySet<string>, from: CxPart<C>[]) =>
+    styleCompiler.className(styleCompiler.composeCxKeys(keys, ...from.map(styleOf)))
+
+  const conditional = new Set(branchKeys.flatMap((keys) => [...keys]))
+  const unconditional = items.filter((item): item is CxPart<C> => item.kind !== 'branch')
+  const constantKeys = new Set([...keysOf(unconditional)].filter((key) => !conditional.has(key)))
+  const constant = [classesOf(constantKeys, unconditional)]
+  const written: FactoredCx['groups'] = []
+
+  for (const group of groups.values()) {
+    // Every unconditional argument stays where it was written, since one may set a group's key
+    // before or after the conditions that set it too.
+    const own = items.filter((item) => item.kind !== 'branch' || group.branches.has(item))
+    if (countCxCombinations(own, MAX_CX_COMBINATIONS) > MAX_CX_COMBINATIONS) return undefined
+    const leaves: string[] = []
+    const source = writeCxBranches(
+      own,
+      (path) => {
+        const classes = classesOf(group.keys, path)
+        let index = leaves.indexOf(classes)
+        if (index < 0) index = leaves.push(classes) - 1
+        return String(index)
+      },
+      testSource,
+    )
+    // Conditions whose answers all compose to one string choose nothing.
+    if (leaves.length === 1) constant.push(leaves[0]!)
+    else written.push({ leaves, source })
+  }
+
+  return { constant: constant.filter(Boolean).join(' '), groups: written }
 }
 
 /**
@@ -1243,24 +1361,86 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     }
     if (holdsFailure) continue
 
+    const testSource = (span: FoldSpan) => code.slice(span.start, span.end)
+
     /**
-     * Every argument the fold reads, composed: a class string, or a ternary choosing one per
-     * combination of answers. Absent where composing found a key that is not a condition, which is
-     * reported by the arguments that hold it.
+     * The call in segments, where it splits into more than one: its constant classes and each group's
+     * answers, a table declared once for the module, read by `cxJoin` with the selection the groups'
+     * ternaries add up to. Absent where it does not split, or `cxJoin` cannot be imported here.
+     *
+     * The table holds what `cxJoin` has joined too, so it is declared, never shared between modules:
+     * written into the call where a statement comes before the first import, it is still built once.
      */
-    const compose = (): { written: string; classNames: string[] } | undefined => {
+    const segmented = (): ComposedCx | undefined => {
+      const factored = factorCx(items, styleCompiler, testSource)
+      if (!factored) return undefined
+      // One group and nothing constant is the whole call: its answers are the strings written out whole.
+      if (factored.groups.length === 1 && !factored.constant) return undefined
+      const helper = ensureRecipeHelperImport(CX_JOIN_HELPER, analysis, call.shadowedHelpers)
+      if (!helper) return undefined
+      const classNames = [factored.constant, ...factored.groups.flatMap((group) => group.leaves)].filter(Boolean)
+      // Every condition chooses nothing: the classes they all give.
+      if (factored.groups.length === 0) return { written: JSON.stringify(factored.constant), classNames }
+      let base = 1
+      const terms: string[] = []
+      for (const group of factored.groups) {
+        const answer = LITERAL_LEAF.test(group.source) ? group.source : `(${group.source})`
+        terms.push(base === 1 ? answer : `${base} * ${answer}`)
+        base *= group.leaves.length
+      }
+      if (base > Number.MAX_SAFE_INTEGER) return undefined
+      // First the strings `cxJoin` joins, which it keeps in the table by selection.
+      const table = JSON.stringify([
+        [],
+        ...(factored.constant ? [factored.constant] : []),
+        ...factored.groups.map((group) => group.leaves),
+      ])
+      // No one string holds what reaches the element together, so the call says it: the constant
+      // classes with each answer, and each answer with every answer of another group. Two answers of
+      // one group never meet.
+      const together: string[] = []
+      for (const [index, group] of factored.groups.entries()) {
+        for (const leaf of group.leaves) {
+          if (!leaf) continue
+          if (factored.constant) together.push(`${factored.constant} ${leaf}`)
+          for (const other of factored.groups.slice(index + 1)) {
+            for (const answer of other.leaves) if (answer) together.push(`${leaf} ${answer}`)
+          }
+        }
+      }
+      const tables: string[] = []
+      return {
+        written: `${helper.name}(${tableRef(tables)(table)}, ${terms.join(' + ')})`,
+        classNames,
+        insert: helper.insert,
+        tables,
+        together,
+      }
+    }
+
+    /**
+     * Every argument the fold reads, composed: a class string, a ternary choosing one per combination
+     * of answers, or, past `MAX_CX_COMBINATIONS`, segments. `over` where it does not split into groups
+     * each within it. Absent where composing found a key that is not a condition, which is reported by
+     * the arguments that hold it.
+     *
+     * Only past it, though segments are smaller from four independent conditions on: gzip takes the
+     * strings written out whole down to about what segments are, `cxJoin` is 211 bytes gzipped more
+     * on the page, and a call reading it took 6.2ns where the ternary took 4.5. On the css-in-js
+     * benchmark's client bundle, its one call of twelve combinations in segments was 1,245 bytes
+     * smaller and 97 gzipped bytes larger. Past the limit the call was the runtime join.
+     */
+    const compose = (): ComposedCx | 'over' | undefined => {
       const classNames = new Set<string>()
       const leaf = (parts: CxPart<Candidate>[]) => {
         const className = composeCxParts(parts, styleCompiler)
         for (const name of className.split(' ')) if (name) classNames.add(name)
-        return className
+        return JSON.stringify(className)
       }
       try {
-        const written =
-          tests.length > 0
-            ? writeCxBranches(items, leaf, (span) => code.slice(span.start, span.end))
-            : JSON.stringify(leaf(flattenCxItems(items)))
-        return { written, classNames: [...classNames] }
+        if (tests.length === 0) return { written: leaf(flattenCxItems(items)), classNames: [...classNames] }
+        if (countCxCombinations(items, MAX_CX_COMBINATIONS) > MAX_CX_COMBINATIONS) return segmented() ?? 'over'
+        return { written: writeCxBranches(items, leaf, testSource), classNames: [...classNames] }
       } catch (error) {
         if (!(error instanceof UnwritableStyleError)) throw error
         reportComposing({ name: 'cx', start: call.span.start, end: call.span.end }, matched, error)
@@ -1269,7 +1449,6 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     }
 
     const composesBamboo = matched.length > 0 || constantCandidates.length > 0
-    const withinLimit = () => countCxCombinations(items, MAX_CX_COMBINATIONS) <= MAX_CX_COMBINATIONS
 
     // Arguments it cannot read stay a runtime join, beside one argument composing all the others.
     // The conditions are asked where the first of them stood, so every argument still runs in the
@@ -1289,10 +1468,9 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         opaque.every(({ index, arg }) => {
           const span = written[index]!
           return !arg.readsBamboo && !copiesCompiledCode(span) && (index < firstTest || index > lastTest)
-        }) &&
-        withinLimit()
-      if (partial) {
-        const composed = compose()
+        })
+      const composed = partial ? compose() : 'over'
+      if (composed !== 'over') {
         if (!composed) continue
         const position = testing[0]?.index ?? read[0]!.index
         const runtime = new Set(opaque.map(({ index }) => index))
@@ -1311,8 +1489,11 @@ export const foldSource = (options: FoldOptions): FoldResult => {
           className: '',
           classNames: composed.classNames,
           literalClassNames: literalClasses(),
+          insert: composed.insert,
+          tables: composed.tables,
           foreign: matched.flatMap((candidate) => candidate.foreign ?? []),
         })
+        for (const pair of composed.together ?? []) runtimeJoins.push({ spans: [], atoms: new Set(pair.split(' ')) })
         // The composed atoms are written into the call, beside the classes it still joins.
         joinSpans.push(call.span)
         continue
@@ -1363,16 +1544,16 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     // asks each condition where and in the order the arguments did.
     if (tests.length > 0) {
       // Classes passed through as written and nothing of Bamboo's: the join is somebody else's.
-      if (!composesBamboo || !withinLimit()) {
+      const composed = composesBamboo ? compose() : 'over'
+      if (composed === 'over') {
         skipped.push({ name: 'cx', reason: 'dynamic', start: call.span.start, end: call.span.end })
-        // More combinations than are written out: the arguments are joined as they are, unmerged.
+        // More combinations than are written out: the arguments are joined as they are, by the runtime `cx`.
         if (composesBamboo) {
           const reads = bindingReads(call.cxArguments)
           runtimeJoins.push({ spans: [call.span, ...reads.spans], atoms: reads.atoms })
         }
         continue
       }
-      const composed = compose()
       if (!composed) continue
       candidates.push({
         call,
@@ -1385,8 +1566,11 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         className: '',
         classNames: composed.classNames,
         literalClassNames: literalClasses(),
+        insert: composed.insert,
+        tables: composed.tables,
         foreign: matched.flatMap((candidate) => candidate.foreign ?? []),
       })
+      for (const pair of composed.together ?? []) runtimeJoins.push({ spans: [], atoms: new Set(pair.split(' ')) })
       continue
     }
 

@@ -88,6 +88,9 @@ export const RECIPE_MAP_HELPER = 'cvaMap'
  */
 export const RECIPE_JOIN_HELPER = 'cvaJoin'
 
+/** What a `cx()` compiled in segments calls: the classes of each group's answer, joined once per selection. */
+export const CX_JOIN_HELPER = 'cxJoin'
+
 /** Guard the exact compiler against accidentally materialising an enormous Cartesian product. */
 export const DEFAULT_MAX_RECIPE_STATES = 65_536
 
@@ -114,7 +117,7 @@ export interface HelperInsert {
  * module's last one, which a module calling a recipe has: the recipe's, or the `cva` that made it.
  */
 export const ensureRecipeHelperImport = (
-  helper: typeof RECIPE_MAP_HELPER | typeof RECIPE_JOIN_HELPER | typeof SPLIT_PROPS_HELPER,
+  helper: typeof RECIPE_MAP_HELPER | typeof RECIPE_JOIN_HELPER | typeof CX_JOIN_HELPER | typeof SPLIT_PROPS_HELPER,
   analysis: Pick<FoldAnalysis, 'imports' | 'moduleScopeNames'>,
   /** Helper names a nested scope around the call site rebinds. */
   shadowedHere: readonly string[],

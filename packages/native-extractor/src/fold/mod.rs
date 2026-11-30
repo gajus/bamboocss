@@ -1844,6 +1844,11 @@ fn holds_guarded_read(reads: &[Span], span: Span) -> bool {
         .is_some_and(|read| read.start < span.end)
 }
 
+/// Conditions past which a `cx()` can give more combinations of answers than the Vite fold writes
+/// out whole, and may be compiled in segments: five give thirty-two, `MAX_CX_COMBINATIONS` in
+/// `packages/vite/src/combinations.ts`.
+const SEGMENTED_ABOVE: usize = 5;
+
 /// What the conditions among a `cx()` call's arguments ask, in the order they are met, and whether
 /// the call composes another call with them that holds a choice, as a `css()` holding one does.
 #[derive(Default)]
@@ -1860,7 +1865,9 @@ impl CxConditions {
     }
 
     /// The conditions, as JSON, where an answer to one can decide another: two read one value, or
-    /// the call composes a call whose choices may read it. Elsewhere nothing is decided, and
+    /// the call composes a call whose choices may read it. And where there are more than
+    /// `SEGMENTED_ABOVE`, so the call may be compiled in segments, which asks each condition apart
+    /// from the others and so only one that runs nothing. Elsewhere nothing is decided, and
     /// handing them over, which costs more than classifying them, would buy nothing. Absent too
     /// where the text cannot be written, which leaves every condition asked.
     fn decisive(self) -> Option<String> {
@@ -1870,7 +1877,8 @@ impl CxConditions {
                     .iter()
                     .any(|earlier| earlier.subject == condition.subject)
         });
-        ((shared || self.composes_choice) && !self.asked.is_empty())
+        let segmentable = self.asked.len() > SEGMENTED_ABOVE;
+        ((shared || self.composes_choice || segmentable) && !self.asked.is_empty())
             .then(|| serde_json::to_string(&self.asked).ok())
             .flatten()
     }

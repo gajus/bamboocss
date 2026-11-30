@@ -15,8 +15,14 @@ import { compiledRuntime, createFoldFixture } from './fixture'
  * styling a property of its own: past `SEGMENT_ABOVE_STATES`, so it is compiled in segments, which
  * `cvaJoin` reads. `composed` hands it to `cx` with a class of the caller's, as a wrapper forwarding
  * one does: what the string `cvaJoin` returns again for a selection is for.
+ *
+ * `variant` is a button written as `cx()` over `css()` calls, a state and two variants setting the
+ * background and color, and flags the width, the gap and the opacity: forty-eight combinations, past
+ * the thirty-two a call is written out whole to, so it is compiled in segments, which `cxJoin` reads.
+ * `forwarded` is it beside a class of the caller's. Each is read against the runtime join of the same
+ * classes, which is what the call was before.
  */
-const SOURCE = `import { cva, cx, sva } from 'styled-system/css'
+const SOURCE = `import { css, cva, cx, sva } from 'styled-system/css'
 const badge = cva({
   base: { display: 'inline-flex' },
   variants: {
@@ -43,12 +49,31 @@ const button = cva({
     shape: { round: { borderRadius: 'full' }, square: { borderRadius: 'sm' }, soft: { borderRadius: 'md' } },
   },
 })
+const base = css({ display: 'inline-flex', padding: '2', bg: 'blue.500', color: 'white' })
+const inactive = css({ bg: 'gray.200', color: 'gray.700' })
+const secondary = css({ bg: 'gray.100', color: 'gray.900' })
+const ghost = css({ bg: 'transparent', color: 'blue.500' })
+const full = css({ width: 'full' })
+const roomy = css({ gap: '4' })
+const faint = css({ opacity: '0.5' })
+export const variant = (active, kind, wide, spaced, dim) => cx(base, !active && inactive, kind === 'secondary' && secondary, kind === 'ghost' && ghost, wide && full, spaced && roomy, dim && faint)
+export const forwarded = (active, kind, wide, spaced, dim, className) => cx(base, !active && inactive, kind === 'secondary' && secondary, kind === 'ghost' && ghost, wide && full, spaced && roomy, dim && faint, className)
 export const className = (tone, size) => badge({ tone, size })
 export const segmented = (tone, size, shape) => button({ tone, size, shape })
 export const composed = (tone, size, shape, className) => cx(button({ tone, size, shape }), className)
 export const root = (tone, size) => field({ tone, size }).root
 export const slots = (tone, size) => field({ tone, size })
 `
+
+type Variant = (active: boolean, kind: unknown, wide: boolean, spaced: boolean, dim: boolean) => string
+type Forwarded = (
+  active: boolean,
+  kind: unknown,
+  wide: boolean,
+  spaced: boolean,
+  dim: boolean,
+  className: string,
+) => string
 
 const fixture = createFoldFixture()
 const { code } = fixture.foldStrict(SOURCE)
@@ -58,15 +83,24 @@ const compiled = new Function(
   'cx',
   'cvaMap',
   'cvaJoin',
-  `${code.replace(/^import .*$/gm, '').replaceAll('export const ', 'const ')}\nreturn { className, root, slots, segmented, composed }`,
-)(helpers.cx, compiledRuntime.cvaMap, compiledRuntime.cvaJoin) as Record<
+  'cxJoin',
+  `${code.replace(/^import .*$/gm, '').replaceAll('export const ', 'const ')}
+const joined = (active, kind, wide, spaced, dim) => cx(base, !active && inactive, kind === 'secondary' && secondary, kind === 'ghost' && ghost, wide && full, spaced && roomy, dim && faint)
+const joinedForwarded = (active, kind, wide, spaced, dim, className) => cx(base, !active && inactive, kind === 'secondary' && secondary, kind === 'ghost' && ghost, wide && full, spaced && roomy, dim && faint, className)
+return { className, root, slots, segmented, composed, variant, forwarded, joined, joinedForwarded }`,
+)(helpers.cx, compiledRuntime.cvaMap, compiledRuntime.cvaJoin, compiledRuntime.cxJoin) as Record<
   'className' | 'root',
   (tone: unknown, size: unknown) => string
 > & {
   segmented: (tone: unknown, size: unknown, shape: unknown) => string
   composed: (tone: unknown, size: unknown, shape: unknown, className: string) => string
   slots: (tone: unknown, size: unknown) => Record<string, string>
+  variant: Variant
+  forwarded: Forwarded
+  joined: Variant
+  joinedForwarded: Forwarded
 }
+if (!code.includes('cxJoin(')) throw new Error('the variant button is no longer compiled in segments')
 
 const TONES = ['quiet', 'loud', 'muted', undefined, null, 'unknown']
 const SIZES = ['sm', 'md', 'lg', undefined, null, 'unknown']
@@ -76,6 +110,11 @@ const tones = Array.from({ length: CALLS }, (_, i) => TONES[i % TONES.length])
 const sizes = Array.from({ length: CALLS }, (_, i) => SIZES[Math.floor(i / TONES.length) % SIZES.length])
 const SHAPES = ['round', 'square', 'soft', undefined, null, 'unknown']
 const shapes = Array.from({ length: CALLS }, (_, i) => SHAPES[Math.floor(i / 36) % SHAPES.length])
+const actives = Array.from({ length: CALLS }, (_, i) => i % 4 !== 0)
+const kinds = Array.from({ length: CALLS }, (_, i) => ['primary', 'secondary', 'ghost'][i % 3])
+const wides = Array.from({ length: CALLS }, (_, i) => i % 5 === 0)
+const spaceds = Array.from({ length: CALLS }, (_, i) => i % 7 < 3)
+const dims = Array.from({ length: CALLS }, (_, i) => i % 11 === 0)
 
 /** The control: the same kind of answer, read off a nested object. */
 const table: Record<string, Record<string, string>> = Object.fromEntries(
@@ -128,6 +167,46 @@ describe(`compiled recipe lookup x${CALLS}`, () => {
     'cx(button({ tone, size, shape }), className), in segments',
     () => {
       for (let i = 0; i < CALLS; i++) sink += compiled.composed(tones[i], sizes[i], shapes[i], 'card-action').length
+    },
+    options,
+  )
+
+  bench(
+    'cx(base, …six conditions), in segments',
+    () => {
+      for (let i = 0; i < CALLS; i++) {
+        sink += compiled.variant(actives[i]!, kinds[i], wides[i]!, spaceds[i]!, dims[i]!).length
+      }
+    },
+    options,
+  )
+
+  bench(
+    'cx(base, …six conditions), the runtime join',
+    () => {
+      for (let i = 0; i < CALLS; i++) {
+        sink += compiled.joined(actives[i]!, kinds[i], wides[i]!, spaceds[i]!, dims[i]!).length
+      }
+    },
+    options,
+  )
+
+  bench(
+    'cx(base, …six conditions, className), in segments',
+    () => {
+      for (let i = 0; i < CALLS; i++) {
+        sink += compiled.forwarded(actives[i]!, kinds[i], wides[i]!, spaceds[i]!, dims[i]!, 'card-action').length
+      }
+    },
+    options,
+  )
+
+  bench(
+    'cx(base, …six conditions, className), the runtime join',
+    () => {
+      for (let i = 0; i < CALLS; i++) {
+        sink += compiled.joinedForwarded(actives[i]!, kinds[i], wides[i]!, spaceds[i]!, dims[i]!, 'card-action').length
+      }
     },
     options,
   )

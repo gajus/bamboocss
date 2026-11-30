@@ -34,6 +34,12 @@ export interface StaticStyleSetCompiler {
    * the declarations that set one property under the same conditions, the last. @see composeCx
    */
   composeCx(...styles: Dict[]): Dict
+  /**
+   * `composeCx` of the declarations whose merge key is one of `keys`. Merging keeps the last of each
+   * key, so composing a call's styles key by key, each set of keys from the styles that set them,
+   * gives the declarations composing them all at once does.
+   */
+  composeCxKeys(keys: ReadonlySet<string>, ...styles: Dict[]): Dict
   /** Resolve one recipe selection to authored styles. */
   resolveRecipe(config: StyleSetRecipeConfig, selection?: Dict, slot?: string): Dict | undefined
   /**
@@ -198,11 +204,18 @@ export const createStaticStyleSetCompiler = (
   const composeCx = (...styles: Dict[]) => {
     const prepared = prepare(styles)
     if (prepared.length < 2) return mergeCssUncached(...prepared)
+    return composeDeclarations(prepared)
+  }
+
+  const composeDeclarations = (prepared: Dict[], keys?: ReadonlySet<string>) => {
     // A key set again keeps the place it was first set in, as `Map#set` does.
     const declarations = new Map<string, Declaration>()
     for (const style of prepared) {
       if (!isRecord(style)) continue
-      for (const declaration of declarationsOf(style)) declarations.set(declaration.key, declaration)
+      for (const declaration of declarationsOf(style)) {
+        if (keys && !keys.has(declaration.key)) continue
+        declarations.set(declaration.key, declaration)
+      }
     }
     const composed: Dict = {}
     for (const { path, value } of declarations.values()) {
@@ -258,6 +271,7 @@ export const createStaticStyleSetCompiler = (
   return {
     compose,
     composeCx,
+    composeCxKeys: (keys, ...styles) => composeDeclarations(prepare(styles), keys),
     resolveRecipe,
     recipeFragments,
     normalize: (styles) => normalizeStyleObject(prepare([styles])[0]!, cssContext),

@@ -359,6 +359,24 @@ export const button${index} = (active, variant, full) => cx(base${index}, !activ
 ).join('')}
 `
 
+/**
+ * `cx()` with six flags, each setting a property of its own: sixty-four combinations, past the
+ * thirty-two a call is written out whole to, which left it the runtime join and cost the fold nothing.
+ * Compiled in segments, it is six groups of two answers.
+ */
+const CX_INDEPENDENT_MODULE = `
+import { css, cx } from 'styled-system/css'
+
+${Array.from(
+  { length: 6 },
+  (_, index) => `
+const plain${index} = css({ display: 'flex', color: '${TONES[index % 3]}' })
+${['width', 'height', 'margin', 'padding', 'opacity', 'gap'].map((property, flag) => `const flag${index}x${flag} = css({ ${property}: '${(index + flag) % 4}' })`).join('\n')}
+export const flags${index} = (a, b, c, d, e, f) => cx(plain${index}, ${['a', 'b', 'c', 'd', 'e', 'f'].map((flag, at) => `${flag} && flag${index}x${at}`).join(', ')})
+`,
+).join('')}
+`
+
 const layered = (depth: number): string =>
   depth > 0 ? `{ '& > div': ${layered(depth - 1)}, padding: '2' }` : `{ color: 'blue.500' }`
 
@@ -555,6 +573,15 @@ describe('per-module transform cost', () => {
 
   bench('analyze + fold (cx module, four conditions)', () => {
     parseAndFold(CX_VARIANT_MODULE)
+  })
+
+  // The control for the one below.
+  bench('analyze only (cx module, six independent conditions)', () => {
+    parseOnly(CX_INDEPENDENT_MODULE)
+  })
+
+  bench('analyze + fold (cx module, six independent conditions)', () => {
+    parseAndFold(CX_INDEPENDENT_MODULE)
   })
 
   // The control for the two below.

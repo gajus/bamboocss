@@ -1,5 +1,7 @@
 # @bamboocss/is-valid-prop
 
+## 1.65.0
+
 ## 1.64.12
 
 ## 1.64.11

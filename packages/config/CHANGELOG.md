@@ -1,5 +1,16 @@
 # @bamboocss/config
 
+## 1.65.0
+
+### Patch Changes
+
+- Updated dependencies [6e32b07]
+  - @bamboocss/shared@1.65.0
+  - @bamboocss/logger@1.65.0
+  - @bamboocss/preset-bamboo@1.65.0
+  - @bamboocss/preset-base@1.65.0
+  - @bamboocss/types@1.65.0
+
 ## 1.64.12
 
 ### Patch Changes

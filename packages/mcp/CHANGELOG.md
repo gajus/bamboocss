@@ -1,5 +1,15 @@
 # @bamboocss/mcp
 
+## 1.66.0
+
+### Patch Changes
+
+- Updated dependencies [7f23c20]
+  - @bamboocss/node@1.66.0
+  - @bamboocss/logger@1.66.0
+  - @bamboocss/token-dictionary@1.66.0
+  - @bamboocss/types@1.66.0
+
 ## 1.65.0
 
 ### Patch Changes

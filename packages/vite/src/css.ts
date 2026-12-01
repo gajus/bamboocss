@@ -233,11 +233,14 @@ const chunkOwnership = (bundle: object, environment: string, session: StaticComp
         const together: string[] = []
         for (const token of classNames.split(' ')) {
           if (!token) continue
-          const className = bare(token)
-          together.push(className)
-          const previous = owners.get(className)
-          if (previous === undefined) owners.set(className, owner)
-          else if (previous !== owner) owners.set(className, null)
+          // A compound, and the atoms a runtime \`cx\` writes back for it where it overrides one: the
+          // module writing it owns them all.
+          for (const className of [bare(token), ...(session.compoundAtoms.get(token) ?? []).map(bare)]) {
+            together.push(className)
+            const previous = owners.get(className)
+            if (previous === undefined) owners.set(className, owner)
+            else if (previous !== owner) owners.set(className, null)
+          }
         }
         noteTogether(together)
       }

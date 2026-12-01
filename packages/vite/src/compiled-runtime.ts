@@ -19,7 +19,7 @@ export const COMPILED_RUNTIME_ID = 'virtual:bamboo/compiled'
 const RESOLVED_ID = `\0${COMPILED_RUNTIME_ID}`
 
 /** The module's text, given `cx` as `generateCxRuntime` writes it for the project's prefix. */
-export const compiledRuntimeSource = (cx: string) => `${compiledRuntime.content}\n${cx}\n\nexport { cx };\n`
+export const compiledRuntimeSource = (cx: string) => `${compiledRuntime.content}\n${cx}\n\nexport { cx, cxCompound };\n`
 
 /**
  * Serves `virtual:bamboo/compiled`. @see COMPILED_RUNTIME_ID

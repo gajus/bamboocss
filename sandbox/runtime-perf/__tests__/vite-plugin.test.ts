@@ -163,8 +163,10 @@ describe('vite plugin, real build', () => {
       expect(defaultClass).toBe(compactClass)
       expect(expandedClass).not.toBe(compactClass)
       expect(built.dynamicClassName(null)).toBe(missingClass)
+      // A selector of its own, or one in a list: a compound is named beside its atoms.
+      const selects = (token: string) => new RegExp(`\\.${esc(token).replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\s*[,{]`)
       for (const className of [defaultClass, expandedClass, missingClass]) {
-        for (const token of className.split(' ')) expect(css).toContain(`.${esc(token)} {`)
+        for (const token of className.split(' ')) expect(css).toMatch(selects(token))
       }
       expect(css).toContain(`.${esc(built.transitionClassName)} {`)
       expect(css).toContain(`view-transition-class: ${built.transitionClassName}`)
@@ -822,7 +824,7 @@ describe.sequential('vite plugin, real rebuild', () => {
       expect(transformCalls, 'the Bamboo-compiled entry took Rollup’s cached transform path').toBe(1)
       expect(error?.message).toContain('cached transform metadata')
       expect(error?.message).toContain(JSON.stringify(slash(staleEntry)))
-      expect(error?.message).toContain('version 1; expected schema version 9')
+      expect(error?.message).toContain('version 1; expected schema version 10')
       expect(error?.message).toContain('cached JavaScript may still name CSS classes whose rules would be dropped')
       expect(error?.message).toContain('Restart Vite to invalidate its in-memory transform cache')
     } finally {
@@ -853,7 +855,7 @@ describe.sequential('vite plugin, real rebuild', () => {
           throw new Error('test fixture could not observe Bamboo transform metadata')
         }
         expect(artifact).toMatchObject({
-          version: 9,
+          version: 10,
           classNames: [expect.stringMatching(new RegExp(`^_[\\w-]{6}:w_\\[${width.replace('.', '\\.')}\\]$`))],
           integrity: expect.any(String),
         })
@@ -937,7 +939,7 @@ describe.sequential('vite plugin, real rebuild', () => {
       expect(transformCalls, 'the altered Bamboo entry took Rollup’s cached transform path').toBe(1)
       expect(error?.message).toContain('cached transform metadata')
       expect(error?.message).toContain(JSON.stringify(slash(integrityEntry)))
-      expect(error?.message).toContain('schema version 9 integrity check')
+      expect(error?.message).toContain('schema version 10 integrity check')
       expect(error?.message).toContain('cached JavaScript may still name CSS classes whose rules would be dropped')
       expect(error?.message).toContain('Restart Vite to invalidate its in-memory transform cache')
     } finally {
@@ -978,7 +980,7 @@ describe.sequential('vite plugin, real rebuild', () => {
           throw new Error('test fixture could not observe Bamboo transform metadata')
         }
         expect(artifact).toMatchObject({
-          version: 9,
+          version: 10,
           classNames: [expect.stringMatching(new RegExp(`^_[\\w-]{6}:w_\\[${width.replace('.', '\\.')}\\]$`))],
           integrity: expect.any(String),
         })
@@ -5758,6 +5760,19 @@ describe.sequential('per-route stylesheets', () => {
 
   const assertSplit = (built: Awaited<ReturnType<typeof buildSplit>>) => {
     const { sheets, source, entrySheet, routeSheet, chunkOf, manifest, builtHtml } = built
+    /**
+     * A selector naming the atom `atom` matches, or a compound standing for it: the chunks register
+     * each compound a runtime \`cx\` may meet as its name and its atoms, and a compound is named in the
+     * rule of each of them, after it.
+     */
+    const code = built.output.map((item) => ('code' in item ? item.code : '')).join('\n')
+    const standsFor = (atom: RegExp) => {
+      // Quoted any way a minifier writes a string.
+      const names = [...code.matchAll(/["'`](_[\w-]{7})((?: [^"'` ]+)+)["'`]/g)]
+        .filter((match) => match[2]!.split(' ').some((token) => atom.test(esc(token))))
+        .map((match) => match[1]!)
+      return (selector: string) => atom.test(selector) || names.some((name) => selector.includes(`.${name}`))
+    }
     expect(entrySheet, 'the entry sheet').toBeDefined()
     const entryCss = source(entrySheet!)
     expect(entryCss, 'an atom the entry uses').toContain('red600')
@@ -5786,15 +5801,19 @@ describe.sequential('per-route stylesheets', () => {
     // Route b's `md` height left the entry, and the entry's `lg` height stayed. Whichever sheet
     // the document parses first, `lg` has to come out on top.
     for (const sheets of [entryCss + cssB, cssB + entryCss]) {
-      expect(cascadeOrder(sheets).height?.at(-1), 'the higher breakpoint wins across sheets').toContain('lg\\:h_')
+      expect(
+        standsFor(/lg\\:h_/)(cascadeOrder(sheets).height?.at(-1) ?? ''),
+        'the higher breakpoint wins across sheets',
+      ).toBe(true)
     }
     // Route a's margin left with it, and the global `*` margin is in the entry. Whichever sheet
     // the document parses first, the utility has to come out on top.
     expect(entryCss).not.toContain('815.5px')
     for (const sheets of [entryCss + cssA, cssA + entryCss]) {
-      expect(cascadeOrder(sheets).margin?.at(-1), 'a utility beats the global styles across sheets').toContain(
-        '815\\.5px',
-      )
+      expect(
+        standsFor(/815\\\.5px/)(cascadeOrder(sheets).margin?.at(-1) ?? ''),
+        'a utility beats the global styles across sheets',
+      ).toBe(true)
     }
 
     const chunkA = chunkOf('__split-route-a')
@@ -6085,7 +6104,8 @@ describe.sequential('composed mixins', () => {
       root: cwd,
       logLevel: 'silent',
       css: { postcss: { plugins: [] } },
-      plugins: [bamboocss({ cwd, configPath, reportSummary: false })],
+      // Atoms, read by name: this is about which declarations win, not how a string is named.
+      plugins: [bamboocss({ cwd, configPath, reportSummary: false, compoundClasses: false })],
       build: { write: false, minify: false, rollupOptions: { input: html } },
     })) as Rollup.RollupOutput
     // Read without merge codes: this is about which declarations win, in names as written.

@@ -31,6 +31,7 @@ export interface CompiledRuntime {
   cxJoin: (table: [string[], ...Array<string | readonly string[]>], selection: number) => string
   splitProps: (props: object, ...keys: unknown[]) => Array<Record<string, unknown>>
   cx: (...args: unknown[]) => string
+  cxCompound: (entries: string[]) => void
 }
 
 /**

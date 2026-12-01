@@ -64,10 +64,42 @@ export const generateCxRuntime = (prefix: string) => outdent`
     return token.slice(start + 1, start + 7)
   }
 
-  // Adds each class of \`str\` to \`tokens\`, the last of each key in the place its first stood, so an
-  // override lands where the class it replaces sat. One that is not an atom is kept as written,
-  // duplicates and all. A few classes per element, so the keys are searched in order, not hashed.
-  function cxParse(str, tokens, keys) {
+  // The compound classes a production build wrote where \`cx\` may meet them, by name: each one
+  // class standing for its atoms, which the stylesheet gives every rule of theirs. Shared by every
+  // \`cx\` on the page, so one a library's build merges reads what the app's registered.
+  const cxCompounds = globalThis.__bambooCompounds || (globalThis.__bambooCompounds = new Map())
+
+  // Registers compounds, each \`name atom atom …\`. Compiled code calls it once per module, before
+  // anything in the module can join a class.
+  function cxCompound(entries) {
+    for (let i = 0; i < entries.length; i++) {
+      const atoms = entries[i].split(' ')
+      cxCompounds.set(atoms.shift(), atoms)
+    }
+  }
+
+  // Merges \`token\` into \`seen\`: the last of its key in the place its first stood, so an override lands
+  // where the class it replaces sat. \`origin\` is the compound it came out of, or -1.
+  function cxPut(seen, token, key, origin) {
+    const keys = seen.keys
+    if (key !== undefined) {
+      for (let j = 0; j < keys.length; j++) {
+        if (keys[j] === key) {
+          seen.tokens[j] = token
+          seen.origins[j] = origin
+          return
+        }
+      }
+    }
+    seen.tokens.push(token)
+    keys.push(key)
+    seen.origins.push(origin)
+  }
+
+  // Adds each class of \`str\` to \`seen\`. One that is not an atom is kept as written, duplicates and
+  // all; a compound is merged as its atoms, each remembering the compound it came out of. A few
+  // classes per element, so the keys are searched in order, not hashed.
+  function cxParse(str, seen) {
     let start = 0
     for (let i = 0; i <= str.length; i++) {
       const code = i < str.length ? str.charCodeAt(i) : 32
@@ -76,24 +108,39 @@ export const generateCxRuntime = (prefix: string) => outdent`
       if (i > start) {
         const token = str.slice(start, i)
         const key = cxKey(token)
-        let slot = -1
-        if (key !== undefined) {
-          for (let j = 0; j < keys.length; j++) {
-            if (keys[j] === key) {
-              slot = j
-              break
-            }
-          }
-        }
-        if (slot === -1) {
-          tokens.push(token)
-          keys.push(key)
-        } else {
-          tokens[slot] = token
+        const atoms = key === undefined ? cxCompounds.get(token) : undefined
+        if (atoms === undefined) cxPut(seen, token, key, -1)
+        else {
+          const origin = seen.compounds.push(token) - 1
+          for (let k = 0; k < atoms.length; k++) cxPut(seen, atoms[k], cxKey(atoms[k]), origin)
         }
       }
       start = i + 1
     }
+  }
+
+  // The merged classes, each compound written as itself where none of its atoms was overridden, and
+  // as the atoms that are left where some were: the element matches the same rules either way.
+  function cxEmit(seen) {
+    const { tokens, origins, compounds } = seen
+    if (compounds.length === 0) return tokens.join(' ')
+    // Per compound: 1 whole and not written yet, 2 written, 0 overridden in part.
+    const state = new Array(compounds.length).fill(0)
+    for (let i = 0; i < origins.length; i++) if (origins[i] !== -1) state[origins[i]]++
+    for (let o = 0; o < compounds.length; o++) state[o] = state[o] === cxCompounds.get(compounds[o]).length ? 1 : 0
+    let out = ''
+    for (let i = 0; i < tokens.length; i++) {
+      const origin = origins[i]
+      let token = tokens[i]
+      if (origin !== -1 && state[origin] !== 0) {
+        // Whole: the compound, once, where its first atom stood.
+        if (state[origin] === 2) continue
+        token = compounds[origin]
+        state[origin] = 2
+      }
+      out = out ? out + ' ' + token : token
+    }
+    return out
   }
 
   // Per class string a component joins onto: its classes parsed once, and every join merged with
@@ -111,13 +158,18 @@ export const generateCxRuntime = (prefix: string) => outdent`
       seen = undefined
     }
     if (seen === undefined) {
-      seen = { tokens: [], keys: [], joined: new Map() }
-      cxParse(a, seen.tokens, seen.keys)
+      seen = { tokens: [], keys: [], origins: [], compounds: [], joined: new Map() }
+      cxParse(a, seen)
       cxSeen.set(a, seen)
     }
-    const tokens = seen.tokens.slice()
-    cxParse(b, tokens, seen.keys.slice())
-    merged = tokens.join(' ')
+    const into = {
+      tokens: seen.tokens.slice(),
+      keys: seen.keys.slice(),
+      origins: seen.origins.slice(),
+      compounds: seen.compounds.slice(),
+    }
+    cxParse(b, into)
+    merged = cxEmit(into)
     seen.joined.set(b, merged)
     cxEntries++
     return merged
@@ -147,8 +199,8 @@ export const generateCxRuntime = (prefix: string) => outdent`
       str += part
       parts++
     }
-    // A single part is returned as it came: a compiled class string holds one class per key, and
-    // another \`cx\`'s result is merged already. One joined by hand, a template literal or a
+    // A single part is returned as it came: a compiled class string holds one class per key, or one
+    // compound, and another \`cx\`'s result is merged already. One joined by hand, a template literal or a
     // \`join\`, is not, and \`no-unlayered-override\` reports the join. Two or more meet here.
     return parts > 1 ? cxCached(str, '') : str
   }

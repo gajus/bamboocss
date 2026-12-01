@@ -10,8 +10,8 @@ import { compiledRuntime, compiledRuntimeFor, createFoldFixture, evaluateModule 
 /** The helpers a fold can write a call to, which are no authoring API. */
 const HELPERS = [RECIPE_MAP_HELPER, RECIPE_JOIN_HELPER, CX_JOIN_HELPER, SPLIT_PROPS_HELPER]
 
-/** Everything compiled code reaches at runtime: those helpers, and `cx`. */
-const SERVED = [...HELPERS, 'cx']
+/** Everything compiled code reaches at runtime: those helpers, `cx`, and what registers compounds with it. */
+const SERVED = [...HELPERS, 'cx', 'cxCompound']
 
 /** The authoring API the barrel exists to expose. */
 const AUTHORING = ['css', 'cx', 'cva', 'sva', 'fallback', 'viewTransition']

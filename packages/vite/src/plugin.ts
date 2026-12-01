@@ -98,20 +98,20 @@ export interface BambooVitePluginOptions {
    */
   splitCss?: boolean
   /**
-   * Write one class for the atoms of each class string only an element reads, in production
-   * builds: `<div className={css({ … })}>` gets one class however many declarations it has.
+   * Write one class for the atoms of each class string, in production builds: `<div className={css({ … })}>`
+   * gets one class however many declarations it has.
    *
-   * A class string that reaches the `className` of an element — directly, through a condition or a
-   * template, or through a module-scope `const` nothing exports — is never merged again by the
-   * runtime `cx`, which is the one thing that needs its atoms. So the compiler names it by one
-   * class instead, and the stylesheet adds that class to every rule its atoms have. An element then
-   * matches the same rules, in the same cascade sublayers and the same order, and renders the same;
-   * the markup and the compiled code carry one name where they carried one per declaration. A string
-   * passed to a component, or into a `cx()` the compiler leaves to the runtime, keeps its atoms.
+   * The compiler names the string by one compound class, and the stylesheet adds that class to every
+   * rule its atoms have. An element then matches the same rules, in the same cascade sublayers and
+   * the same order, and renders the same; the markup and the compiled code carry one name where they
+   * carried one per declaration. A compound the runtime `cx` may meet — handed to a component,
+   * exported, joined with a class passed in — is registered with it, and it merges the compound as
+   * its atoms, writing it back whole where nothing overrode one. One only an element reads is not.
    * A component that takes an element's `className` back off it, through `cloneElement`, and joins
    * it with `cx()` is the one reader the build cannot see: turn this off where one does.
    *
-   * The dev server always writes atoms, which match the same rules.
+   * The dev server always writes atoms, which match the same rules, and so does a build with
+   * `pruneCss: false`, since compounds are given their rules by the pass that turns off.
    *
    * @default true
    */
@@ -137,7 +137,7 @@ const SFC_SCRIPT_TAG = /<script[\s>/]/i
 const COMPILED_MDX = /^(?:export default )?function (?:_createMdxContent|MDXContent)\b/m
 const NODE_MODULES = /node_modules/
 const TRANSFORM_META_KEY = 'bamboocss:transform'
-const TRANSFORM_ARTIFACT_VERSION = 9 as const
+const TRANSFORM_ARTIFACT_VERSION = 10 as const
 
 /**
  * Queries that make Vite serve something other than the module's own source.
@@ -679,7 +679,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
 
   const staticSession = createStaticCompilationSession()
   staticSession.splitCss = splitCss
-  staticSession.compoundClasses = compoundClasses
+  staticSession.compoundClasses = compoundClasses && pruneCss
 
   /**
    * One Builder, one resolved config, one context and one ts-morph project for the run.
@@ -718,6 +718,8 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     joinGroups: string[]
     /** The compounds the module writes, each its name and then its atoms. @see FoldResult.compounds */
     compounds: string[]
+    /** Of those, the ones it registers with the runtime `cx`. @see FoldResult.mergeable */
+    mergeable: string[]
     dependencies: string[]
     signature?: { input: string; output: string; path: string }
   }
@@ -752,6 +754,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       [...artifact.joinedClassNames],
       [...artifact.joinGroups],
       [...artifact.compounds],
+      [...artifact.mergeable],
       [...artifact.dependencies],
       artifact.signature ? [artifact.signature.input, artifact.signature.output, artifact.signature.path] : null,
     ])
@@ -774,6 +777,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       joinedClassNames: [...artifact.joinedClassNames],
       joinGroups: [...artifact.joinGroups],
       compounds: [...artifact.compounds],
+      mergeable: [...artifact.mergeable],
       dependencies: [...artifact.dependencies],
       ...(artifact.signature ? { signature: { ...artifact.signature } } : {}),
     }
@@ -816,6 +820,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     }
     if (!Array.isArray(value.joinGroups) || !value.joinGroups.every((entry) => typeof entry === 'string')) return false
     if (!Array.isArray(value.compounds) || !value.compounds.every((entry) => typeof entry === 'string')) return false
+    if (!Array.isArray(value.mergeable) || !value.mergeable.every((entry) => typeof entry === 'string')) return false
     if (!Array.isArray(value.dependencies) || !value.dependencies.every((entry) => typeof entry === 'string'))
       return false
     if (
@@ -1291,6 +1296,16 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     for (const classNames of artifact.classNames) {
       for (const token of classNames.split(' ')) {
         if (token) adjustContributionCount(state.usedClassCounts, selectorClassName(token), delta)
+      }
+    }
+    // A compound the runtime `cx` may meet is written back as its atoms where it overrides one, so
+    // they keep rules of their own.
+    if (artifact.mergeable.length > 0) {
+      const mergeable = new Set(artifact.mergeable)
+      for (const entry of artifact.compounds) {
+        const { name, atoms } = parseCompoundEntry(entry)
+        if (!mergeable.has(name)) continue
+        for (const atom of atoms) adjustContributionCount(state.usedClassCounts, selectorClassName(atom), delta)
       }
     }
   }
@@ -1928,7 +1943,11 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     const files = new Set<string>()
     for (const state of transformStateByEnvironment.values()) {
       for (const artifact of state.transformArtifactsByModule.values()) {
-        if (!artifact.classNames.some((entry) => entry.split(/\s+/).includes(className))) continue
+        // Named as written, or as an atom of a compound written.
+        const named =
+          artifact.classNames.some((entry) => entry.split(/\s+/).includes(className)) ||
+          artifact.compounds.some((entry) => parseCompoundEntry(entry).atoms.includes(className))
+        if (!named) continue
         files.add(displayPath(root, artifact.file))
       }
     }
@@ -2517,7 +2536,9 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       reportSurvivors,
       // A dev server writes atoms: they match the same rules, and its stylesheet is served before
       // anything is compiled. @see BambooVitePluginOptions.compoundClasses
-      compoundClasses: compoundClasses && command === 'build',
+      // Nor where `pruneCss` is off: the output pass that gives a compound its rules is the one it
+      // turns off, and it is the way out of a sheet pruned before a later environment compiled.
+      compoundClasses: compoundClasses && pruneCss && command === 'build',
     })
     const dependencies = result.dependencies.filter((dependency) => !isGeneratedOutput(dependency, ctx!))
     return dependencies.length === result.dependencies.length ? result : { ...result, dependencies }
@@ -3344,6 +3365,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
         joinedClassNames: [],
         joinGroups: [],
         compounds: [],
+        mergeable: [],
         dependencies: previousDependencies,
       }
       commitTransformArtifact(state, failedArtifact)
@@ -3409,6 +3431,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       joinedClassNames: result.joinedClassNames ?? [],
       joinGroups: result.joinGroups ?? [],
       compounds: result.compounds ?? [],
+      mergeable: result.mergeable ?? [],
       dependencies: [...result.dependencies],
       ...(result.dependencies.length
         ? { signature: { input: (inputDigest ??= digest(code)), output: digest(result.code), path: filePath } }

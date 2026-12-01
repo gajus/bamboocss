@@ -305,24 +305,31 @@ const card = '_aZmc2nj'
 ```
 
 An element carrying the compound matches the rules it matched with the atoms, in the same cascade sublayers and the same
-order, so it renders the same, whatever else it carries. A string is written this way where it reaches nothing but the
-`className` (or `class`) of an element: written there, chosen there by a condition, joined there by a template, or bound
-to a module-scope `const` nothing exports whose every read is one of those, or an argument of a `cx()` the compiler
-composes. That holds for `css()`, patterns, `cx()` and recipe calls alike. A string handed to a component, exported, or
-joined by a `cx()` left to the runtime keeps its atoms, since `cx()` merges by reading them.
+order, so it renders the same, whatever else it carries. Every class string the compiler writes from `css()`, patterns,
+`cx()` and recipe calls is written this way.
 
-A component joining its own classes with the one it is handed, `cx(styles, className)`, merges only where one is handed:
-written onto an element, with `className` a plain name, it compiles to `className ? cx(atoms, className) : compound`. A
-`cx()` written out per combination of its conditions, and a recipe's lookup table, write the atoms every combination
+`cx()` merges classes by reading atoms, so a compound it may meet is registered with it: one handed to a component,
+exported, or joined with a class passed in. The module declaring it tells `cx()` which atoms it stands for, and `cx()`
+merges it as those atoms, then writes it back whole where nothing overrode any of them, and as the atoms that are left
+where something did. A wrapper chain, each level `cx(own, className)`, puts on its element one compound per level that
+still contributes something. Such a compound's atoms keep rules of their own in the stylesheet beside it, for when they
+are written back. A string that reaches nothing but the `className` of an element, written there, chosen there by a
+condition, joined there by a template, or through a module-scope `const` only such elements read, is registered with
+nothing and its atoms need no rules.
+
+A `cx()` written out per combination of its conditions, and a recipe's lookup table, write the atoms every combination
 shares as one compound and the rest of each as another, so the shared rules are named once.
 
-One reader the build cannot see: a component that takes the `className` off an element it is handed, through
-`cloneElement` or an `asChild` slot, and joins it with its own through `cx()`. `cx()` cannot merge a compound, so where
-both set one property the stylesheet's order decides between them rather than the later class. Joining them as text, as
-Radix's `Slot` does, is unaffected: a compound beside other classes matches what its atoms would.
+One reader the build cannot see: a component that takes the `className` back off an element it is handed, through
+`cloneElement` or an `asChild` slot, and joins it with its own through `cx()`. That `className` was the element's, so
+nothing registered it, and where both set one property the stylesheet's order decides between them rather than the later
+class. Joining them as text, as Radix's `Slot` does, is unaffected: a compound beside other classes matches what its
+atoms would.
 
-The dev server writes atoms, which match the same rules. Vue, Svelte and Astro templates keep their atoms for now. Set
-`compoundClasses: false` to write atoms in builds too.
+The dev server writes atoms, which match the same rules, and so does a build with `pruneCss: false`, since compounds are
+given their rules by the pass that turns off. Set `compoundClasses: false` to write atoms in builds too. Vue, Svelte and
+Astro templates are compiled the same way; only a string written as a JSX element's `className` counts as read by an
+element alone.
 
 ### Source maps in development
 

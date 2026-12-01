@@ -299,6 +299,8 @@ export const pruneStaticCss = (
     orphaned.push(className)
   }
 
+  // A compound's atom and the atom itself can each be required.
+  orphaned.splice(0, orphaned.length, ...new Set(orphaned))
   if (orphaned.length) {
     // Reported with enough context to diagnose without a second build.
     //

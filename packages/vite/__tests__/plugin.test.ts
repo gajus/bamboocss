@@ -517,7 +517,7 @@ describe('compiler', () => {
       expect(result).toMatchObject({
         meta: {
           'bamboocss:transform': {
-            version: 9,
+            version: 10,
             moduleId: id,
             file: id,
             classNames: [expect.stringMatching(/^_[\w-]{6}:c_red\.300$/)],
@@ -1271,7 +1271,9 @@ describe('compiler', () => {
     `
 
     const code = await fold({}, source, 'src/static-composition.tsx')
-    expect(withoutMergeCodes(code)).toContain('"d_flex c_blue.500"')
+    // Exported, so a compound registered with `cx`: its atoms are what the two merge to.
+    const registered = /"_[\w-]{7}((?: [^"]+)+)"/.exec(withoutMergeCodes(code))?.[1]
+    expect(registered?.trim().split(' ').sort()).toEqual(['c_blue.500', 'd_flex'])
     expect(code).not.toContain('cx(badge()')
   })
 

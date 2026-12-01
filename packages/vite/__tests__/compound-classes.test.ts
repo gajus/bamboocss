@@ -5,14 +5,16 @@ import { compoundClassName, isAtomClassName, parseCompoundEntry } from '../src/c
 import { splitStaticCss, type CoOccurrences } from '../src/css-output-module'
 import { pruneStaticCss } from '../src/prune-static-css'
 import { createStaticCompilationSession } from '../src/static-session'
+import type { FoldResult } from '../src/fold'
 import { compiledRuntime, createFoldFixture } from './fixture'
 
 /**
- * Compound classes: one class for the atoms of a class string only an element reads.
+ * Compound classes: one class for the atoms of a class string, in a production build, which the
+ * stylesheet adds to every rule its atoms have.
  *
- * The runtime `cx` merges classes by reading atom names, so a string it can reach keeps its atoms. One
- * that reaches nothing but the `className` of an element is never merged again, and a production build
- * writes one class for it, which the stylesheet adds to every rule its atoms have.
+ * The runtime `cx` merges classes by reading atom names. A string it may meet is registered with it,
+ * so it merges the compound as its atoms and writes it back whole where none was overridden. One
+ * that reaches nothing but the `className` of an element is never merged again, and is not.
  */
 
 const head = `import { css, cx } from 'styled-system/css'\n`
@@ -27,7 +29,37 @@ const foldCompound = (code: string, config?: Parameters<typeof createFoldFixture
       return [name, atoms] as const
     }),
   )
-  return { ...result, compounds, fixture }
+  return { ...result, compounds, registered: new Set(result.mergeable ?? []), fixture }
+}
+
+/**
+ * The expression a folded module writes as its element's `className`, run against `params` with the
+ * helpers the plugin serves, after the module's own declarations and its registration of compounds.
+ */
+const elementClass = (code: string, params: string[]) => {
+  const declarations = code
+    .split('\n')
+    .filter((line) => /^(?:const |__bambooCompound_*\()/.test(line.trimStart()))
+    .join('\n')
+  const expression = /className=\{(.*)\} \/>/.exec(code)![1]!
+  return new Function(
+    'cx',
+    'cvaMap',
+    'cvaJoin',
+    'cxJoin',
+    '__bambooCompound',
+    'css',
+    `${declarations}\nreturn (${params.join(', ')}) => ${expression}`,
+  )(
+    compiledRuntime.cx,
+    compiledRuntime.cvaMap,
+    compiledRuntime.cvaJoin,
+    compiledRuntime.cxJoin,
+    compiledRuntime.cxCompound,
+    () => {
+      throw new Error('a css() call was left uncompiled')
+    },
+  ) as (...args: unknown[]) => string
 }
 
 /** The class strings a folded module writes, as literals. */
@@ -37,12 +69,15 @@ const COMPOUND = /^_[\w-]{7}$/
 
 describe('which class strings are written as compounds', () => {
   test('a style written as the className of an element', () => {
-    const { code, compounds } = foldCompound(
+    const { code, compounds, registered } = foldCompound(
       `export const A = () => <div className={css({ color: 'red', padding: '4' })} />`,
     )
     const [name] = [...compounds.keys()]
     expect(name).toMatch(COMPOUND)
     expect(code).toContain(`className={"${name}"}`)
+    // Nothing but the element reads it, so nothing registers it with `cx`.
+    expect(registered.size).toBe(0)
+    expect(code).not.toContain('cxCompound')
     expect(compounds.get(name!)).toHaveLength(2)
     expect(compounds.get(name!)!.every((atom) => isAtomClassName(atom))).toBe(true)
   })
@@ -66,20 +101,25 @@ describe('which class strings are written as compounds', () => {
     expect(code).toContain('`x ${"')
   })
 
-  test('not a string handed to a component, which may join it with cx', () => {
-    const { compounds } = foldCompound(
+  test('registered, a string handed to a component, which may join it with cx', () => {
+    const { code, compounds, registered } = foldCompound(
       `export const A = () => <Button className={css({ color: 'red', padding: '4' })} />`,
     )
-    expect(compounds.size).toBe(0)
+    const [name] = [...compounds.keys()]
+    expect(code).toContain(`className={"${name}"}`)
+    expect([...registered]).toEqual([name])
+    expect(code).toMatch(new RegExp(`__bambooCompound\\(\\["${name}`))
+    expect(code).toContain(`cxCompound as __bambooCompound`)
   })
 
-  test('not a string read any other way', () => {
-    const { compounds } = foldCompound(
+  test('registered, a string read any other way', () => {
+    const { compounds, registered } = foldCompound(
       `export const styles = { root: css({ color: 'red', padding: '4' }) }
        export const f = () => css({ color: 'blue', padding: '4' })
        export const A = () => <div className={[css({ color: 'green', padding: '4' })].join(' ')} />`,
     )
-    expect(compounds.size).toBe(0)
+    expect(compounds.size).toBe(3)
+    expect(registered.size).toBe(3)
   })
 
   test('not a string of one atom, which a compound would not shorten', () => {
@@ -97,21 +137,22 @@ describe('which class strings are written as compounds', () => {
       expect(code).toContain(`const card = "${name}"`)
     })
 
-    test('not one the module exports, which another module may join with cx', () => {
-      const { compounds } = foldCompound(
+    test('registered, one the module exports, which another module may join with cx', () => {
+      const { compounds, registered } = foldCompound(
         `export const card = css({ color: 'red', padding: '4' })
          export const A = () => <li className={card} />`,
       )
-      expect(compounds.size).toBe(0)
+      expect(compounds.size).toBe(1)
+      expect(registered.size).toBe(1)
     })
 
-    test('not one read otherwise as well', () => {
-      const { compounds } = foldCompound(
+    test('registered, one read otherwise as well', () => {
+      const { registered } = foldCompound(
         `const card = css({ color: 'red', padding: '4' })
          export const A = () => <li className={card} />
          export const B = () => <Item className={card} />`,
       )
-      expect(compounds.size).toBe(0)
+      expect(registered.size).toBe(1)
     })
 
     test('that a cx() the compiler composes reads, since it reads the declarations and not the string', () => {
@@ -130,24 +171,27 @@ describe('which class strings are written as compounds', () => {
       expect(compounds.size).toBe(2)
     })
 
-    test('not one a cx() left to the runtime reads, which merges its atoms', () => {
-      const { code, compounds } = foldCompound(
+    test('registered, one a cx() left to the runtime reads', () => {
+      const { code, registered } = foldCompound(
         `const tab = css({ display: 'flex', gap: '1' })
          export const A = (props) => <ul className={cx(tab, props.className)} />`,
       )
       expect(code).toContain('cx(tab, props.className)')
-      expect(compounds.size).toBe(0)
+      expect(registered.size).toBe(1)
     })
 
-    test('that a cx() joining a class passed in composes, where the binding is not what it passes on', () => {
-      const { code, compounds } = foldCompound(
+    test('one a cx() joining a class passed in composes, which registers what it composes', () => {
+      const { code, registered } = foldCompound(
         `const tab = css({ display: 'flex', gap: '1' })
          export const A = ({ on, className }) => <ul className={cx(tab, on && css({ color: 'red' }), className)} />`,
       )
-      expect(code).toMatch(/const tab = "_[\w-]{7}"/)
-      // The call itself still joins `className` at runtime, so what it composes keeps its atoms.
-      expect(code).toMatch(/cx\(\(on\) \? "[^"]*:[^"]*" : "[^"]*:[^"]*", className\)/)
-      expect(compounds.size).toBe(1)
+      // What the call composes meets `className` in the runtime `cx`, so each compound it writes is
+      // registered: the binding's own among them, which both answers share.
+      const tab = /const tab = "(_[\w-]{7})"/.exec(code)![1]!
+      const call = /cx\((\(on\) \? "[^"]*" : "[^"]*"), className\)/.exec(code)![1]!
+      const written = [...call.matchAll(/_[\w-]{7}/g)].map((match) => match[0])
+      expect(written).toContain(tab)
+      for (const name of written) expect(registered.has(name)).toBe(true)
     })
   })
 
@@ -217,35 +261,15 @@ describe('which class strings are written as compounds', () => {
     })
   })
 
-  describe('a className passed in as one name', () => {
-    /**
-     * The expression written as the element's `className`, run with the helpers the plugin serves
-     * against `className` and `lines`, its classes with each compound written as its atoms: what an
-     * element carries, as the cascade reads it.
-     */
+  describe('a className passed in', () => {
+    /** What an element carries, run with a class passed in: its classes with each compound as its atoms. */
     const run = (source: string, compounding: boolean) => {
       const fixture = createFoldFixture()
       const result = compounding ? fixture.foldCompound(head + source) : fixture.fold(head + source)
       const compounds = new Map(
         (result.compounds ?? []).map((entry) => [parseCompoundEntry(entry).name, parseCompoundEntry(entry).atoms]),
       )
-      // The tables and bindings the module declares, which the expression reads.
-      const tables = result.code
-        .split('\n')
-        .filter((line) => line.trimStart().startsWith('const '))
-        .join('\n')
-      const expression = /className=\{(.*)\} \/>/.exec(result.code)![1]!
-      const evaluate = new Function(
-        'cx',
-        'cvaMap',
-        'cvaJoin',
-        'cxJoin',
-        `${tables}\nreturn (className, lines, on) => ${expression}`,
-      )(compiledRuntime.cx, compiledRuntime.cvaMap, compiledRuntime.cvaJoin, compiledRuntime.cxJoin) as (
-        className?: string,
-        lines?: boolean,
-        on?: boolean,
-      ) => string
+      const evaluate = elementClass(result.code, ['className', 'lines', 'on'])
       const atoms = (className?: string, lines?: boolean, on?: boolean) =>
         evaluate(className, lines, on)
           .split(' ')
@@ -260,19 +284,16 @@ describe('which class strings are written as compounds', () => {
         export const A = ({ className }) => <ul className={cx(tab, className)} />`,
       'styles and a condition': `const tab = css({ display: 'flex', gap: '1' })
         export const A = ({ className, on }) => <ul className={cx(tab, on && css({ color: 'red', gap: '2' }), className)} />`,
-      'a recipe lookup': `const code = cva({ base: { fontFamily: 'mono', fontSize: 'sm' }, variants: { lines: { true: { paddingLeft: '4', fontSize: 'xs' } } } })
+      'a recipe lookup': `import { cva } from 'styled-system/css'
+        const code = cva({ base: { fontFamily: 'mono', fontSize: 'sm' }, variants: { lines: { true: { paddingLeft: '4', fontSize: 'xs' } } } })
         export const A = ({ className, lines }) => <code className={cx(code({ lines }), className)} />`,
     }
 
     for (const [name, source] of Object.entries(cases)) {
-      test(`merges ${name} only where a class is passed, and is a compound where none is`, () => {
-        const withCva = source.includes('cva(')
-          ? source.replace('const code', `import { cva } from 'styled-system/css'\nconst code`)
-          : source
-        const compounded = run(withCva, true)
-        const atomic = run(withCva, false)
-        expect(compounded.code).toMatch(/className=\{\(className \? /)
-        for (const passed of [undefined, '', 'external', '_Btm_AK:c_blue']) {
+      test(`merges with ${name} as their atoms would, and keeps a compound nothing passed in overrides`, () => {
+        const compounded = run(source, true)
+        const atomic = run(source, false)
+        for (const passed of [undefined, '', 'external', '_Btm_AK:c_blue', '_Fg8Gj5:d_grid']) {
           for (const lines of [false, true]) {
             for (const on of [false, true]) {
               expect(compounded.atoms(passed, lines, on), `${passed} ${lines} ${on}`).toEqual(
@@ -281,29 +302,30 @@ describe('which class strings are written as compounds', () => {
             }
           }
         }
-        // Where none is passed, one class or two: what every answer shares, and the rest.
-        expect(compounded.evaluate(undefined, true, true).split(' ').length).toBeLessThanOrEqual(2)
+        // Nothing passed in, or nothing it overrides: compounds, one or two.
+        for (const passed of [undefined, 'external']) {
+          const classes = compounded
+            .evaluate(passed, true, true)
+            .split(' ')
+            .filter((name) => name !== 'external')
+          expect(classes.length, String(passed)).toBeLessThanOrEqual(2)
+          for (const name of classes) expect(name).toMatch(COMPOUND)
+        }
       })
     }
   })
 
   describe('a class passed in between two styles', () => {
-    /** The atoms of `color` the class an element carries ends with, as the runtime `cx` leaves them. */
-    const colorsOf = (fold: (code: string) => { code: string }, source: string, passed: string) => {
-      const { code } = fold(head + source)
-      const tables = code
-        .split('\n')
-        .filter((line) => line.trimStart().startsWith('const '))
-        .join('\n')
-      const expression = /className=\{(.*)\} \/>/.exec(code)![1]!
-      const evaluate = new Function('cx', 'cvaMap', 'css', `${tables}\nreturn (className, size) => ${expression}`)(
-        compiledRuntime.cx,
-        compiledRuntime.cvaMap,
-        () => {
-          throw new Error('a css() call was left uncompiled')
-        },
-      ) as (className: string, size: string) => string
-      return { code, classes: evaluate(passed, 'sm').split(' ') }
+    /** The classes an element carries, as the runtime `cx` leaves them, each compound as its atoms. */
+    const colorsOf = (fold: (code: string) => FoldResult, source: string, passed: string) => {
+      const result = fold(head + source)
+      const compounds = new Map(
+        (result.compounds ?? []).map((entry) => [parseCompoundEntry(entry).name, parseCompoundEntry(entry).atoms]),
+      )
+      const classes = elementClass(result.code, ['className', 'size'])(passed, 'sm')
+        .split(' ')
+        .flatMap((name) => compounds.get(name) ?? [name])
+      return { classes }
     }
 
     for (const [name, source] of Object.entries({
@@ -344,13 +366,14 @@ describe('which class strings are written as compounds', () => {
       expect(code).toMatch(/className=\{"_[\w-]{7}"\}/)
     })
 
-    test('not one read through a slot, or handed to a component', () => {
-      const { compounds } = foldCompound(
+    test('registered, one handed to a component', () => {
+      const { compounds, registered } = foldCompound(
         `import { cva } from 'styled-system/css'
          const code = cva({ base: { fontFamily: 'mono', fontSize: 'sm' }, variants: { lines: { true: { paddingLeft: '4' } } } })
          export const A = ({ lines }) => <Code className={code({ lines })} />`,
       )
-      expect(compounds.size).toBe(0)
+      expect(compounds.size).toBeGreaterThan(0)
+      expect([...compounds.keys()].every((name) => registered.has(name))).toBe(true)
     })
   })
 
@@ -540,5 +563,74 @@ describe('the per-chunk split, with a compound', () => {
     expect(entry).not.toContain('_cmpnd01')
     expect(chunks.get('route.js')).toContain('._cmpnd01{color:red}')
     expect(chunks.get('route.js')).toContain('._cmpnd01{margin:0}')
+  })
+})
+
+describe('the runtime cx, meeting compounds', () => {
+  /** A deterministic generator, so a failure names a seed that reproduces it. */
+  const random = (seed: number) => () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff
+    return seed / 0x7fffffff
+  }
+  const KEYS = ['aaaaaa', 'bbbbbb', 'cccccc', 'dddddd', 'eeeeee', 'ffffff']
+  const atom = (key: number, value: number) => `_${KEYS[key]}:v${value}xxx`
+
+  test('merges as it merges their atoms, and keeps a compound none of whose atoms was overridden', () => {
+    const { cx, cxCompound } = compiledRuntime
+    const next = random(7)
+    const pick = (n: number) => Math.floor(next() * n)
+    // Compounds of two to four atoms of distinct keys.
+    const compounds = new Map<string, string[]>()
+    for (let index = 0; index < 40; index++) {
+      const keys = [...KEYS.keys()].sort(() => next() - 0.5).slice(0, 2 + pick(3))
+      compounds.set(
+        `_oracle${String(index).padStart(2, '0')}`,
+        keys.map((key) => atom(key, pick(3))),
+      )
+    }
+    cxCompound([...compounds].map(([name, atoms]) => [name, ...atoms].join(' ')))
+    const expand = (classes: string) =>
+      classes
+        .split(' ')
+        .filter(Boolean)
+        .flatMap((name) => compounds.get(name) ?? [name])
+    // A string as compiled code passes one: one class per key, compounds or atoms.
+    const string = () => {
+      const tokens: string[] = []
+      const used = new Set<string>()
+      for (let count = pick(4); count >= 0; count--) {
+        const roll = pick(3)
+        const candidate =
+          roll === 0
+            ? [...compounds.keys()][pick(compounds.size)]!
+            : roll === 1
+              ? atom(pick(KEYS.length), pick(3))
+              : 'external'
+        const keys = expand(candidate).map((name) => name.slice(1, 7))
+        if (keys.some((key) => used.has(key))) continue
+        for (const key of keys) used.add(key)
+        tokens.push(candidate)
+      }
+      return tokens.join(' ')
+    }
+    let kept = 0
+    for (let run = 0; run < 2000; run++) {
+      const [a, b] = [string(), string()]
+      const merged = cx(a, b)
+      expect(expand(merged).sort(), `${a} | ${b}`).toEqual(
+        cx(expand(a).join(' '), expand(b).join(' ')).split(' ').filter(Boolean).sort(),
+      )
+      // A compound written whole stands for atoms none of which was overridden.
+      for (const name of merged.split(' ')) if (compounds.has(name)) kept++
+    }
+    expect(kept).toBeGreaterThan(100)
+  })
+
+  test('writes a compound whole where nothing overrides it, and its atoms that are left where something does', () => {
+    const { cx, cxCompound } = compiledRuntime
+    cxCompound(['_wholeA1 _aaaaaa:v1xxx _bbbbbb:v1xxx'])
+    expect(cx('_wholeA1', 'external')).toBe('_wholeA1 external')
+    expect(cx('_wholeA1', '_bbbbbb:v2xxx')).toBe('_aaaaaa:v1xxx _bbbbbb:v2xxx')
+    expect(cx('_aaaaaa:v9xxx', '_wholeA1')).toBe('_wholeA1')
   })
 })

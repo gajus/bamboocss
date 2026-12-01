@@ -2,10 +2,127 @@ import { truncateList } from '@bamboocss/shared'
 import postcss from 'postcss'
 import selectorParser from 'postcss-selector-parser'
 import { bare } from './class-name'
+import { aliasedCompoundMark, COMPOUND_LEDGER } from './compound-class'
 import type { StaticCompilationSession } from './static-session'
 
 /** The generated declaration that identifies a Bamboo stylesheet after minification. */
 const SENTINEL = '--made-with-bamboo'
+
+/** A class token of a selector, escapes and all, for a quick look before parsing it. */
+const CLASS_TOKEN = /\.((?:\\.|[\w-]|\P{ASCII})+)/gu
+
+/** What stands for a class in a selector while it is parsed, for the text to replace it once written. */
+const SLOT = '__bamboo_compound_slot__'
+
+/**
+ * Give each compound class in `used` every rule its atoms have. @see compound-class.ts
+ *
+ * Each selector naming one of its atoms once gets a sibling naming the compound in its place, in
+ * the same rule: so in the same sublayer and at the same place in it, where an element carrying the
+ * compound matches exactly what one carrying the atoms did. A selector naming such an atom more
+ * than once — a condition such as `& + &` — names it as `:is(.atom, .compound, …)` at each place
+ * instead, since a sibling the compound replaced everywhere would ask that the other element
+ * carry this compound too, where it could carry the atom any way at all. `:is()` takes the
+ * specificity of a class, which is the atom's.
+ *
+ * Every rule naming an atom, in whatever layer: the compound stands for the atom wherever it is named.
+ *
+ * A sheet can be given its compounds twice: a framework copies one environment's pruned sheet into
+ * another, whose output pass prunes the copy again. The atoms the first pass dropped are gone from
+ * the copy, and the compounds it gave rules have them still, so a selector already in a rule is not
+ * added again, and a compound the sheet already names is told apart (`given`).
+ *
+ * Returns the atoms each compound found a rule for, and the compounds the sheet named already.
+ */
+const aliasCompoundClasses = (root: postcss.Root, session: StaticCompilationSession, used: ReadonlySet<string>) => {
+  const found = new Map<string, Set<string>>()
+  const given = new Set<string>()
+  /** Escape-free atom → the compounds in use standing for it. */
+  const byAtom = new Map<string, string[]>()
+  for (const [name, atoms] of session.compoundAtoms) {
+    if (!used.has(name)) continue
+    found.set(name, new Set())
+    for (const atom of atoms) {
+      const key = bare(atom)
+      const names = byAtom.get(key)
+      if (names) names.push(name)
+      else byAtom.set(key, [name])
+    }
+  }
+  if (!byAtom.size) return { found, given }
+
+  root.walkRules((rule) => {
+    let mentions = false
+    for (const match of rule.selector.matchAll(CLASS_TOKEN)) {
+      const name = bare(match[1]!)
+      if (found.has(name)) given.add(name)
+      else if (byAtom.has(name)) mentions = true
+    }
+    if (!mentions) return
+
+    const written = new Set(rule.selectors)
+    const selectors: string[] = []
+    const add = (selector: string) => {
+      if (written.has(selector)) return
+      written.add(selector)
+      selectors.push(selector)
+    }
+    for (const selector of rule.selectors) {
+      selectors.push(selector)
+      // The shape almost every atom's selector has, one class and whatever conditions around it,
+      // spliced where the class is rather than parsed.
+      const tokens = [...selector.matchAll(CLASS_TOKEN)]
+      if (tokens.length === 1) {
+        const [token] = tokens
+        const atom = bare(token![1]!)
+        const names = byAtom.get(atom)
+        if (!names) continue
+        const before = selector.slice(0, token!.index)
+        const after = selector.slice(token!.index! + token![0].length)
+        for (const name of names) {
+          add(`${before}.${name}${after}`)
+          found.get(name)!.add(atom)
+        }
+        continue
+      }
+      let text: string
+      const slots: Array<{ atom: string; spelled: string }> = []
+      try {
+        text = selectorParser((parsed) => {
+          parsed.walkClasses((classNode) => {
+            const spelled = classNode.toString().trim()
+            const atom = bare(spelled.slice(1))
+            if (!byAtom.has(atom)) return
+            classNode.value = `${SLOT}${slots.length}`
+            slots.push({ atom, spelled })
+          })
+        }).processSync(selector)
+      } catch {
+        // An authored selector the parser cannot read names no atom of the compiler's.
+        continue
+      }
+      if (!slots.length) continue
+      const fill = (slot: number, value: string) => text.replace(`.${SLOT}${slot}`, value)
+      if (slots.length === 1) {
+        const { atom } = slots[0]!
+        for (const name of byAtom.get(atom)!) {
+          add(fill(0, `.${name}`))
+          found.get(name)!.add(atom)
+        }
+        continue
+      }
+      let merged = text
+      for (const [index, { atom, spelled }] of slots.entries()) {
+        const names = byAtom.get(atom)!
+        merged = merged.replace(`.${SLOT}${index}`, `:is(${[spelled, ...names.map((name) => `.${name}`)].join(',')})`)
+        for (const name of names) found.get(name)!.add(atom)
+      }
+      selectors[selectors.length - 1] = merged
+    }
+    rule.selectors = selectors
+  })
+  return { found, given }
+}
 
 /**
  * Remove source-graph atoms no transformed module can emit.
@@ -40,6 +157,18 @@ export const pruneStaticCss = (
       parent = parent.parent as postcss.Node | undefined
     }
     return false
+  }
+
+  // Before pruning, which takes out an atom nothing names but a compound. Every compound the sheet
+  // is required to give rules, too: the projection of what is used and the classes required can be
+  // read off different environments' states.
+  const giving = new Set(used)
+  for (const className of requiredClasses ?? []) if (session.compoundAtoms.has(className)) giving.add(className)
+  const aliased = aliasCompoundClasses(root, session, giving)
+  // So a later environment can tell a compound this sheet gives no rules. @see compoundLostIn
+  if (session.compoundClasses) {
+    session.prunedClasses.add(COMPOUND_LEDGER)
+    for (const name of aliased.found.keys()) session.prunedClasses.add(aliasedCompoundMark(name))
   }
   if (prune) {
     root.walkRules((rule) => {
@@ -139,9 +268,26 @@ export const pruneStaticCss = (
   })
 
   const required =
-    requiredClasses ?? new Set([...session.usedClasses].filter((className) => prunable.has(bare(className))))
+    requiredClasses ??
+    new Set(
+      [...session.usedClasses].filter(
+        (className) => prunable.has(bare(className)) || session.compoundAtoms.has(className),
+      ),
+    )
   const orphaned: string[] = []
   for (const className of required) {
+    // A compound needs a rule wherever each of its atoms has one. One the sheet named already was
+    // given them by the pass that wrote it, and needs only to be there.
+    const atoms = session.compoundAtoms.get(className)
+    if (atoms) {
+      if (aliased.given.has(className)) {
+        if (!present.has(className)) orphaned.push(className)
+        continue
+      }
+      const found = aliased.found.get(className)
+      for (const atom of atoms) if (!found?.has(bare(atom))) orphaned.push(atom)
+      continue
+    }
     // A class name cannot contain whitespace, so an entry that does is a malformed key rather
     // than a class — and every atom it was meant to stand for is unmarked and about to ship
     // without a rule.

@@ -14,6 +14,7 @@ import { bare } from './class-name'
 import { createCompilationHost, type CompilationGeneration } from './compilation-host'
 import type { FoldRefusal, FoldUnknown } from '@bamboocss/native-extractor'
 import { MAX_CX_COMBINATIONS } from './combinations'
+import { compoundLostIn, parseCompoundEntry } from './compound-class'
 import type { FoldResult, SkipReason, SkippedCall } from './fold'
 import { loadCssOutputModule, loadFoldModule, loadNodeModule } from './lazy-modules'
 import type { StaticStyleSetCompiler } from './style-set'
@@ -96,6 +97,25 @@ export interface BambooVitePluginOptions {
    * @default true
    */
   splitCss?: boolean
+  /**
+   * Write one class for the atoms of each class string only an element reads, in production
+   * builds: `<div className={css({ … })}>` gets one class however many declarations it has.
+   *
+   * A class string that reaches the `className` of an element — directly, through a condition or a
+   * template, or through a module-scope `const` nothing exports — is never merged again by the
+   * runtime `cx`, which is the one thing that needs its atoms. So the compiler names it by one
+   * class instead, and the stylesheet adds that class to every rule its atoms have. An element then
+   * matches the same rules, in the same cascade sublayers and the same order, and renders the same;
+   * the markup and the compiled code carry one name where they carried one per declaration. A string
+   * passed to a component, or into a `cx()` the compiler leaves to the runtime, keeps its atoms.
+   * A component that takes an element's `className` back off it, through `cloneElement`, and joins
+   * it with `cx()` is the one reader the build cannot see: turn this off where one does.
+   *
+   * The dev server always writes atoms, which match the same rules.
+   *
+   * @default true
+   */
+  compoundClasses?: boolean
 }
 
 const DEFAULT_EXTENSIONS = /\.(?:[cm]?[jt]sx?|tsrx)$/
@@ -117,7 +137,7 @@ const SFC_SCRIPT_TAG = /<script[\s>/]/i
 const COMPILED_MDX = /^(?:export default )?function (?:_createMdxContent|MDXContent)\b/m
 const NODE_MODULES = /node_modules/
 const TRANSFORM_META_KEY = 'bamboocss:transform'
-const TRANSFORM_ARTIFACT_VERSION = 8 as const
+const TRANSFORM_ARTIFACT_VERSION = 9 as const
 
 /**
  * Queries that make Vite serve something other than the module's own source.
@@ -629,6 +649,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     maxRecipeStates,
     pruneCss = true,
     splitCss = true,
+    compoundClasses = true,
   } = options
   /** What a refusal's location is shown relative to. */
   const root = resolve(cwd ?? process.cwd())
@@ -658,6 +679,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
 
   const staticSession = createStaticCompilationSession()
   staticSession.splitCss = splitCss
+  staticSession.compoundClasses = compoundClasses
 
   /**
    * One Builder, one resolved config, one context and one ts-morph project for the run.
@@ -694,6 +716,8 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     joinedClassNames: string[]
     /** What each runtime join of this module's own calls puts on one element. @see FoldResult.joinGroups */
     joinGroups: string[]
+    /** The compounds the module writes, each its name and then its atoms. @see FoldResult.compounds */
+    compounds: string[]
     dependencies: string[]
     signature?: { input: string; output: string; path: string }
   }
@@ -727,6 +751,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       [...artifact.literalClassNames],
       [...artifact.joinedClassNames],
       [...artifact.joinGroups],
+      [...artifact.compounds],
       [...artifact.dependencies],
       artifact.signature ? [artifact.signature.input, artifact.signature.output, artifact.signature.path] : null,
     ])
@@ -748,6 +773,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       literalClassNames: [...artifact.literalClassNames],
       joinedClassNames: [...artifact.joinedClassNames],
       joinGroups: [...artifact.joinGroups],
+      compounds: [...artifact.compounds],
       dependencies: [...artifact.dependencies],
       ...(artifact.signature ? { signature: { ...artifact.signature } } : {}),
     }
@@ -789,6 +815,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       return false
     }
     if (!Array.isArray(value.joinGroups) || !value.joinGroups.every((entry) => typeof entry === 'string')) return false
+    if (!Array.isArray(value.compounds) || !value.compounds.every((entry) => typeof entry === 'string')) return false
     if (!Array.isArray(value.dependencies) || !value.dependencies.every((entry) => typeof entry === 'string'))
       return false
     if (
@@ -1366,7 +1393,13 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
         const literal = new Set(artifact.literalClassNames)
         for (const entry of artifact.classNames) {
           for (const className of entry.split(/\s+/)) {
-            if (className && !literal.has(className) && !extracted.has(bare(className))) unextracted.add(className)
+            if (!className || literal.has(className)) continue
+            // A compound has a rule wherever each of its atoms has one, and needs one as an atom does.
+            const atoms = staticSession.compoundAtoms.get(className)
+            if (atoms) {
+              unextracted.add(className)
+              for (const atom of atoms) if (!extracted.has(bare(atom))) unextracted.add(atom)
+            } else if (!extracted.has(bare(className))) unextracted.add(className)
           }
         }
       }
@@ -2051,9 +2084,32 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     )
   }
 
+  /**
+   * Note what each compound a module writes stands for. A name is a hash of its atoms, so two
+   * strings sharing one would have the stylesheet give one the other's rules: that fails the build,
+   * however unlikely (`compound-class.ts`), rather than style an element wrong.
+   */
+  const registerCompounds = (entries: readonly string[]) => {
+    for (const entry of entries) {
+      const { name, atoms } = parseCompoundEntry(entry)
+      const known = staticSession.compoundAtoms.get(name)
+      if (!known) {
+        staticSession.compoundAtoms.set(name, atoms)
+        continue
+      }
+      if (known.length === atoms.length && known.every((atom, index) => atom === atoms[index])) continue
+      throw new Error(
+        `bamboocss: two class strings share the compound class name ${JSON.stringify(name)}: ` +
+          `${JSON.stringify(known.join(' '))} and ${JSON.stringify(atoms.join(' '))}. ` +
+          'Set `compoundClasses: false` in the Vite plugin options to write their atoms instead, and report this.',
+      )
+    }
+  }
+
   /** Apply every per-build fact established by one trusted or validated transform artifact. */
   const commitTransformArtifact = (state: EnvironmentTransformState, artifact: TransformArtifactPayload) => {
     const { file, moduleId } = artifact
+    registerCompounds(artifact.compounds)
     replaceTransformArtifact(state, artifact)
 
     recordFoldDependencies(state, moduleId, file, artifact.dependencies)
@@ -2459,6 +2515,9 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       styleCompiler,
       maxRecipeStates,
       reportSurvivors,
+      // A dev server writes atoms: they match the same rules, and its stylesheet is served before
+      // anything is compiled. @see BambooVitePluginOptions.compoundClasses
+      compoundClasses: compoundClasses && command === 'build',
     })
     const dependencies = result.dependencies.filter((dependency) => !isGeneratedOutput(dependency, ctx!))
     return dependencies.length === result.dependencies.length ? result : { ...result, dependencies }
@@ -3037,11 +3096,18 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
             : [...liveOutputSlotsByEnvironment.keys()].filter(
                 (other) => other !== environment && consumerByEnvironment.get(other) !== 'server',
               )
-        const pruned = new Set(environments.flatMap((other) => [...lostTo(other)]))
+        const records = environments.map((other) => new Set(lostTo(other)))
+        const pruned = new Set(records.flatMap((record) => [...record]))
+        // A compound is lost to a sheet that was given others and not it: it has no rules there.
         const lost =
           !watching && staticSession.deferredSheets.length
             ? []
-            : [...staticSession.usedClasses].filter((className) => pruned.has(bare(className)))
+            : [...staticSession.usedClasses].filter(
+                (className) =>
+                  pruned.has(bare(className)) ||
+                  (staticSession.compoundAtoms.has(className) &&
+                    records.some((record) => compoundLostIn(record, className))),
+              )
         if (lost.length) {
           throw new Error(
             `bamboocss: ${lost.length} class(es) in use as the ${JSON.stringify(environment)} environment finished ` +
@@ -3277,6 +3343,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
         literalClassNames: [],
         joinedClassNames: [],
         joinGroups: [],
+        compounds: [],
         dependencies: previousDependencies,
       }
       commitTransformArtifact(state, failedArtifact)
@@ -3341,6 +3408,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       literalClassNames: literalOnly(result.folded),
       joinedClassNames: result.joinedClassNames ?? [],
       joinGroups: result.joinGroups ?? [],
+      compounds: result.compounds ?? [],
       dependencies: [...result.dependencies],
       ...(result.dependencies.length
         ? { signature: { input: (inputDigest ??= digest(code)), output: digest(result.code), path: filePath } }

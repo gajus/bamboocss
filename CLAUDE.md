@@ -121,6 +121,17 @@ retargets `export { cx } from`, so every read follows, whether the compiler wrot
 against one run with them. `packages/vite/__tests__/compiled-runtime.test.ts` builds and serves a design system whose
 own `styled-system` answers wrong.
 
+**A class string only an element reads is one compound class in a build.** The native analysis reports where each
+`css()`, pattern and `cx()` string ends up (`FoldAnalysis.sinks`, `packages/native-extractor/src/fold/sink.rs`): the
+`className` of an intrinsic element, or a module-scope `const` nothing exports whose reads are that or arguments of a
+`cx()` the fold composes; and `cx(styles, className)` there becomes `className ? cx(atoms, className) : compound`. There
+the fold writes one class named by a hash of its atoms (`compound-class.ts`) and reports it in `FoldResult.compounds`;
+`pruneStaticCss` adds it beside every selector of its atoms before pruning, so it matches the same rules in the same
+sublayers and order. That equivalence breaks only where the runtime `cx` reads a compound, which cannot merge it, so a
+new path for a class string to reach an element has to keep reaching it through the sink analysis, not around it. The
+dev server writes atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each compounded string against its
+atoms with the cascade oracle.
+
 **Cross-file answers are cached across native calls.** Each transform builds a fresh `ProjectEvaluator`, so without it a
 module importing from a large barrel re-parsed the barrel's members every time. `evaluate_export`, the imported-recipe
 walk and `module_recipes` keep process-wide entries holding the result, the reads to replay into the caller's dependency

@@ -822,7 +822,7 @@ describe.sequential('vite plugin, real rebuild', () => {
       expect(transformCalls, 'the Bamboo-compiled entry took Rollup’s cached transform path').toBe(1)
       expect(error?.message).toContain('cached transform metadata')
       expect(error?.message).toContain(JSON.stringify(slash(staleEntry)))
-      expect(error?.message).toContain('version 1; expected schema version 8')
+      expect(error?.message).toContain('version 1; expected schema version 9')
       expect(error?.message).toContain('cached JavaScript may still name CSS classes whose rules would be dropped')
       expect(error?.message).toContain('Restart Vite to invalidate its in-memory transform cache')
     } finally {
@@ -853,7 +853,7 @@ describe.sequential('vite plugin, real rebuild', () => {
           throw new Error('test fixture could not observe Bamboo transform metadata')
         }
         expect(artifact).toMatchObject({
-          version: 8,
+          version: 9,
           classNames: [expect.stringMatching(new RegExp(`^_[\\w-]{6}:w_\\[${width.replace('.', '\\.')}\\]$`))],
           integrity: expect.any(String),
         })
@@ -937,7 +937,7 @@ describe.sequential('vite plugin, real rebuild', () => {
       expect(transformCalls, 'the altered Bamboo entry took Rollup’s cached transform path').toBe(1)
       expect(error?.message).toContain('cached transform metadata')
       expect(error?.message).toContain(JSON.stringify(slash(integrityEntry)))
-      expect(error?.message).toContain('schema version 8 integrity check')
+      expect(error?.message).toContain('schema version 9 integrity check')
       expect(error?.message).toContain('cached JavaScript may still name CSS classes whose rules would be dropped')
       expect(error?.message).toContain('Restart Vite to invalidate its in-memory transform cache')
     } finally {
@@ -978,7 +978,7 @@ describe.sequential('vite plugin, real rebuild', () => {
           throw new Error('test fixture could not observe Bamboo transform metadata')
         }
         expect(artifact).toMatchObject({
-          version: 8,
+          version: 9,
           classNames: [expect.stringMatching(new RegExp(`^_[\\w-]{6}:w_\\[${width.replace('.', '\\.')}\\]$`))],
           integrity: expect.any(String),
         })

@@ -153,6 +153,19 @@ export interface StaticCompilationSession {
   /** Escaped selectors the transformed Rollup graph can actually emit. */
   usedClasses: Set<string>
   /**
+   * Every compound class the compiler wrote this run, by name, with the atoms it stands for. The
+   * output pass gives a compound `usedClasses` holds the rules of its atoms. @see compound-class.ts
+   *
+   * A name is a hash of its atoms, so an entry never goes stale: one no output names is not used,
+   * and gets no rules.
+   */
+  compoundAtoms: Map<string, readonly string[]>
+  /**
+   * Whether the compiler writes compounds this run, so each prune records which it gave rules to
+   * for a later environment to check against. @see compoundLostIn
+   */
+  compoundClasses?: boolean
+  /**
    * Project one prepared environment while Bamboo finalizes that environment's output.
    *
    * The default implementation owns the simple prune-history reset used by isolated CSS-hook
@@ -324,6 +337,7 @@ export const createStaticCompilationSession = (): StaticCompilationSession => {
     prunableClasses: new Set(),
     viewTransitionClasses: new Set(),
     usedClasses: new Set(),
+    compoundAtoms: new Map(),
     expectedEnvironments: undefined,
     participatingEnvironments: new Set(),
     completedEnvironments: new Set(),

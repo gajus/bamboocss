@@ -64,7 +64,13 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
     ctx.parseFile(filePath)
   }
 
-  const compile = (code: string, filePath: string, reportSurvivors: boolean, maxRecipeStates?: number) => {
+  const compile = (
+    code: string,
+    filePath: string,
+    reportSurvivors: boolean,
+    maxRecipeStates?: number,
+    compoundClasses?: boolean,
+  ) => {
     const path = pathOf(filePath)
     extract(path, code)
     const [analysis] = ctx.compileModules([{ filename: path, source: code }], { references: reportSurvivors })
@@ -76,6 +82,7 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
       styleCompiler,
       maxRecipeStates,
       reportSurvivors,
+      compoundClasses,
     })
   }
 
@@ -84,6 +91,10 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
 
   /** What `strict` would see: the fold with its output-based survivor check on. */
   const foldStrict = (code: string, filePath = FILE_PATH): FoldResult => fold(code, filePath, true)
+
+  /** Fold as a production build does, writing a compound class where only an element reads a string. */
+  const foldCompound = (code: string, filePath = FILE_PATH): FoldResult =>
+    compile(code, filePath, false, undefined, true)
 
   /** Fold recipes to globally shared utility atoms, as the strict production compiler does. */
   const foldStyleSets = (code: string, filePath = FILE_PATH, maxRecipeStates?: number): FoldResult =>
@@ -118,7 +129,19 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
     return ctx.getCss(sheet)
   }
 
-  return { ctx, fold, foldStrict, foldStyleSets, foldWithCache, addFiles, getCss, getStyleSetCss, runtimeCss, pathOf }
+  return {
+    ctx,
+    fold,
+    foldStrict,
+    foldCompound,
+    foldStyleSets,
+    foldWithCache,
+    addFiles,
+    getCss,
+    getStyleSetCss,
+    runtimeCss,
+    pathOf,
+  }
 }
 
 /**

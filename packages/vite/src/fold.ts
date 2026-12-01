@@ -28,6 +28,7 @@ import {
 } from './fold-recipe'
 import { MAX_CX_COMBINATIONS } from './combinations'
 import { COMPILED_RUNTIME_ID } from './compiled-runtime'
+import { compoundClassName, compoundEntry, isAtomClassName } from './compound-class'
 import { createRuntimeToken, createRuntimeTokenValue } from './runtime-css'
 import type { StaticStyleSetCompiler } from './style-set'
 import { UnwritableStyleError } from './unwritable-style'
@@ -149,6 +150,15 @@ export interface FoldResult {
    * each answer, and each answer with each of another group's, which `cxJoin` joins at runtime.
    */
   joinGroups?: string[]
+  /**
+   * The compound classes this module writes, each with the atoms it stands for: the name, then
+   * each atom, space-separated. Absent when there are none. @see compound-class.ts
+   *
+   * The stylesheet adds each to every rule its atoms have, so an element carrying it matches what
+   * it matched with the atoms. Only for a class string nothing merges again: the `className` of an
+   * element (`FoldAnalysis.sinks`).
+   */
+  compounds?: string[]
 }
 
 export interface FoldOptions {
@@ -170,6 +180,11 @@ export interface FoldOptions {
    * bamboo module still referenced? Requires the analysis to have collected references.
    */
   reportSurvivors?: boolean
+  /**
+   * Write one compound class for the atoms of each class string nothing merges again, rather than
+   * the atoms: what a production build does. @see FoldResult.compounds
+   */
+  compoundClasses?: boolean
 }
 
 /**
@@ -239,6 +254,30 @@ const hasStyles = (data: unknown[]): data is Dict[] =>
 const slotsOf = (config: RecipeConfig | undefined) => (Array.isArray(config?.slots) ? (config.slots as string[]) : [])
 
 export { MAX_CX_COMBINATIONS }
+
+/**
+ * A call whose class string reaches nothing a runtime `cx` can read: the `className` of an element,
+ * or a binding whose every read is one or, in `cxReads`, an argument of a `cx()` that reads the
+ * string at runtime unless the fold composes it. @see FoldAnalysis.sinks
+ */
+interface Sink {
+  kind: 'element' | 'binding'
+  cxReads: FoldSpan[]
+}
+
+/** The analysis's sinks, `[start, end, kind, ...reads]` each, by the call's span. */
+const decodeSinks = (json: string) => {
+  const sinks = new Map<string, Sink>()
+  if (!json) return sinks
+  for (const [start, end, kind, ...reads] of JSON.parse(json) as number[][]) {
+    const cxReads: FoldSpan[] = []
+    for (let index = 0; index + 1 < reads.length; index += 2) {
+      cxReads.push({ start: reads[index]!, end: reads[index + 1]! })
+    }
+    sinks.set(`${start}:${end}`, { kind: kind === 1 ? 'binding' : 'element', cxReads })
+  }
+  return sinks
+}
 
 /** A node of the decision the native analysis returns for a `css()` call's choices. @see FoldStyleChoice */
 type NativeChoice = { test: number; then: NativeChoice; otherwise: NativeChoice } | { styles: Dict[] }
@@ -520,6 +559,21 @@ const factorCx = <C extends { styleSet?: Dict }>(
  */
 const RENAMED_CX = /^__bambooCx_*\d+$/
 
+/** A name read as it is written, with nothing to run: what a `className` passed in can be read twice as. */
+const PLAIN_NAME = /^[A-Za-z_$][\w$]*$/
+const RESERVED_NAMES = new Set([
+  'this',
+  'super',
+  'arguments',
+  'undefined',
+  'null',
+  'true',
+  'false',
+  'new',
+  'void',
+  'typeof',
+])
+
 /** `stem`, lengthened until the module never spells it, so no binding anywhere in it is named like it. */
 const unspelledName = (code: string, stem: string) => {
   let name = stem
@@ -532,6 +586,138 @@ export const foldSource = (options: FoldOptions): FoldResult => {
 
   const runtimeToken = createRuntimeToken(ctx)
   const runtimeTokenValue = createRuntimeTokenValue(ctx)
+
+  /** Where the class string of each call ends up, where only an element reads it, by the call's span. */
+  const sinks = options.compoundClasses ? decodeSinks(analysis.sinks) : new Map<string, Sink>()
+  /** Compound name → its atoms, sorted, for every compound written. */
+  const compounds = new Map<string, string[]>()
+  const { prefix } = ctx.utility
+  /**
+   * `className` with the atoms the compiler wrote in it as one compound class, placed where the
+   * first of them stood. Classes passed through as written are somebody else's and stay, as does a
+   * string of fewer than two atoms, which is no shorter as a compound.
+   */
+  const compound = (className: string, passedThrough?: ReadonlySet<string>) => {
+    const tokens = className.split(' ').filter(Boolean)
+    const atoms = tokens.filter((token) => isAtomClassName(token, prefix) && !passedThrough?.has(token))
+    if (atoms.length < 2) return className
+    const sorted = [...atoms].sort()
+    const name = compoundClassName(sorted, prefix)
+    compounds.set(name, sorted)
+    const members = new Set(atoms)
+    const written: string[] = []
+    let placed = false
+    for (const token of tokens) {
+      if (!members.has(token)) written.push(token)
+      else if (!placed) {
+        written.push(name)
+        placed = true
+      }
+    }
+    return written.join(' ')
+  }
+  /**
+   * The class strings a `cx()` writes out whole, one per combination of answers, each as compounds:
+   * the atoms every combination holds as one, written once in the stylesheet however many
+   * combinations hold it, and the rest of each as another. One compound per combination would
+   * repeat the shared atoms' rules in each.
+   */
+  const compoundLeaves = (leaves: readonly string[], passedThrough?: ReadonlySet<string>) => {
+    const atomsOf = (leaf: string) =>
+      leaf.split(' ').filter((token) => token && isAtomClassName(token, prefix) && !passedThrough?.has(token))
+    const sets = leaves.map((leaf) => new Set(atomsOf(leaf)))
+    const shared = leaves.length > 1 ? [...sets[0]!].filter((atom) => sets.every((set) => set.has(atom))) : []
+    if (shared.length < 2) return leaves.map((leaf) => compound(leaf, passedThrough))
+    const base = compound(shared.join(' '))
+    const sharedAtoms = new Set(shared)
+    return leaves.map((leaf) => {
+      const written: string[] = []
+      let placed = false
+      for (const token of leaf.split(' ')) {
+        if (!token) continue
+        if (!sharedAtoms.has(token)) written.push(token)
+        else if (!placed) {
+          written.push(base)
+          placed = true
+        }
+      }
+      // The compound of the shared atoms is no atom, so this compounds the rest alone.
+      return compound(written.join(' '), passedThrough)
+    })
+  }
+  /**
+   * A compiled recipe lookup written with compounds: each table's leaves as a `cx()` writing its
+   * combinations out writes them (`compoundLeaves`), and each constant segment as one. `cvaMap` and
+   * `cvaJoin` join segments as text, which compounds do as their atoms would.
+   */
+  const compoundedLookup = (
+    compiled: ReturnType<DynamicStyleMap['compile']>,
+    helper: string,
+    reference: (table: string) => string,
+  ) => {
+    const classNames = new Set<string>()
+    const note = (className: string) => {
+      for (const name of className.split(' ')) if (name) classNames.add(name)
+      return className
+    }
+    if (!compiled.usesHelper) {
+      return { source: JSON.stringify(note(compound(compiled.staticClasses))), classNames: [...classNames] }
+    }
+    type Table = [number, unknown[], string[]]
+    const table = (lookup: Table): Table => [lookup[0], lookup[1], compoundLeaves(lookup[2]).map(note)]
+    const source = compiled.source(helper, (json) => {
+      const lookup = JSON.parse(json) as Table | Array<string | Table>
+      const written =
+        typeof lookup[0] === 'number'
+          ? table(lookup as Table)
+          : (lookup as Array<string | Table>).map((segment) =>
+              typeof segment === 'string' ? note(compound(segment)) : table(segment),
+            )
+      return reference(JSON.stringify(written))
+    })
+    return { source, classNames: [...classNames] }
+  }
+  /**
+   * A `className` passed into a `cx()` as one name, `cx(styles, className)`, where the `cx()` is the
+   * `className` of an element: the name, so that the call can be written to merge only where one is
+   * passed, `className ? cx(…, className) : compound`. Where none is, the runtime `cx` would merge
+   * nothing, and the element can carry a compound. Read twice then, so only a plain name.
+   */
+  const passedInName = (call: FoldCall, opaque: ReadonlyArray<{ index: number }>) => {
+    if (opaque.length !== 1 || !finalCall(call.span)) return undefined
+    const span = call.cxArguments[opaque[0]!.index]?.written
+    const text = span && code.slice(span.start, span.end).trim()
+    return text && PLAIN_NAME.test(text) && !RESERVED_NAMES.has(text) ? text : undefined
+  }
+  /** `(name ? call : alone)`, the call spelled as written around `args`, its arguments. */
+  const mergedWherePassed = (call: FoldCall, name: string, args: readonly string[], alone: string) => {
+    const written = call.cxArguments.map((arg) => arg.written!)
+    const opening = code.slice(call.span.start, written[0]!.start)
+    const closing = code.slice(written.at(-1)!.end, call.span.end)
+    return `${call.statementStart ? 'void 0, ' : ''}(${name} ? ${opening}${args.join(', ')}${closing} : ${alone})`
+  }
+  /**
+   * What the fold reports of the compounds it wrote: those a rewrite it applied writes, and not those
+   * of a composition it named and then left, as one that overlapped another.
+   */
+  const compoundsWritten = () => {
+    if (compounds.size === 0) return {}
+    const written = new Set(folded.flatMap((entry) => entry.classNames.flatMap((names) => names.split(' '))))
+    const entries = [...compounds]
+      .filter(([name]) => written.has(name))
+      .map(([name, atoms]) => compoundEntry(name, atoms))
+      .sort()
+    return entries.length > 0 ? { compounds: entries } : {}
+  }
+  /**
+   * Whether the class string a `cx()` or recipe call at `span` writes is final: only an element reads
+   * it, or a module-scope binding only elements read.
+   */
+  const finalCall = (span: FoldSpan) => {
+    if (!options.compoundClasses) return false
+    const sink = sinks.get(`${span.start}:${span.end}`)
+    return sink !== undefined && (sink.kind === 'element' || sink.cxReads.length === 0)
+  }
 
   /**
    * Does this specifier name a module that exports the css API, exactly?
@@ -721,6 +907,8 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     tables?: string[]
     /** Modules another module's recipe was read from, or through. */
     foreign?: readonly string[]
+    /** For a `cx()` written as a runtime join of what it cannot read: those arguments, as written. */
+    runtimeArguments?: FoldSpan[]
     start: number
     end: number
   }
@@ -1064,14 +1252,16 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       }
 
       if (lowered.kind === 'class') {
+        // One only an element reads, as a compound.
+        const className = slot === undefined && finalCall(call.span) ? compound(lowered.className) : lowered.className
         candidates.push({
           call,
           name,
           start,
           end: replaceEnd,
-          replacement: JSON.stringify(lowered.className),
-          className: lowered.className,
-          classNames: lowered.className.split(' ').filter(Boolean),
+          replacement: JSON.stringify(className),
+          className,
+          classNames: className.split(' ').filter(Boolean),
           styleSet: lowered.styles,
           foreign,
         })
@@ -1371,11 +1561,17 @@ export const foldSource = (options: FoldOptions): FoldResult => {
      * The table holds what `cxJoin` has joined too, so it is declared, never shared between modules:
      * written into the call where a statement comes before the first import, it is still built once.
      */
-    const segmented = (): ComposedCx | undefined => {
+    const segmented = (compounding: boolean): ComposedCx | undefined => {
       const factored = factorCx(items, styleCompiler, testSource)
       if (!factored) return undefined
       // One group and nothing constant is the whole call: its answers are the strings written out whole.
       if (factored.groups.length === 1 && !factored.constant) return undefined
+      // `cxJoin` joins the segments as text, so each can be a compound of its own: one per answer
+      // rather than one per combination of answers.
+      if (compounding) {
+        factored.constant = compound(factored.constant)
+        for (const group of factored.groups) group.leaves = group.leaves.map((leaf) => compound(leaf))
+      }
       const helper = ensureRecipeHelperImport(CX_JOIN_HELPER, analysis, call.shadowedHelpers)
       if (!helper) return undefined
       const classNames = [factored.constant, ...factored.groups.flatMap((group) => group.leaves)].filter(Boolean)
@@ -1430,17 +1626,37 @@ export const foldSource = (options: FoldOptions): FoldResult => {
      * benchmark's client bundle, its one call of twelve combinations in segments was 1,245 bytes
      * smaller and 97 gzipped bytes larger. Past the limit the call was the runtime join.
      */
-    const compose = (): ComposedCx | 'over' | undefined => {
+    const compose = (compounding = false): ComposedCx | 'over' | undefined => {
       const classNames = new Set<string>()
+      /**
+       * Compounded, each combination is written first as a placeholder naming its string, for
+       * what every combination shares to be known before any is written.
+       */
+      const leaves: string[] = []
+      const placeholder = compounding ? unspelledName(code, '__bambooLeaf') : ''
       const leaf = (parts: CxPart<Candidate>[]) => {
         const className = composeCxParts(parts, styleCompiler)
+        if (compounding) return `"${placeholder}${leaves.push(className) - 1}"`
         for (const name of className.split(' ')) if (name) classNames.add(name)
         return JSON.stringify(className)
       }
+      const finish = (written: string): ComposedCx => {
+        if (!compounding) return { written, classNames: [...classNames] }
+        const compounded = compoundLeaves(leaves, new Set(literalClasses()))
+        for (const className of compounded) for (const name of className.split(' ')) if (name) classNames.add(name)
+        return {
+          written: written.replace(new RegExp(`"${placeholder}(\\d+)"`, 'g'), (_, index: string) =>
+            JSON.stringify(compounded[Number(index)]),
+          ),
+          classNames: [...classNames],
+        }
+      }
       try {
-        if (tests.length === 0) return { written: leaf(flattenCxItems(items)), classNames: [...classNames] }
-        if (countCxCombinations(items, MAX_CX_COMBINATIONS) > MAX_CX_COMBINATIONS) return segmented() ?? 'over'
-        return { written: writeCxBranches(items, leaf, testSource), classNames: [...classNames] }
+        if (tests.length === 0) return finish(leaf(flattenCxItems(items)))
+        if (countCxCombinations(items, MAX_CX_COMBINATIONS) > MAX_CX_COMBINATIONS) {
+          return segmented(compounding) ?? 'over'
+        }
+        return finish(writeCxBranches(items, leaf, testSource))
       } catch (error) {
         if (!(error instanceof UnwritableStyleError)) throw error
         reportComposing({ name: 'cx', start: call.span.start, end: call.span.end }, matched, error)
@@ -1451,6 +1667,20 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     const composesBamboo = matched.length > 0 || constantCandidates.length > 0
 
     // Arguments it cannot read stay a runtime join, beside one argument composing all the others.
+    /**
+     * Whether the argument at `index`, one the fold cannot read, stands between two it composes. The
+     * runtime `cx` lets a later class override an earlier one, and what the fold composes is written
+     * in one place: so a style after a class passed in would be written before it, and the class
+     * passed in would win where the style did.
+     */
+    const composedAround = (index: number) => {
+      const styled = read.filter((entry) => {
+        const kind = call.cxArguments[entry.index]!.kind
+        return kind !== 'string' && kind !== 'ignored'
+      })
+      return styled.length > 0 && styled[0]!.index < index && index < styled.at(-1)!.index
+    }
+
     // The conditions are asked where the first of them stood, so every argument still runs in the
     // order it was written: none the fold cannot read may stand between two conditions, and each is
     // copied as written, which nothing compiled or counted on being compiled may be inside.
@@ -1459,16 +1689,24 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       const firstTest = testing[0]?.index ?? -1
       const lastTest = testing.at(-1)?.index ?? -1
       const written = call.cxArguments.map((arg) => arg.written)
+      const passedIn = passedInName(call, opaque)
+      const runsOnlyReads = opaque.every(({ index, arg }) => {
+        const span = written[index]!
+        return (
+          !arg.readsBamboo &&
+          !copiesCompiledCode(span) &&
+          (index < firstTest || index > lastTest) &&
+          !composedAround(index)
+        )
+      })
       const partial =
         dynamic.length === 0 &&
         composesBamboo &&
-        // One style composed with nothing is the class it already was.
-        (tests.length > 0 || flattenCxItems(items).length > 1) &&
+        // One style composed with nothing is the class it already was, unless where nothing is
+        // passed in it can be a compound.
+        (tests.length > 0 || flattenCxItems(items).length > 1 || passedIn !== undefined) &&
         written.every(Boolean) &&
-        opaque.every(({ index, arg }) => {
-          const span = written[index]!
-          return !arg.readsBamboo && !copiesCompiledCode(span) && (index < firstTest || index > lastTest)
-        })
+        runsOnlyReads
       const composed = partial ? compose() : 'over'
       if (composed !== 'over') {
         if (!composed) continue
@@ -1478,25 +1716,123 @@ export const foldSource = (options: FoldOptions): FoldResult => {
           if (runtime.has(index)) return [code.slice(span!.start, span!.end)]
           return index === position ? [composed.written] : []
         })
+        // The arguments only: the call stays, spelled as it was — an alias, a namespace member or a
+        // compiled template's `$setup.cx` included. Where a name passed in decides whether it
+        // merges anything, the call is written in the answer that has one.
+        const alone = passedIn === undefined ? undefined : compose(true)
+        const together = [...(composed.together ?? [])]
+        const replaced =
+          alone && alone !== 'over'
+            ? {
+                start: call.span.start,
+                end: call.span.end,
+                replacement: mergedWherePassed(call, passedIn!, args, alone.written),
+                classNames: [...new Set([...composed.classNames, ...alone.classNames])],
+                insert:
+                  composed.insert || alone.insert
+                    ? { names: [...new Set([...(composed.insert?.names ?? []), ...(alone.insert?.names ?? [])])] }
+                    : undefined,
+                tables: [...(composed.tables ?? []), ...(alone.tables ?? [])],
+              }
+            : {
+                start: written[0]!.start,
+                end: written.at(-1)!.end,
+                replacement: args.join(', '),
+                classNames: composed.classNames,
+                insert: composed.insert,
+                tables: composed.tables,
+              }
+        if (alone && alone !== 'over') together.push(...(alone.together ?? []))
         candidates.push({
           call,
           name: 'cx',
-          // The arguments only: the call stays, spelled as it was — an alias, a namespace member or
-          // a compiled template's `$setup.cx` included.
-          start: written[0]!.start,
-          end: written.at(-1)!.end,
-          replacement: args.join(', '),
+          ...replaced,
           className: '',
-          classNames: composed.classNames,
           literalClassNames: literalClasses(),
-          insert: composed.insert,
-          tables: composed.tables,
           foreign: matched.flatMap((candidate) => candidate.foreign ?? []),
+          runtimeArguments: opaque.map(({ index }) => written[index]!),
         })
-        for (const pair of composed.together ?? []) runtimeJoins.push({ spans: [], atoms: new Set(pair.split(' ')) })
+        for (const pair of together) runtimeJoins.push({ spans: [], atoms: new Set(pair.split(' ')) })
         // The composed atoms are written into the call, beside the classes it still joins.
         joinSpans.push(call.span)
         continue
+      }
+    }
+
+    const parts = flattenCxItems(items)
+    const styleParts = parts.filter(
+      (part): part is { kind: 'style' | 'dynamic'; candidate: Candidate } => part.kind !== 'class',
+    )
+    /** The one recipe lookup among the arguments, with the styles around it composed in. */
+    const compileLookup = (): ReturnType<DynamicStyleMap['compile']> | undefined => {
+      const dynamicIndex = styleParts.findIndex((part) => part.kind === 'dynamic')
+      const before = styleParts
+        .slice(0, dynamicIndex)
+        .filter((part) => part.kind === 'style')
+        .map((part) => part.candidate.styleSet!)
+      const after = styleParts
+        .slice(dynamicIndex + 1)
+        .filter((part) => part.kind === 'style')
+        .map((part) => part.candidate.styleSet!)
+      try {
+        return dynamic[0]!.styleMap!.compile(before, after)
+      } catch (error) {
+        if (!(error instanceof UnwritableStyleError)) throw error
+        reportComposing(
+          { name: 'cx', start: call.span.start, end: call.span.end },
+          styleParts.map((part) => part.candidate),
+          error,
+        )
+        return undefined
+      }
+    }
+
+    // A recipe lookup joined with a `className` passed in as one name, on an element: merged where
+    // one is passed, and a compound where none is. @see passedInName
+    const forwarded =
+      opaque.length > 0 && dynamic.length === 1 && tests.length === 0 && !parts.some((part) => part.kind === 'class')
+        ? passedInName(call, opaque)
+        : undefined
+    if (forwarded !== undefined) {
+      const written = call.cxArguments.map((arg) => arg.written)
+      if (
+        written.every(Boolean) &&
+        opaque.every(
+          ({ index, arg }) => !arg.readsBamboo && !copiesCompiledCode(written[index]!) && !composedAround(index),
+        )
+      ) {
+        const compiled = compileLookup()
+        if (!compiled) continue
+        if (compiled.outputKind === 'class') {
+          const dynamicCandidate = dynamic[0]!
+          const tables: string[] = []
+          const helper = lookupHelper(compiled, dynamicCandidate)
+          const expression = compiled.source(helper.name, tableRef(tables))
+          const alone = compoundedLookup(compiled, helper.name, tableRef(tables))
+          const position = read[0]!.index
+          const runtime = new Set(opaque.map(({ index }) => index))
+          const args = written.flatMap((span, index) => {
+            if (runtime.has(index)) return [code.slice(span!.start, span!.end)]
+            return index === position ? [expression] : []
+          })
+          dynamicCandidate.subsumed = true
+          candidates.push({
+            call,
+            name: 'cx',
+            start: call.span.start,
+            end: call.span.end,
+            replacement: mergedWherePassed(call, forwarded, args, alone.source),
+            className: '',
+            classNames: [...new Set([...compiled.classNames, ...alone.classNames])],
+            insert: compiled.usesHelper ? helper.insert : undefined,
+            tables,
+            foreign: styleParts.flatMap((part) => part.candidate.foreign ?? []),
+            runtimeArguments: opaque.map(({ index }) => written[index]!),
+          })
+          // The lookup's atoms are joined with the class passed in, where one is.
+          joinSpans.push(call.span)
+          continue
+        }
       }
     }
 
@@ -1544,7 +1880,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     // asks each condition where and in the order the arguments did.
     if (tests.length > 0) {
       // Classes passed through as written and nothing of Bamboo's: the join is somebody else's.
-      const composed = composesBamboo ? compose() : 'over'
+      const composed = composesBamboo ? compose(finalCall(call.span)) : 'over'
       if (composed === 'over') {
         skipped.push({ name: 'cx', reason: 'dynamic', start: call.span.start, end: call.span.end })
         // More combinations than are written out: the arguments are joined as they are, by the runtime `cx`.
@@ -1574,37 +1910,18 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       continue
     }
 
-    const parts = flattenCxItems(items)
-
     if (dynamic.length === 1 && matched.length > 0) {
       const dynamicCandidate = dynamic[0]!
-      const styleParts = parts.filter(
-        (part): part is { kind: 'style' | 'dynamic'; candidate: Candidate } => part.kind !== 'class',
-      )
-      const dynamicIndex = styleParts.findIndex((part) => part.kind === 'dynamic')
-      const before = styleParts
-        .slice(0, dynamicIndex)
-        .filter((part) => part.kind === 'style')
-        .map((part) => part.candidate.styleSet!)
-      const after = styleParts
-        .slice(dynamicIndex + 1)
-        .filter((part) => part.kind === 'style')
-        .map((part) => part.candidate.styleSet!)
-      let compiled: ReturnType<DynamicStyleMap['compile']>
-      try {
-        compiled = dynamicCandidate.styleMap!.compile(before, after)
-      } catch (error) {
-        if (!(error instanceof UnwritableStyleError)) throw error
-        reportComposing(
-          { name: 'cx', start: call.span.start, end: call.span.end },
-          styleParts.map((part) => part.candidate),
-          error,
-        )
-        continue
-      }
+      const compiled = compileLookup()
+      if (!compiled) continue
       const tables: string[] = []
       const helper = lookupHelper(compiled, dynamicCandidate)
-      const expression = compiled.source(helper.name, tableRef(tables))
+      // Compounded where it is the whole of what the call writes, and only an element reads it.
+      const alone =
+        finalCall(call.span) && compiled.outputKind === 'class' && !parts.some((part) => part.kind === 'class')
+          ? compoundedLookup(compiled, helper.name, tableRef(tables))
+          : undefined
+      const expression = alone ? alone.source : compiled.source(helper.name, tableRef(tables))
 
       const arguments_: string[] = []
       let wroteCompiled = false
@@ -1628,7 +1945,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         replacement: arguments_.length === 1 ? arguments_[0] : `${cxCallee}(${arguments_.join(', ')})`,
         className: '',
         classNames: [
-          ...compiled.classNames,
+          ...(alone ? alone.classNames : compiled.classNames),
           ...parts.filter((part) => part.kind === 'class').flatMap((part) => part.value.split(' ')),
         ].filter(Boolean),
         literalClassNames: literalClasses(),
@@ -1677,7 +1994,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         continue
       }
       if (!wroteCompiled && compiled) {
-        classParts.push(compiled)
+        classParts.push(finalCall(call.span) ? compound(compiled) : compiled)
         wroteCompiled = true
       }
     }
@@ -1711,10 +2028,16 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     }
     candidate.tables = []
     const helper = lookupHelper(compiled, candidate)
-    candidate.replacement = compiled.source(helper.name, tableRef(candidate.tables))
+    // A lookup only an element reads, written with compounds. Not one of a slot, which a `.slot` read
+    // reaches through an object.
+    const alone =
+      compiled.outputKind === 'class' && candidate.call.slot === undefined && finalCall(candidate.call.span)
+        ? compoundedLookup(compiled, helper.name, tableRef(candidate.tables))
+        : undefined
+    candidate.replacement = alone ? alone.source : compiled.source(helper.name, tableRef(candidate.tables))
     candidate.insert = compiled.usesHelper ? helper.insert : undefined
-    candidate.className = compiled.staticClasses
-    candidate.classNames = compiled.classNames
+    candidate.className = alone ? (compiled.usesHelper ? '' : JSON.parse(alone.source)) : compiled.staticClasses
+    candidate.classNames = alone ? alone.classNames : compiled.classNames
     candidate.outputKind = compiled.outputKind === 'slots' ? 'slots' : undefined
   }
 
@@ -1757,7 +2080,16 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   ) {
     settleUnwritableTokens()
     if (reportSurvivors) reportRuntimeBindings()
-    return { code, map: null, folded, skipped, dependencies: [], ...joinedClassNames(), ...joinGroups() }
+    return {
+      code,
+      map: null,
+      folded,
+      skipped,
+      dependencies: [],
+      ...joinedClassNames(),
+      ...joinGroups(),
+      ...compoundsWritten(),
+    }
   }
 
   // Outermost-first, so a nested candidate can be detected and dropped rather than producing
@@ -1782,6 +2114,48 @@ export const foldSource = (options: FoldOptions): FoldResult => {
    */
   const withinDefinition = (start: number, end: number) =>
     recipeDefinitions.some((definition) => definition.start <= start && end <= definition.end)
+
+  /**
+   * The `cx()` calls the rewrite below writes, which compose the bindings among their arguments
+   * rather than read their strings: planned as the rewrite applies candidates, outermost first, each
+   * that nothing applied before it overlaps.
+   */
+  const writtenCx: Candidate[] = []
+  if (options.compoundClasses) {
+    const planned: Array<[number, number]> = []
+    for (const candidate of candidates) {
+      if (candidate.subsumed || candidate.failed) continue
+      const { start, end } = candidate
+      if (planned.some(([from, to]) => start < to && from < end) || withinDefinition(start, end)) continue
+      planned.push([start, end])
+      if (candidate.call.kind === 'cx') writtenCx.push(candidate)
+    }
+  }
+
+  /**
+   * Whether the class string a style call writes is final: only an element reads it, or it binds a
+   * module-scope `const` whose every other read is an argument a written `cx()` composes. The
+   * innermost one around the read decides, and composes it unless the read is in an argument it
+   * leaves to the runtime join, copied as written.
+   */
+  const finalStyle = (candidate: Candidate) => {
+    if (!options.compoundClasses) return false
+    const sink = sinks.get(`${candidate.start}:${candidate.end}`)
+    if (!sink) return false
+    if (sink.kind === 'element') return true
+    return sink.cxReads.every((read) => {
+      let holder: Candidate | undefined
+      for (const written of writtenCx) {
+        const { span } = written.call
+        if (span.start > read.start || read.end > span.end) continue
+        if (!holder || span.start >= holder.call.span.start) holder = written
+      }
+      return (
+        holder !== undefined &&
+        !(holder.runtimeArguments ?? []).some((span) => span.start <= read.start && read.end <= span.end)
+      )
+    })
+  }
 
   for (const candidate of candidates) {
     if (candidate.subsumed || candidate.failed) continue
@@ -1836,14 +2210,19 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     let className = ''
     const classNames = new Set<string>()
     let replacement: string
+    const compounding = finalStyle(candidate)
     try {
       if (candidate.styleChoice) {
         // A ternary per test, asked where the call asked it and only on the path that reaches it,
         // each answer the class string of the styles that path gives.
         const { tests } = candidate.styleChoice
+        // Compounded, as a `cx()` writing its combinations out is. @see compoundLeaves
+        const compounded = compounding ? compoundLeaves(choiceClassNames(candidate.styleChoice.tree)) : undefined
+        let leaves = 0
         const write = (tree: ChoiceTree): string => {
           if ('styles' in tree) {
-            const leaf = styleCompiler.className(tree.styles)
+            const atoms = styleCompiler.className(tree.styles)
+            const leaf = compounded ? compounded[leaves++]! : atoms
             if (leaf) classNames.add(leaf)
             // JSON.stringify escapes the backslashes bamboo puts in class names for escaped
             // characters, and any quote an arbitrary value introduced.
@@ -1855,7 +2234,8 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         }
         replacement = `${candidate.call.statementStart ? 'void 0, ' : ''}(${write(candidate.styleChoice.tree)})`
       } else {
-        className = styleCompiler.className(candidate.styleSet ?? {})
+        const atoms = styleCompiler.className(candidate.styleSet ?? {})
+        className = compounding ? compound(atoms) : atoms
         if (className) classNames.add(className)
         replacement = JSON.stringify(className)
       }
@@ -2060,7 +2440,16 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   if (reportSurvivors) reportRuntimeBindings()
 
   if (!magic.hasChanged()) {
-    return { code, map: null, folded, skipped, dependencies: [], ...joinedClassNames(), ...joinGroups() }
+    return {
+      code,
+      map: null,
+      folded,
+      skipped,
+      dependencies: [],
+      ...joinedClassNames(),
+      ...joinGroups(),
+      ...compoundsWritten(),
+    }
   }
 
   const dependencies = new Set<string>([...analysis.dependencies, ...foreignDependencies])
@@ -2074,6 +2463,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     dependencies: [...dependencies],
     ...joinedClassNames(),
     ...joinGroups(),
+    ...compoundsWritten(),
   }
 }
 

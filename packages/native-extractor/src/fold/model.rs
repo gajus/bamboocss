@@ -395,7 +395,41 @@ pub struct FoldAnalysis {
     pub dependencies: Vec<String>,
     /// Bamboo bindings a `<script setup>` exposes to a separately compiled template.
     pub vue_exposures: Vec<FoldVueExposure>,
+    /// Style and `cx()` calls whose class string only an element reads, as a JSON array of
+    /// `FoldSink`s, each `[start, end, kind, ...reads]`; empty where there are none.
+    pub sinks: String,
     pub errors: Vec<String>,
+}
+
+/// A style or `cx()` call whose class string reaches nothing a runtime `cx` can read, unless a
+/// `cx()` composing it is left to the runtime. @see `sink.rs`
+///
+/// Crossed into JavaScript as JSON, `[start, end, kind, ...reads]` (`FoldAnalysis::sinks`): one
+/// object per sink, set field by field across the boundary, cost the analysis a tenth more.
+pub struct FoldSink {
+    /// The call.
+    pub span: FoldSpan,
+    /// `false`: the call is the `className` of an intrinsic element, or text joined into one.
+    /// `true`: it initialises a module-scope `const` nothing exports, every read of which is one.
+    pub binding: bool,
+    /// For a binding: the reads of it that are arguments a `cx()` composes rather than an element's
+    /// class. Each reads the binding's string at runtime unless the compiler composes that `cx()`.
+    pub cx_reads: Vec<FoldSpan>,
+}
+
+impl serde::Serialize for FoldSink {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let mut sequence = serializer.serialize_seq(Some(3 + self.cx_reads.len() * 2))?;
+        sequence.serialize_element(&self.span.start)?;
+        sequence.serialize_element(&self.span.end)?;
+        sequence.serialize_element(&u8::from(self.binding))?;
+        for read in &self.cx_reads {
+            sequence.serialize_element(&read.start)?;
+            sequence.serialize_element(&read.end)?;
+        }
+        sequence.end()
+    }
 }
 
 #[napi(object)]

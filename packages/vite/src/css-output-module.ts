@@ -555,9 +555,12 @@ export type CoOccurrences = ReadonlyMap<string, ReadonlySet<string>>
  * So a class is held back when some element carries it together with another class in the same
  * sublayer and the two would not travel to the same sheet. Everything else still splits: atoms
  * that never co-occur, and co-occurring atoms whose sublayers already order them.
+ *
+ * An atom has rules in one sublayer. A compound class has its atoms' rules, so it can have rules in
+ * several, and shares one with another class where any of its sublayers is the other's.
  */
 const unsafeToMove = (
-  bySublayer: ReadonlyMap<string, string>,
+  bySublayer: ReadonlyMap<string, ReadonlySet<string>>,
   ownership: ChunkOwnership,
   coOccurrences: CoOccurrences,
 ) => {
@@ -565,11 +568,12 @@ const unsafeToMove = (
   const destinationOf = (className: string) => ownership.get(className) ?? ''
 
   for (const [className, neighbours] of coOccurrences) {
-    const sublayer = bySublayer.get(className)
-    if (sublayer === undefined) continue
+    const sublayers = bySublayer.get(className)
+    if (sublayers === undefined) continue
     for (const neighbour of neighbours) {
       if (neighbour === className) continue
-      if (bySublayer.get(neighbour) !== sublayer) continue
+      const theirs = bySublayer.get(neighbour)
+      if (!theirs || ![...theirs].some((sublayer) => sublayers.has(sublayer))) continue
       // Same sublayer, so order decides between them. Safe only if they stay together.
       if (destinationOf(className) === destinationOf(neighbour)) continue
       held.add(className)
@@ -734,14 +738,17 @@ export const splitStaticCss = (
   // what co-occurs; without that, nothing can be judged and the split stays as it was.
   const held = new Set<string>()
   if (coOccurrences?.size) {
-    const bySublayer = new Map<string, string>()
+    const bySublayer = new Map<string, Set<string>>()
     root.walkRules((rule) => {
       if (!isUtilityRule(rule)) return
       const sublayer = sublayerOf(rule)
       if (sublayer === undefined) return
       for (const selector of rule.selectors) {
         const className = soleClassOf(selector)
-        if (className !== undefined) bySublayer.set(className, sublayer)
+        if (className === undefined) continue
+        const sublayers = bySublayer.get(className)
+        if (sublayers) sublayers.add(sublayer)
+        else bySublayer.set(className, new Set([sublayer]))
       }
     })
     for (const className of unsafeToMove(bySublayer, ownership, coOccurrences)) held.add(className)

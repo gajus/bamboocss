@@ -212,6 +212,7 @@ export const title = '_Ocpc8R:fs_lg _0vvNua:fw_bold'
 | `cwd`             | –       | Directory the config is resolved from.                           |
 | `pruneCss`        | `true`  | Remove rules for atoms no compiled module can emit. See below.   |
 | `splitCss`        | `true`  | Give each lazily loaded chunk a sheet of the atoms only it uses. |
+| `compoundClasses` | `true`  | Write one class for a class string only an element reads.        |
 
 `pruneCss` drops every rule the source graph produced that nothing in the bundle can reach. It applies to builds only —
 the dev server never prunes. Turning it off ships the whole extracted stylesheet: larger, and never wrong _by pruning_.
@@ -269,6 +270,59 @@ library. A framework that renders pages from a server environment links each chu
 `@vitejs/plugin-rsc` links them only for a server module that imports CSS itself, so under it the server environment
 keeps one sheet, and a server component loaded with `import()` has its utilities in the sheet every page links. Set
 `splitCss: false` to keep one sheet everywhere.
+
+### One class per element
+
+Atoms are what lets `cx()` merge a component's classes with the ones it is handed, and what every element pays for in
+markup: one class per declaration. A class string that only an element reads is never merged again, so a production
+build writes one class for it instead, and the stylesheet adds that class to every rule its atoms have:
+
+```tsx
+// you write
+const card = css({ padding: '4', borderRadius: 'md', bg: 'white', _hover: { shadow: 'md' } })
+export const Card = ({ children }) => <article className={card}>{children}</article>
+
+// the bundle gets
+const card = '_aZmc2nj'
+```
+
+```css
+@layer utilities {
+  @layer s010-c0-p1000 {
+    ._DJEIKl\:1su4f,
+    ._aZmc2nj {
+      padding: var(--spacing-4);
+    }
+  }
+  @layer s020-c1-p3000 {
+    ._yGFwzG\:P_12o:is(:hover, [data-hover]),
+    ._aZmc2nj:is(:hover, [data-hover]) {
+      box-shadow: var(--shadows-md);
+    }
+  }
+  /* … and beside each of its other atoms */
+}
+```
+
+An element carrying the compound matches the rules it matched with the atoms, in the same cascade sublayers and the same
+order, so it renders the same, whatever else it carries. A string is written this way where it reaches nothing but the
+`className` (or `class`) of an element: written there, chosen there by a condition, joined there by a template, or bound
+to a module-scope `const` nothing exports whose every read is one of those, or an argument of a `cx()` the compiler
+composes. That holds for `css()`, patterns, `cx()` and recipe calls alike. A string handed to a component, exported, or
+joined by a `cx()` left to the runtime keeps its atoms, since `cx()` merges by reading them.
+
+A component joining its own classes with the one it is handed, `cx(styles, className)`, merges only where one is handed:
+written onto an element, with `className` a plain name, it compiles to `className ? cx(atoms, className) : compound`. A
+`cx()` written out per combination of its conditions, and a recipe's lookup table, write the atoms every combination
+shares as one compound and the rest of each as another, so the shared rules are named once.
+
+One reader the build cannot see: a component that takes the `className` off an element it is handed, through
+`cloneElement` or an `asChild` slot, and joins it with its own through `cx()`. `cx()` cannot merge a compound, so where
+both set one property the stylesheet's order decides between them rather than the later class. Joining them as text, as
+Radix's `Slot` does, is unaffected: a compound beside other classes matches what its atoms would.
+
+The dev server writes atoms, which match the same rules. Vue, Svelte and Astro templates keep their atoms for now. Set
+`compoundClasses: false` to write atoms in builds too.
 
 ### Source maps in development
 

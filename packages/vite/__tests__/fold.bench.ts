@@ -447,6 +447,23 @@ const parseAndFold = (code: string) => {
 }
 
 /**
+ * The fold a production build runs, writing a compound class where only an element reads a string.
+ * Read against `analyze + fold` of the same module, which is the dev server's.
+ */
+const parseAndFoldCompound = (code: string) => {
+  const filePath = nextPath()
+  return foldSource({
+    ctx,
+    code,
+    analysis: analyze(code, filePath),
+    filePath,
+    styleCompiler,
+    reportSurvivors: true,
+    compoundClasses: true,
+  })
+}
+
+/**
  * The fold with no class name cached: a fresh compiler for every module.
  *
  * Every other case shares one compiler across iterations, so after the first its names come out
@@ -529,6 +546,10 @@ describe('per-module transform cost', () => {
     parseAndFoldCold(JSX_MODULE)
   })
 
+  bench('analyze + fold, compound classes (jsx module)', () => {
+    parseAndFoldCompound(JSX_MODULE)
+  })
+
   // The control for the pair below: analysis dominates, so a change to the recipe path shows
   // up as the gap between these two rather than in either alone.
   bench('analyze only (recipe module)', () => {
@@ -559,6 +580,10 @@ describe('per-module transform cost', () => {
 
   bench('analyze + fold (cx module)', () => {
     parseAndFold(CX_MODULE)
+  })
+
+  bench('analyze + fold, compound classes (cx module)', () => {
+    parseAndFoldCompound(CX_MODULE)
   })
 
   // Read against the pair above: the same calls, with every binding imported from another module.

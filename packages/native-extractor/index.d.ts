@@ -443,6 +443,15 @@ export interface FoldAnalysis {
    * once nothing reads it, and every `$setup.<name>` the module reads.
    */
   vueExposures: Array<{ name: string; span: FoldSpan; replacement: string; reads: FoldSpan[] }>
+  /**
+   * `css()`, pattern, recipe and `cx()` calls whose class string no runtime `cx` can read, as a JSON array,
+   * empty where there are none. Each is `[start, end, kind, ...reads]`, `start` and `end` the call's:
+   * kind `0`, the `className` of an intrinsic element or text joined into one; `1`, a module-scope
+   * `const` nothing exports whose every read is one, or one of `reads`, start and end in turn: an
+   * argument a `cx()` composes, which reads the string at runtime unless the compiler composes that
+   * `cx()`.
+   */
+  sinks: string
   errors: string[]
 }
 

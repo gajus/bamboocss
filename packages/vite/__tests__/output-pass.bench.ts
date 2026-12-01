@@ -26,6 +26,20 @@ for (const atom of atoms) session.prunableClasses.add(esc(atom))
 for (const atom of atoms.slice(0, 2000)) session.markClassUsed(atom)
 const requiredClasses = new Set([...session.usedClasses])
 
+/**
+ * The same sheet in a production build that wrote compounds: the 2,000 used atoms reached through
+ * 400 compound classes of five, each added beside its atoms' selectors before the prune. Read against
+ * the control, the difference is what giving compounds their rules costs.
+ */
+const compounded = createStaticCompilationSession()
+for (const atom of atoms) compounded.prunableClasses.add(esc(atom))
+for (let index = 0; index < 400; index++) {
+  const name = `_cmp${String(index).padStart(4, '0')}`
+  compounded.compoundAtoms.set(name, atoms.slice(index * 5, index * 5 + 5))
+  compounded.usedClasses.add(name)
+}
+const compoundedRequired = new Set(compounded.usedClasses)
+
 const generate = bamboocssCssEarly({ session, pruneCss: true }).generateBundle as {
   handler: (this: unknown, outputOptions: object, bundle: object, isWrite: boolean) => Promise<void>
 }
@@ -148,6 +162,14 @@ describe('early output pass, 3,000 atoms', () => {
     'control: prune only',
     () => {
       pruneStaticCss(SHEET, session, { requiredClasses })
+    },
+    benchOptions,
+  )
+
+  bench(
+    'prune, the used atoms reached through 400 compounds',
+    () => {
+      pruneStaticCss(SHEET, compounded, { requiredClasses: compoundedRequired })
     },
     benchOptions,
   )

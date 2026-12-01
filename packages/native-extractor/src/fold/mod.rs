@@ -3,6 +3,7 @@
 mod condition;
 pub mod exact;
 pub mod model;
+mod sink;
 mod style_choice;
 
 use std::{
@@ -736,6 +737,7 @@ fn empty_analysis(errors: Vec<String>) -> FoldAnalysis {
         imported_styles: Vec::new(),
         dependencies: Vec::new(),
         vue_exposures: Vec::new(),
+        sinks: String::new(),
         errors,
     }
 }
@@ -953,12 +955,15 @@ fn analyze_facts<'a>(
 
     let mut calls = Vec::new();
     let mut split_calls = Vec::new();
+    // Every call, for where a class string ends up to be asked of those that write one, below.
+    let mut call_nodes: Vec<(FoldSpan, oxc_semantic::NodeId)> = Vec::new();
 
     for node in semantic.nodes().iter() {
         let AstKind::CallExpression(call) = node.kind() else {
             continue;
         };
         let call_span = utf16.span(call.span);
+        call_nodes.push((call_span, node.id()));
 
         // `x.splitVariantProps(arg)` on a recipe binding.
         if let Expression::StaticMemberExpression(member) = &call.callee
@@ -1494,6 +1499,34 @@ fn analyze_facts<'a>(
     // Order matters to the compiler's ledger: source order, outermost first.
     calls.sort_by_key(|call| (call.span.start, std::cmp::Reverse(call.span.end)));
 
+    // Where each class string ends up, for the calls whose string is the compiler's to write.
+    let written: HashSet<(u32, u32)> = calls
+        .iter()
+        .filter(|call| {
+            !call.not_imported
+                && matches!(
+                    call.kind.as_str(),
+                    "css" | "pattern" | "cx" | "recipe" | "cva-call"
+                )
+        })
+        .map(|call| (call.span.start, call.span.end))
+        .collect();
+    let mut sinks = Vec::new();
+    if !written.is_empty() {
+        let is_cx = |outer: &oxc_ast::ast::CallExpression<'_>| {
+            classify_callee(&outer.callee, scoping, &bindings, entrypoints)
+                .is_some_and(|(kind, ..)| kind == "cx")
+        };
+        for (span, node) in call_nodes {
+            if !written.contains(&(span.start, span.end)) {
+                continue;
+            }
+            if let Some(sink) = sink::class_sink(semantic, node, span, &utf16, &is_cx) {
+                sinks.push(sink);
+            }
+        }
+    }
+
     FoldAnalysis {
         calls,
         split_calls,
@@ -1504,6 +1537,11 @@ fn analyze_facts<'a>(
         runtime_shapes,
         local_exports,
         vue_exposures: vue.exposures,
+        sinks: if sinks.is_empty() {
+            String::new()
+        } else {
+            serde_json::to_string(&sinks).unwrap_or_default()
+        },
         imported_recipes: imported_recipes
             .into_iter()
             .map(|recipe| FoldImportedRecipe {

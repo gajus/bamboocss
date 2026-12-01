@@ -198,12 +198,11 @@ jobs:
           pnpm run prepare
           pnpm run build
 
-      # A green build is not enough: the page has to carry both the class and its rule.
+      # A green build is not enough: an element has to carry classes whose rules set what its
+      # `css()` call wrote, whether the build wrote them as atoms or as one compound class.
       - name: Check the page is styled
         working-directory: sandbox/astro
-        run: |
-          grep -q 'bg_green\.600' dist/index.html
-          grep -q 'p_40px{padding:40px}' dist/index.html
+        run: node check-styled.mjs
 
   lint:
     name: Lint

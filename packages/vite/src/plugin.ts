@@ -128,9 +128,9 @@ export interface BambooVitePluginOptions {
    * the `children` prop. A variant the element passes a literal for is decided, and one it passes an
    * expression for is looked up. Nested ones are written out the same way, across modules, down to an
    * intrinsic element. Anything else keeps the component: a hook or any other call, a statement
-   * before the `return`, `ref`, a spread of the element's props, or a component imported from a
-   * package: one reached through `node_modules`, a workspace package's link there included. A tsconfig
-   * `paths` entry naming a workspace package's source makes its components the project's own.
+   * before the `return`, `ref`, a spread of the element's props, or a component of a package
+   * installed in `node_modules`. A workspace package linked there, such as a design system imported
+   * as `@acme/ds`, is read where the link leads, as the project's own modules are.
    *
    * An element is written out only where it reaches the page itself: a child of an intrinsic
    * element, or of one written out to one, or what a component returns, through conditions, arrays,

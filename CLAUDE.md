@@ -146,10 +146,12 @@ visitor), and its class goes unregistered only where the tag written is intrinsi
 compound reaches an element other than through `sink.rs`. An element is written out only where it reaches the page
 itself (`Inliner::unexamined`): a child of an intrinsic element or of one written out to one, or what a component
 returns, through conditions, arrays, fragments and `.map()` callbacks. Anything else — a child or prop of another
-component, a variable, a helper's return — hands it to code that can read `child.type` or clone it. The module rendering
-one depends on every module it was read from (`FoldInline.dependencies`). The dev server keeps every component, so a
-mistake here reaches builds only: `packages/vite/__tests__/fold-inline.test.ts` checks the classes written against what
-the runtime `cx` composes from the components' styles.
+component, a variable, a helper's return — hands it to code that can read `child.type` or clone it. A component reached
+through a `node_modules` link is read where the link leads (`own_module`), so a workspace design system is the project's
+own and one installed there keeps its components. The module rendering one depends on every module it was read from
+(`FoldInline.dependencies`). The dev server keeps every component, so a mistake here reaches builds only:
+`packages/vite/__tests__/fold-inline.test.ts` checks the classes written against what the runtime `cx` composes from the
+components' styles.
 
 **Cross-file answers are cached across native calls.** Each transform builds a fresh `ProjectEvaluator`, so without it a
 module importing from a large barrel re-parsed the barrel's members every time. `evaluate_export`, the imported-recipe

@@ -818,6 +818,25 @@ impl<'a> ProjectEvaluator<'a> {
         self.resolve(importer, specifier)
     }
 
+    /// Where a file a package manager's link reaches lies, every link followed: a workspace
+    /// package's module, read where the project's own modules are read from, by the name a bundler
+    /// gives it. `None` where it does not exist.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the file reached through the link is recorded as read here, and `resolve` recorded it as a dependency where it was found"
+    )]
+    pub fn real_path(&self, path: &str) -> Option<String> {
+        self.note_read(ReadKind::Source, &normalize_path(path));
+        let real = fs::canonicalize(path).ok()?;
+        let real = real.to_string_lossy();
+        // Windows spells a canonical path verbatim, `\\?\C:\…` or `\\?\UNC\server\…`, which
+        // nothing else here does.
+        if let Some(share) = real.strip_prefix(r"\\?\UNC\") {
+            return Some(normalize_path(&format!(r"\\{share}")));
+        }
+        Some(normalize_path(real.strip_prefix(r"\\?\").unwrap_or(&real)))
+    }
+
     /// Run `work` with its reads recorded apart from the active owner's, and return them.
     ///
     /// For a walk that has to look at many modules to find the few that matter: the caller

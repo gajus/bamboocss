@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { parseCompoundEntry } from '../src/compound-class'
 import type { FoldResult } from '../src/fold'
@@ -584,6 +587,47 @@ export const A = () => <main><Button>a</Button><Own>b</Own></main>
       'app/src/inline-package/app.tsx',
     )
     expect(code).toMatch(/<main><Button>a<\/Button><button className=\{"[^"]+"\}>b<\/button><\/main>/)
+  })
+
+  test('a workspace package linked into node_modules, read where it lies; one installed there keeps its components', () => {
+    // Outside the checkout, as the native resolver reads the disk, and by its real path, which
+    // Windows spells long only through `realpathSync.native`.
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'bamboo-inline-workspace-')))
+    const write = (file: string, contents: string) => {
+      mkdirSync(dirname(join(root, file)), { recursive: true })
+      writeFileSync(join(root, file), contents)
+    }
+    try {
+      write('packages/ds/package.json', JSON.stringify({ name: '@acme/ds', exports: './src/index.ts' }))
+      write('packages/ds/src/index.ts', `export { Button } from './button'\n`)
+      write(
+        'packages/ds/src/button.tsx',
+        `${head}export const Button = ({ className, children }) => <button className={cx(css({ color: 'red', padding: '1' }), className)}>{children}</button>\n`,
+      )
+      write('node_modules/published/package.json', JSON.stringify({ name: 'published', exports: './index.tsx' }))
+      write(
+        'node_modules/published/index.tsx',
+        `${head}export const Chip = ({ children }) => <i className={css({ color: 'red', padding: '1' })}>{children}</i>\n`,
+      )
+      mkdirSync(join(root, 'node_modules/@acme'), { recursive: true })
+      // As a package manager links a workspace package; a junction, which Windows makes without elevated rights.
+      symlinkSync(join(root, 'packages/ds'), join(root, 'node_modules/@acme/ds'), 'junction')
+      const result = createFoldFixture().foldInline(
+        `import { Button } from '@acme/ds'
+import { Chip } from 'published'
+export const A = () => <main><Button>a</Button><Chip>b</Chip></main>
+`,
+        join(root, 'app/src/page.tsx'),
+      )
+      expect(result.code).toMatch(/<main><button className=\{"[^"]+"\}>a<\/button><Chip>b<\/Chip><\/main>/)
+      // Where they lie, as the bundler names them, so editing the component rebuilds the page.
+      const real = root.replaceAll('\\', '/')
+      expect(result.dependencies.map((path) => path.replaceAll('\\', '/')).sort()).toEqual(
+        [`${real}/packages/ds/src/button.tsx`, `${real}/packages/ds/src/index.ts`].sort(),
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   test('a component rendered where a binding of the same name shadows the module’s', () => {

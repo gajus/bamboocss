@@ -850,6 +850,18 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
     }
 }
 
+/// A module the project holds, where `target` names one: by its path, or, reached through a package
+/// manager's link in `node_modules`, where the link leads, as a workspace package is. A package
+/// installed there is its own to render, and reading its components would parse its build.
+fn own_module(project: &ProjectEvaluator<'_>, target: String) -> Option<String> {
+    if !normalize_path(&target).contains("/node_modules/") {
+        return Some(target);
+    }
+    project
+        .real_path(&target)
+        .filter(|real| !real.contains("/node_modules/"))
+}
+
 /// React and Solid read a capitalized name as a component; anything else is an intrinsic tag.
 fn component_name(name: &str) -> bool {
     name.starts_with(|first: char| !first.is_ascii_lowercase())
@@ -1919,14 +1931,14 @@ impl<'a> Inliner<'_, 'a, '_> {
         }
         // One the fold cannot read is a component it does not write out, which the module importing
         // it can still name.
-        let Some(target) = self.project.resolve_specifier(&module.file, specifier) else {
+        let Some(target) = self
+            .project
+            .resolve_specifier(&module.file, specifier)
+            .and_then(|target| own_module(self.project, target))
+        else {
             return Some(Target::Opaque);
         };
         let normalized = normalize_path(&target);
-        // A package's components are its own to render: reading them would parse its build.
-        if normalized.contains("/node_modules/") {
-            return Some(Target::Opaque);
-        }
         let Some((declaring, name, mut dependencies)) =
             self.find(&target, imported, &mut HashSet::new(), vec![normalized])
         else {
@@ -1958,12 +1970,14 @@ impl<'a> Inliner<'_, 'a, '_> {
                       imported: &str,
                       seen: &mut HashSet<(String, String)>,
                       mut through: Vec<String>| {
-            let target = inliner.project.resolve_specifier(file, specifier)?;
-            let normalized = normalize_path(&target);
-            if normalized.contains("/node_modules/") || inliner.entrypoints.is_bamboo(specifier) {
+            if inliner.entrypoints.is_bamboo(specifier) {
                 return None;
             }
-            through.push(normalized);
+            let target = own_module(
+                inliner.project,
+                inliner.project.resolve_specifier(file, specifier)?,
+            )?;
+            through.push(normalize_path(&target));
             inliner.find(&target, imported, seen, through)
         };
         if let Some(local) = found.exports.get(name) {

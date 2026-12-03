@@ -17,12 +17,13 @@ the lookup a `cvaMap` table as a recipe call compiles to anywhere. That holds in
 re-exports and default exports, for React's `className` and for Solid's `class` and `props.x`. A condition over a prop
 is decided where the element passes a literal and asked where it passes an expression, and a class the build cannot read
 is joined by `cx` at runtime. Anything else keeps the component: a hook or any other call, a statement before the
-`return`, `ref`, a spread of the element's props, or a component reached through `node_modules`, a workspace package's
-link there included. An element is written out only where it reaches the page itself: a child of an intrinsic element,
-or of one written out to one, or what a component returns, through conditions, arrays, fragments and `.map()` callbacks.
-One handed to another component, as a child, a prop, a variable or what a helper returns, keeps its component, which
-that component can tell apart by `child.type` or clone with props of its own. The module rendering one depends on every
-module it was read from, so editing a component rebuilds what wrote it out.
+`return`, `ref`, a spread of the element's props, or a component of a package installed in `node_modules`. A workspace
+package linked there, as a design system imported as `@acme/ds` is, is read where the link leads, and the module
+rendering its components depends on them there. An element is written out only where it reaches the page itself: a child
+of an intrinsic element, or of one written out to one, or what a component returns, through conditions, arrays,
+fragments and `.map()` callbacks. One handed to another component, as a child, a prop, a variable or what a helper
+returns, keeps its component, which that component can tell apart by `child.type` or clone with props of its own. The
+module rendering one depends on every module it was read from, so editing a component rebuilds what wrote it out.
 
 On the css-in-js benchmark's React lane, server rendering of `compose-6` went from 1.46 to 3.73 million renders a
 second, of `compose-3` up 79% and of `button-variants-nested` up 68%, and of `compose-1`, `button-variants` and

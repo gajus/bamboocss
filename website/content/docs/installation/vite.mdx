@@ -368,7 +368,9 @@ another component keeps its component, whether as a child, a prop, a variable or
 component can tell it apart: by `child.type`, or by cloning it with props of its own.
 
 The dev server keeps every component, and so does a build with Vue's JSX plugin, whose components pass the `class` and
-attributes they do not declare on to their root element.
+attributes they do not declare on to their root element. With Solid, list `bamboocss()` before Solid's plugin: both
+transform before Vite's own plugins, in the order they are listed, and Solid's compiles away the JSX this reads. A build
+warns where it is listed first.
 
 ### Source maps in development
 

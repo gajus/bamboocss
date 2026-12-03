@@ -176,6 +176,87 @@ describe('vite plugin, real build', () => {
     }
   }, 60_000)
 
+  describe.each([
+    ['Vite 7', build],
+    ['Vite 8', buildVite8 as unknown as typeof build],
+  ] as const)('a component written out where it is used, %s', (_, run) => {
+    const wrappers = join(cwd, 'src/__inline-wrappers.tsx')
+    const entry = join(cwd, 'src/__inline-page.tsx')
+    beforeEach(() => {
+      writeFileSync(
+        wrappers,
+        `import { css, cx } from '../styled-system/css'
+const base = css({ display: 'inline-flex', padding: '[13.13px]' })
+const ghost = css({ background: 'transparent', margin: '[14.14px]' })
+export const Button = ({ className, children }) => <button className={cx(base, className)}>{children}</button>
+export const GhostButton = ({ className, children }) => <Button className={cx(ghost, className)}>{children}</Button>
+`,
+      )
+      writeFileSync(
+        entry,
+        `import 'virtual:bamboo.css'
+import { GhostButton } from './__inline-wrappers'
+export const Page = () => <main><GhostButton>Save</GhostButton></main>
+`,
+      )
+    })
+    afterEach(() => {
+      rmSync(wrappers, { force: true })
+      rmSync(entry, { force: true })
+    })
+
+    const bundle = async (options: Parameters<typeof bamboocss>[0] = {}, before: VitePlugin[] = []) => {
+      const result = (await run({
+        root: cwd,
+        logLevel: 'silent',
+        css: { postcss: { plugins: [] } },
+        plugins: [...before, bamboocss({ cwd, reportSummary: false, ...options })],
+        build: {
+          write: false,
+          minify: false,
+          lib: { entry, formats: ['es'], fileName: 'inline' },
+          rollupOptions: { external: [/^react/] },
+        },
+      })) as Rollup.RollupOutput[]
+      const output = result[0]!.output
+      return {
+        js: output.map((file) => ('code' in file ? file.code : '')).join('\n'),
+        css: output.map((file) => ('source' in file && typeof file.source === 'string' ? file.source : '')).join('\n'),
+      }
+    }
+
+    test('the page renders the element, its class has the rules of every level, and no wrapper is bundled', async () => {
+      const { js, css } = await bundle()
+      const [, className] = /\(\s*"button",\s*\{\s*className:\s*"([^"]+)"/.exec(js) ?? []
+      expect(className, js).toBeDefined()
+      // Nothing renders either component any more, so nothing keeps its module.
+      expect(js).not.toMatch(/\bGhostButton\b|\bButton\b/)
+      const rule = (declaration: string) =>
+        [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, , body]) => body!.includes(declaration))?.[1] ?? ''
+      for (const declaration of ['13.13px', '14.14px']) {
+        expect(
+          rule(declaration)
+            .split(',')
+            .map((selector) => selector.trim()),
+        ).toContain(`.${esc(className!)}`)
+      }
+    }, 120_000)
+
+    test('kept where turned off, and where Vue’s JSX plugin is in the build', async () => {
+      expect((await bundle({ inlineComponents: false })).js).toContain('GhostButton')
+      expect((await bundle({}, [{ name: 'vite:vue-jsx' }])).js).toContain('GhostButton')
+    }, 120_000)
+
+    test('warns where Solid’s plugin is listed first, and so compiles the JSX first', async () => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+      onTestFinished(() => warn.mockRestore())
+      await bundle({}, [{ name: 'solid', enforce: 'pre' }])
+      expect(warn.mock.calls.map(([, message]) => String(message))).toContainEqual(
+        expect.stringContaining('List bamboocss() before it'),
+      )
+    }, 120_000)
+  })
+
   test('static composition proves the CSS and Vite source graphs agree', async () => {
     const outside = join(cwd, '__static-composition-outside.ts')
     writeFileSync(

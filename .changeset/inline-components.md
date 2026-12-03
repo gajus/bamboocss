@@ -21,13 +21,17 @@ callbacks. One handed to another component, as a child, a prop, a variable or wh
 component, which that component can tell apart by `child.type` or clone with props of its own. The module rendering one
 depends on every module it was read from, so editing a component rebuilds what wrote it out.
 
-On the css-in-js benchmark's lane, server rendering of `compose-6` went from 1.46 to 3.73 million renders a second, of
-`compose-3` up 79% and of `button-variants-nested` up 68%, and of `compose-1`, `button-variants` and `btn-variant` up
-16% to 22%; the HTML of `button-variants-nested` went from 55 KB to 37 KB and of `compose-3` and `compose-6` from 46 KB
-to 37 KB. Every case's screenshot is pixel-identical with it and without it, and to the plain-CSS lane's, and its SSR,
-hydration, update and mount pass the benchmark's browser checks. A build pays about 18 µs per element written out,
-between the native analysis and the fold.
+On the css-in-js benchmark's React lane, server rendering of `compose-6` went from 1.46 to 3.73 million renders a
+second, of `compose-3` up 79% and of `button-variants-nested` up 68%, and of `compose-1`, `button-variants` and
+`btn-variant` up 16% to 22%; the HTML of `button-variants-nested` went from 55 KB to 37 KB and of `compose-3` and
+`compose-6` from 46 KB to 37 KB. On its Solid lane, `compose-6` went from 1.09 to 9.84 million renders a second,
+`compose-3` from 2.00 to 9.38 million and `button-variants-nested` from 2.41 to 9.76 million, and `button-variants` and
+`compose-1` rose 68% and 57%. Every case's screenshot, on either lane, is pixel-identical with it and without it, and to
+the plain-CSS lane's, and its SSR, hydration, update and mount pass the benchmark's browser checks. A module whose
+components are all written out where they are used is left out of the bundle, on Vite 7 and on Vite 8. A build pays
+about 18 µs per element written out, between the native analysis and the fold.
 
 The dev server keeps every component, and so does a build with Vue's JSX plugin, whose components pass the attributes
-they do not declare on to their root element. Set `inlineComponents: false` in the Vite plugin options to keep them in
-builds too.
+they do not declare on to their root element. A build warns where Solid's plugin is listed before `bamboocss()`, since
+Solid's compiler then replaces the JSX first and leaves none to write out. Set `inlineComponents: false` in the Vite
+plugin options to keep them in builds too.

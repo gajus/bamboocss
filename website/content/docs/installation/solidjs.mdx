@@ -126,6 +126,10 @@ export default defineConfig({
 })
 ```
 
+Keep `bamboocss()` first. Both plugins transform before Vite's own, in the order they are listed, and a production build
+writes a component that only styles an element out where it is used by reading the JSX that uses it, which Solid's
+compiler replaces. A build warns where Solid's plugin comes first.
+
 ### Import the virtual stylesheet
 
 Import it once, from the module that renders your app — `src/index.tsx` in the Vite template:

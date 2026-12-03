@@ -130,14 +130,16 @@ export interface BambooVitePluginOptions {
    * package: one reached through `node_modules`, a workspace package's link there included. A tsconfig
    * `paths` entry naming a workspace package's source makes its components the project's own.
    *
-   * An element handed to another component as a child or a prop keeps its component too, since that
-   * component can tell them apart: by `child.type`, or by cloning it with props of its own. Data that
-   * carries an element to such a component any other way — built in a callback and passed in a
-   * variable — is not followed: turn this off where a component reads its children's `type`.
+   * An element is written out only where it reaches the page itself: a child of an intrinsic
+   * element, or of one written out to one, or what a component returns, through conditions, arrays,
+   * fragments and `.map()` callbacks. One handed to another component, as a child, a prop, a variable
+   * or what a helper returns, keeps its component, since that component can tell them apart: by
+   * `child.type`, or by cloning it with props of its own.
    *
    * The dev server keeps every component, and so does a build with Vue's JSX plugin in it: a Vue
    * component's root element takes the `class` and attributes the component does not declare, which
-   * writing it out would lose.
+   * writing it out would lose. With Solid, `bamboocss()` has to come before Solid's plugin, which
+   * compiles away the JSX this reads; the build warns where it does not.
    *
    * @default true
    */
@@ -2479,6 +2481,8 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
    * @see BambooVitePluginOptions.inlineComponents
    */
   let vueJsx = false
+  /** Said once per plugin instance: `configResolved` runs for each environment of a build. */
+  let solidOrderWarned = false
   let defaultEmitAssets = true
   let defaultConsumer: 'client' | 'server' = 'client'
   /** A build that watches, whose environments rebuild while their siblings' outputs stay live. */
@@ -2769,6 +2773,20 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     configResolved(config) {
       command = config.command
       vueJsx = (config.plugins ?? []).some((plugin) => plugin?.name === 'vite:vue-jsx')
+      // Both are `enforce: 'pre'`, so they transform in the order they are listed, and Solid's
+      // compiler replaces the JSX a build reads to write a component out.
+      if (inlineComponents && config.command === 'build' && !solidOrderWarned) {
+        const names = (config.plugins ?? []).map((plugin) => plugin?.name)
+        const solid = names.indexOf('solid')
+        if (solid !== -1 && solid < names.indexOf('bamboocss:compiler')) {
+          solidOrderWarned = true
+          logger.warn(
+            'vite',
+            `Solid's plugin is listed before bamboocss(), so it compiles the JSX first and this build writes no ` +
+              `component out where it is used. List bamboocss() before it.`,
+          )
+        }
+      }
       // Before any hook can reach `ensureGeneration`. `Builder.setup` reads it as `dev`, and
       // that is the one input a later setter could not correct: the context would already be
       // built, and the class names in the bundle already named from it.

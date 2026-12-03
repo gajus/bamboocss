@@ -546,6 +546,48 @@ export const Page = ({ active, value }) => (
 )
 `
 
+/**
+ * The same as Solid writes it: props read off the props object, given signal calls, which Solid
+ * compiles to getters run where each read is, and badges handed to `<Show>` and `<For>`, where what
+ * an element makes is DOM. Analyzed where Solid compiles every module.
+ */
+const SOLID_WRAPPERS_MODULE = `
+import { css, cx } from 'styled-system/css'
+
+export const Tab = (props) => (
+  <li role="presentation" class={css({ display: 'block', margin: '0' })}>
+    <button type="button" role="tab" disabled={props.disabled} aria-selected={props.isActive ? 'true' : 'false'} tabindex={props.isActive ? 0 : -1} class={cx(css({ borderStyle: 'none', padding: '2' }), props.isActive ? css({ color: 'blue.500' }) : css({ color: 'gray.600' }))}>
+      {props.children}
+    </button>
+  </li>
+)
+export const Badge = (props) => <span class={css({ fontWeight: 'bold', px: '1' })}>{props.children}</span>
+`
+
+const SOLID_PAGE_MODULE = `
+import { For, Show } from 'solid-js'
+import { css } from 'styled-system/css'
+import { Badge, Tab } from './bench-solid-wrappers'
+
+const isDisabled = (g, t) => t === g.disabledIdx
+
+export const Page = (props) => (
+  <main>
+    ${Array.from(
+      { length: 12 },
+      (_, index) => `<ul role="tablist" class={css({ display: 'flex', gap: '${index % 4}' })}>
+      {Array.from({ length: props.group().count }, (_, t) => (
+        <Tab isActive={t === props.group().activeIdx} disabled={isDisabled(props.group(), t)}>Item ${index}</Tab>
+      ))}
+    </ul>
+    <Show when={props.on()} fallback={<Badge>none</Badge>}>
+      <For each={props.items()}>{(item) => <Badge>{item}</Badge>}</For>
+    </Show>`,
+    ).join('\n    ')}
+  </main>
+)
+`
+
 const ctx = createContext()
 const runtimeCss = createRuntimeCss(ctx)
 const styleCompiler = createStaticStyleSetCompiler(ctx, runtimeCss)
@@ -570,6 +612,8 @@ ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-wrappers.tsx'), WR
 ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-recipe-wrappers.tsx'), RECIPE_WRAPPERS_MODULE)
 // And `TEMPLATE_PAGE_MODULE` the components writing elements around their children.
 ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-template-wrappers.tsx'), TEMPLATE_WRAPPERS_MODULE)
+// And `SOLID_PAGE_MODULE` its Solid components.
+ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-solid-wrappers.tsx'), SOLID_WRAPPERS_MODULE)
 
 let counter = 0
 /** A fresh path per iteration, so nothing is served from a per-file cache. */
@@ -581,16 +625,19 @@ const analyze = (code: string, filePath = nextPath()) =>
 const parseOnly = (code: string) => analyze(code)
 
 /** The analysis a production build asks for, writing out components that only style an element. */
-const analyzeInline = (code: string, filePath = nextPath()) =>
-  ctx.compileModules([{ filename: filePath, source: code }], { references: true, inline: true })[0]!
+const analyzeInline = (code: string, filePath = nextPath(), solid?: boolean) =>
+  ctx.compileModules([{ filename: filePath, source: code }], { references: true, inline: true, solid })[0]!
 
-/** The fold of a production build: compound classes, and components written out where they are used. */
-const parseAndFoldInline = (code: string) => {
+/**
+ * The fold of a production build: compound classes, and components written out where they are used,
+ * as Solid's are where `solid` is.
+ */
+const parseAndFoldInline = (code: string, solid?: boolean) => {
   const filePath = nextPath()
   return foldSource({
     ctx,
     code,
-    analysis: analyzeInline(code, filePath),
+    analysis: analyzeInline(code, filePath, solid),
     filePath,
     styleCompiler,
     reportSurvivors: true,
@@ -845,6 +892,18 @@ describe('per-module transform cost', () => {
 
   bench('analyze + fold, components written out (page of templates)', () => {
     parseAndFoldInline(TEMPLATE_PAGE_MODULE)
+  })
+
+  bench('analyze, components written out (Solid page)', () => {
+    analyzeInline(SOLID_PAGE_MODULE, nextPath(), true)
+  })
+
+  bench('analyze + fold, compound classes (Solid page)', () => {
+    parseAndFoldCompound(SOLID_PAGE_MODULE)
+  })
+
+  bench('analyze + fold, components written out (Solid page)', () => {
+    parseAndFoldInline(SOLID_PAGE_MODULE, true)
   })
 
   for (const { file, code } of SANDBOX_FILES) {

@@ -132,18 +132,27 @@ export interface BambooVitePluginOptions {
    * expression for is looked up. Nested ones are written out the same way, across modules, down to an
    * intrinsic element, and so are React's `memo()` and `forwardRef()` of one, a `ref` going to the
    * element `forwardRef()` gives it. Anything else keeps the component: another component among what
-   * it writes around its children, a hook or any other call, a
-   * statement before the `return`, a `ref` a component does not give on that way, a `memo()` with a
-   * comparison of its own, a spread of the element's props, or a component of a package installed
-   * in `node_modules`. A workspace package linked there, such as a design system imported
-   * as `@acme/ds`, is read where the link leads, as the project's own modules are.
+   * it writes around its children, a hook or any other call, a statement before the `return`, a
+   * `ref` a component does not give on that way, a `memo()` with a comparison of its own, a spread
+   * of the element's props, or a component of a package installed in `node_modules`. A workspace
+   * package linked there, such as a design system imported as `@acme/ds`, is read where the link
+   * leads, as the project's own modules are.
    *
-   * An element is written out only where it reaches the page itself: a child of an intrinsic
-   * element, or of one written out to one, or what a component returns, through conditions, arrays,
-   * fragments and the callbacks of `.map()` and `Array.from()`. One handed to another component, as a
-   * child, a prop, a variable
-   * or what a helper returns, keeps its component, since that component can tell them apart: by
-   * `child.type`, or by cloning it with props of its own.
+   * With React, an element is written out only where it reaches the page itself: a child of an
+   * intrinsic element, or of one written out to one, or what a component returns, through
+   * conditions, arrays, fragments and the callbacks of `.map()` and `Array.from()`. One handed to
+   * another component, as a child, a prop, a variable or what a helper returns, keeps its
+   * component, since that component can tell them apart: by `child.type`, or by cloning it with
+   * props of its own. And what the element passes is written where the component reads it only
+   * where that changes nothing: read once, or read again where reading it runs nothing.
+   *
+   * With Solid, where its plugin compiles every module's JSX, an element is written out wherever it
+   * is: what it makes is DOM, which no component can tell apart from the element's. A prop whose
+   * expression calls anything, such as a signal, is a getter there, run each time the component
+   * reads the prop and only then, so it is written where each read is, however many there are. A
+   * component destructuring its props reads each once, where it is made, so it is written out only
+   * where nothing it destructures is read reactively. Where Solid's plugin shares the build with
+   * React's, React's rules hold, and that one too.
    *
    * The dev server keeps every component, and so does a build with Vue's JSX plugin in it: a Vue
    * component's root element takes the `class` and attributes the component does not declare, which
@@ -2490,6 +2499,12 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
    * @see BambooVitePluginOptions.inlineComponents
    */
   let vueJsx = false
+  /**
+   * Solid's JSX is in the build: `true` where nothing else's is, so it compiles every module's, and
+   * `false` where React's is too. An element's props are getters, which a component destructuring
+   * them reads once. @see BambooVitePluginOptions.inlineComponents
+   */
+  let solidJsx: boolean | undefined
   /** Said once per plugin instance: `configResolved` runs for each environment of a build. */
   let solidOrderWarned = false
   let defaultEmitAssets = true
@@ -2573,6 +2588,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     const [analysis] = ctx.compileModules([{ filename: parsePath, source: code }], {
       references: reportSurvivors,
       inline: inlineComponents && command === 'build' && !vueJsx,
+      solid: solidJsx,
     })
     if (!analysis) throw new Error(`bamboo: no analysis for ${parsePath}`)
     if (analysis.errors.length && analysis.calls.length === 0 && analysis.imports.length === 0) {
@@ -2781,11 +2797,13 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
 
     configResolved(config) {
       command = config.command
-      vueJsx = (config.plugins ?? []).some((plugin) => plugin?.name === 'vite:vue-jsx')
+      const names = (config.plugins ?? []).map((plugin) => plugin?.name ?? '')
+      vueJsx = names.includes('vite:vue-jsx')
+      // React's plugins (`vite:react-babel`, `vite:react-swc`) and Preact's name it.
+      solidJsx = names.includes('solid') ? !names.some((name) => /react/i.test(name)) : undefined
       // Both are `enforce: 'pre'`, so they transform in the order they are listed, and Solid's
       // compiler replaces the JSX a build reads to write a component out.
       if (inlineComponents && config.command === 'build' && !solidOrderWarned) {
-        const names = (config.plugins ?? []).map((plugin) => plugin?.name)
         const solid = names.indexOf('solid')
         if (solid !== -1 && solid < names.indexOf('bamboocss:compiler')) {
           solidOrderWarned = true

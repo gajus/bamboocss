@@ -32,17 +32,25 @@ the callbacks of `.map()` and `Array.from()`. One handed to another component, a
 helper returns, keeps its component, which that component can tell apart by `child.type` or clone with props of its own.
 The module rendering one depends on every module it was read from, so editing a component rebuilds what wrote it out.
 
+With Solid, where its plugin compiles every module's JSX, an element is written out wherever it is, as a child of
+`<Show>` or in the callback of `<For>` too, since what it makes is DOM that no component can tell apart from the element
+written out in its place; and a prop that calls anything, such as a signal, which Solid compiles to a getter calling it
+at each read, is written out wherever the component reads it, and runs as often as it did. A component destructuring its
+props reads each once, as it is made, so an element passing it one that Solid would read again as it changes keeps its
+component. Where Solid's plugin shares the build with React's, React's rules hold, and that one too.
+
 On the css-in-js benchmark's React lane, server rendering of `compose-6` went from 1.46 to 3.73 million renders a
 second, of `compose-3` up 79% and of `button-variants-nested` up 68%, of `compose-1`, `button-variants` and
 `btn-variant` up 16% to 22%, and of `tabs`, whose tab writes a `<li>` around a `<button>`, up 11%; the HTML of
 `button-variants-nested` went from 55 KB to 37 KB and of `compose-3` and `compose-6` from 46 KB to 37 KB. On its Solid
-lane, `compose-6` went from 1.09 to 9.84 million renders a second, `compose-3` from 2.00 to 9.38 million and
-`button-variants-nested` from 2.41 to 9.76 million, and `button-variants` and `compose-1` rose 68% and 57%. Every case's
-screenshot, on either lane, is pixel-identical with it and without it, and to the plain-CSS lane's, and its SSR,
-hydration, update and mount pass the benchmark's browser checks. A module whose components are all written out where
-they are used is left out of the bundle, on Vite 7 and on Vite 8. A build pays about 18 µs per element written out,
-between the native analysis and the fold, as much where its component writes elements around its children, and about 27
-µs for one whose class calls a recipe.
+lane, `compose-6` went from 1.16 to 10.56 million renders a second, `compose-3` from 2.19 to 10.47 million,
+`button-variants-nested` from 2.46 to 10.12 million and `btn-variant`, whose variant is a signal read, from 2.76 to 7.14
+million; `button-variants` and `compose-1` rose 54% and 56%, `tabs`, whose tabs read signals, 68%, and
+`multifile-composition` 54%. Every case's screenshot, on either lane, is pixel-identical with it and without it, and to
+the plain-CSS lane's, and its SSR, hydration, update and mount pass the benchmark's browser checks. A module whose
+components are all written out where they are used is left out of the bundle, on Vite 7 and on Vite 8. A build pays
+about 18 µs per element written out, between the native analysis and the fold, as much where its component writes
+elements around its children, and about 27 µs for one whose class calls a recipe.
 
 The dev server keeps every component, and so does a build with Vue's JSX plugin, whose components pass the attributes
 they do not declare on to their root element. A build warns where Solid's plugin is listed before `bamboocss()`, since

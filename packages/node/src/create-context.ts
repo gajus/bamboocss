@@ -472,7 +472,10 @@ export class BambooContext extends Generator {
    * value is resolved through is read the way extraction reads it: its `parser:before` output
    * when a hook rewrites it, disk otherwise, and an overlay the project holds wins over both.
    */
-  compileModules = (sources: NativeSource[], options: { references: boolean; inline?: boolean }): FoldAnalysis[] => {
+  compileModules = (
+    sources: NativeSource[],
+    options: { references: boolean; inline?: boolean; solid?: boolean },
+  ): FoldAnalysis[] => {
     const { baseUrl, paths = {} } = this.project.resolutionOptions
     const own = new Set(sources.map((source) => source.filename.replaceAll('\\', '/')))
     const auxiliary: NativeSource[] = []
@@ -502,6 +505,7 @@ export class BambooContext extends Generator {
         references: options.references,
         classPrefix: this.utility.prefix || undefined,
         inline: options.inline,
+        solid: options.solid,
       },
       this.nativeTokens,
     )

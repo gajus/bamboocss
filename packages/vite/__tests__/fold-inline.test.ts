@@ -854,3 +854,126 @@ export const A = ({ Link }) => <nav><NavLink>home</NavLink></nav>
     expect(code).toContain('<nav><NavLink>home</NavLink></nav>')
   })
 })
+
+describe('where Solid compiles the JSX', () => {
+  const solidHead = `${head}import { For, Show } from 'solid-js'\n`
+  /** Where a module may be React's: no Solid, or Solid among others, as the plugin passes them. */
+  const otherwise = [undefined, false] as const
+
+  test('a prop that calls a signal is a getter: written where each read of it is, and dropped where none is', () => {
+    const fixture = createFoldFixture()
+    const source = `${solidHead}
+const Tab = (props) => (
+  <li class={css({ display: 'block' })}>
+    <button disabled={props.disabled} aria-selected={props.isActive ? 'true' : 'false'} tabindex={props.isActive ? 0 : -1} class={cx(css({ padding: '2' }), props.isActive ? css({ color: 'blue.500' }) : css({ color: 'gray.600' }))}>
+      {props.children}
+    </button>
+  </li>
+)
+const isDisabled = (g, t) => t === g.disabledIdx
+export const Group = (props) => <ul>{Array.from({ length: props.group().count }, (_, t) => <Tab isActive={t === props.group().activeIdx} disabled={isDisabled(props.group(), t)} onPick={track(t)}>{t}</Tab>)}</ul>
+`
+    const path = 'app/src/solid-getters.tsx'
+    const result = fixture.foldInline(source, path, { solid: true })
+    const written =
+      /<li class=\{"[^"]+"\}><button disabled=\{isDisabled\(props\.group\(\), t\)\} aria-selected=\{(.+?)\} tabindex=\{(.+?)\} class=\{(.+?)\}>\{t\}<\/button><\/li>/.exec(
+        result.code,
+      )
+    expect(written, result.code).not.toBeNull()
+    const [, selected, index, buttonClass] = written!
+    const read = (expression: string) =>
+      new Function('t', 'props', `return (${expression})`) as (t: number, props: unknown) => unknown
+    const props = { group: () => ({ activeIdx: 1 }) }
+    expect([read(selected!)(1, props), read(selected!)(2, props)]).toEqual(['true', 'false'])
+    expect([read(index!)(1, props), read(index!)(2, props)]).toEqual([0, -1])
+    const atoms = styleAtoms(fixture, {
+      base: `{ padding: '2' }`,
+      on: `{ color: 'blue.500' }`,
+      off: `{ color: 'gray.600' }`,
+    })
+    const compounds = compoundsOf(result)
+    const classOf = evaluateClass(buttonClass!, ['t', 'props'])
+    for (const t of [1, 2]) {
+      expect(atomsOf(classOf(t, props), compounds)).toEqual(
+        atomsOf(compiledRuntime.cx(atoms.base, t === 1 ? atoms.on : atoms.off), compounds),
+      )
+    }
+    // Read three times, as the component read the getter; `onPick`, read nowhere, runs nowhere.
+    expect(result.code.split('t === props.group().activeIdx').length - 1).toBe(3)
+    expect(result.code).not.toContain('track(t)')
+    // Where a module may be React's, the element evaluates it once: the component is kept.
+    for (const solid of otherwise) {
+      expect(createFoldFixture().foldInline(source, path, { solid }).code).toContain('<Tab isActive=')
+    }
+  })
+
+  test.each([
+    ['a call, which is a getter', 'flag()', true],
+    ['`new`, which Solid evaluates once', 'new Flag()', false],
+    ['a call marked to be evaluated once', '/*@once*/ flag()', false],
+    // A getter for Solid 2's compiler, but evaluated once for Solid 1's, where it is not the whole prop.
+    ['a tagged template', 'on ? tag`a` : null', false],
+    ['a Bamboo call, which the fold compiles only where it is written', `pick(css({ color: 'blue' }))`, false],
+  ])('read twice: %s', (_, value, written) => {
+    const { code } = createFoldFixture().foldInline(
+      `${solidHead}
+const Tab = (props) => <button aria-selected={props.on ? 'true' : 'false'} tabindex={props.on ? 0 : -1} class={css({ color: 'red' })}>{props.children}</button>
+export const A = () => <div><Tab on={${value}}>a</Tab></div>
+`,
+      'app/src/solid-read-twice.tsx',
+      { solid: true },
+    )
+    expect(code.includes('<Tab on={'), code).toBe(!written)
+  })
+
+  test('a component destructuring its props reads each once, where it is made: kept where what it destructures is read reactively', () => {
+    const source = `${solidHead}
+const Label = ({ title, children }) => <span title={title} class={css({ color: 'red' })}>{children}</span>
+export function A(props) {
+  const name = props.name
+  return <div><Label title={props.title}>a</Label><Label title="x">{props.count}</Label><Label title={name}>b</Label></div>
+}
+`
+    const path = 'app/src/solid-destructured.tsx'
+    for (const solid of [true, false]) {
+      const { code } = createFoldFixture().foldInline(source, path, { solid })
+      // Read again as it changes, where Label read it once.
+      expect(code).toContain('<Label title={props.title}>a</Label>')
+      expect(code).toContain('<Label title="x">{props.count}</Label>')
+      // A plain value is the same however often it is read.
+      expect(code).toMatch(/<span class=\{"[^"]+"\} title=\{name\}>b<\/span>/)
+    }
+    // React's component reads each where it renders, as the element written out does.
+    expect(createFoldFixture().foldInline(source, path).code).not.toContain('<Label')
+  })
+
+  test('an element is written out wherever it is: what it makes is DOM, which no component can tell apart', () => {
+    const source = `${solidHead}
+const Badge = (props) => <span class={css({ color: 'red' })}>{props.children}</span>
+export const A = (props) => <Show when={props.on} fallback={<Badge>none</Badge>}><For each={props.items}>{(item) => <Badge>{item}</Badge>}</For></Show>
+`
+    const path = 'app/src/solid-anywhere.tsx'
+    expect(createFoldFixture().foldInline(source, path, { solid: true }).code).toMatch(
+      /fallback=\{<span class=\{"[^"]+"\}>none<\/span>\}><For each=\{props\.items\}>\{\(item\) => <span class=\{"[^"]+"\}>\{item\}<\/span>\}<\/For>/,
+    )
+    // Where a module may be React's, a component handed one can read its `type` or clone it.
+    for (const solid of otherwise) {
+      expect(createFoldFixture().foldInline(source, path, { solid }).code).toContain('fallback={<Badge>none</Badge>}')
+    }
+  })
+
+  test('but not in what an element written out before it moves, which is copied as it is written', () => {
+    const { code, skipped } = createFoldFixture().foldInline(
+      `${solidHead}
+const Badge = (props) => <span class={css({ color: 'red' })}>{props.children}</span>
+const Card = (props) => <section class={css({ padding: '2' })}>{props.header}</section>
+export const A = () => <div><Card header={() => <Badge>x</Badge>} /></div>
+`,
+      'app/src/solid-moved.tsx',
+      { solid: true },
+    )
+    expect(code).toMatch(/<div><section class=\{"[^"]+"\}\s*>\{\(\(\) => <Badge>x<\/Badge>\)\}<\/section><\/div>/)
+    // Never composed, rather than composed and then dropped as overlapping what was written first.
+    expect(skipped.filter(({ reason }) => reason === 'overlapping')).toEqual([])
+  })
+})

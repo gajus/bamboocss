@@ -560,6 +560,12 @@ export interface NativeFoldOptions {
   classPrefix?: string
   /** Write out the elements of components that only style an element. See `FoldInline`. */
   inline?: boolean
+  /**
+   * Whether Solid compiles the modules' JSX: `true` where it compiles every module's, so an
+   * element's props are getters, and `false` where it may compile some. Unset where it compiles
+   * none.
+   */
+  solid?: boolean
 }
 
 export function compileModules(

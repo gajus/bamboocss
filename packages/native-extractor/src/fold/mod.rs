@@ -33,6 +33,8 @@ use exact::{
 };
 use model::*;
 
+pub(crate) use inline::Jsx;
+
 /// Entrypoints the fold recognises, by kind.
 pub struct FoldEntrypoints<'e> {
     pub css: &'e [String],
@@ -691,7 +693,7 @@ pub(crate) fn analyze_module(
     source: &str,
     entrypoints: &FoldEntrypoints<'_>,
     capture_references: bool,
-    inline: bool,
+    inline: Option<Jsx>,
 ) -> FoldAnalysis {
     let allocator = Allocator::default();
     let parsed = crate::evaluator::parse_source(&allocator, source, filename);
@@ -752,7 +754,7 @@ fn analyze_facts<'a>(
     facts: &ModuleFacts<'a>,
     entrypoints: &FoldEntrypoints<'_>,
     capture_references: bool,
-    inline: bool,
+    inline: Option<Jsx>,
     errors: Vec<String>,
 ) -> FoldAnalysis {
     let semantic = facts.semantic;
@@ -1360,7 +1362,7 @@ fn analyze_facts<'a>(
 
     // Elements whose component is written out where they are used, and the styles the classes
     // composed there name. Only where asked: a production build.
-    let (inlines, inline_styles, inline_recipes) = if inline {
+    let (inlines, inline_styles, inline_recipes) = if let Some(jsx) = inline {
         let guarded_reads = guarded_reads.get_or_insert_with(read_spans);
         let scope = CxScope {
             utf16: &utf16,
@@ -1438,6 +1440,7 @@ fn analyze_facts<'a>(
             bindings: &bindings,
             bamboo_calls: &bamboo_calls,
             helper_names: &helper_names,
+            jsx,
             module,
             local,
             memo: HashMap::new(),
@@ -1449,6 +1452,7 @@ fn analyze_facts<'a>(
             recipe_names: HashMap::new(),
             recipe_calls: Vec::new(),
             shadowed: Vec::new(),
+            reactive_children: false,
         };
         // What the walk reads to find a component is a probe; each element reports the modules it
         // was written out from.

@@ -72,10 +72,15 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
     maxRecipeStates?: number,
     compoundClasses?: boolean,
     inline?: boolean,
+    solid?: boolean,
   ) => {
     const path = pathOf(filePath)
     extract(path, code)
-    const [analysis] = ctx.compileModules([{ filename: path, source: code }], { references: reportSurvivors, inline })
+    const [analysis] = ctx.compileModules([{ filename: path, source: code }], {
+      references: reportSurvivors,
+      inline,
+      solid,
+    })
     return foldSource({
       ctx,
       code,
@@ -100,10 +105,18 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
 
   /**
    * Fold as a production build does, writing out the components that only style an element where
-   * they are used, with compound classes unless `compoundClasses` is `false`.
+   * they are used, with compound classes unless `compoundClasses` is `false`. `solid` is what the
+   * plugin passes where Solid compiles the JSX: `true` for every module, `false` for some.
    */
-  const foldInline = (code: string, filePath = FILE_PATH, { compoundClasses = true, reportSurvivors = false } = {}) =>
-    compile(code, filePath, reportSurvivors, undefined, compoundClasses, true)
+  const foldInline = (
+    code: string,
+    filePath = FILE_PATH,
+    {
+      compoundClasses = true,
+      reportSurvivors = false,
+      solid,
+    }: { compoundClasses?: boolean; reportSurvivors?: boolean; solid?: boolean } = {},
+  ) => compile(code, filePath, reportSurvivors, undefined, compoundClasses, true, solid)
 
   /** Fold recipes to globally shared utility atoms, as the strict production compiler does. */
   const foldStyleSets = (code: string, filePath = FILE_PATH, maxRecipeStates?: number): FoldResult =>

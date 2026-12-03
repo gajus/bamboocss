@@ -21,13 +21,14 @@ use oxc_ast::{
     AstKind,
     ast::{
         ArrowFunctionBody, ArrowFunctionExpression, AssignmentExpression, AwaitExpression,
-        BinaryOperator, BindingPattern, CallExpression, Class, Declaration,
+        BinaryExpression, BinaryOperator, BindingPattern, CallExpression, Class, Declaration,
         ExportDefaultDeclarationKind, Expression, FormalParameters, Function, FunctionBody,
         IdentifierReference, ImportDeclarationSpecifier, ImportExpression, JSXAttribute,
         JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild, JSXElement,
-        JSXElementName, JSXFragment, LogicalOperator, NewExpression, ObjectPropertyKind, Program,
-        PropertyKind, Statement, TaggedTemplateExpression, UnaryExpression, UnaryOperator,
-        UpdateExpression, VariableDeclaration, VariableDeclarationKind, YieldExpression,
+        JSXElementName, JSXFragment, LogicalOperator, MemberExpression, NewExpression,
+        ObjectPropertyKind, Program, PropertyKind, SpreadElement, Statement,
+        TaggedTemplateExpression, UnaryExpression, UnaryOperator, UpdateExpression,
+        VariableDeclaration, VariableDeclarationKind, YieldExpression,
     },
 };
 use oxc_ast_visit::{Visit, walk};
@@ -1811,6 +1812,11 @@ struct Site<'a> {
     calls: bool,
     bamboo: bool,
     jsx: bool,
+    /// Solid's compiler surely gives it to a component as a getter, which runs it each time the
+    /// component reads the prop and only then. See `Jsx::Solid`.
+    getter: bool,
+    /// Solid's compiled code might read something in it reactively. See `Jsx::Mixed`.
+    reactive: bool,
     /// What it reads, where it is a read alone: `size`, `props.size`.
     plain: Option<String>,
 }
@@ -1833,6 +1839,20 @@ struct Effects<'v> {
     calls: bool,
     bamboo: bool,
     jsx: bool,
+    /// A call that is not Bamboo's, outside any element, which Solid's compiler gives a component
+    /// as a getter wherever it is in a prop. A tagged template is one too for Solid 2's, but for
+    /// Solid 1's only where it is the whole prop, evaluated once where it is anywhere else.
+    getter: bool,
+    /// Anything Solid's compiled code might read reactively: what runs code, a member, an element,
+    /// a spread, `in`.
+    reactive: bool,
+}
+
+impl Effects<'_> {
+    fn runs(&mut self) {
+        self.calls = true;
+        self.reactive = true;
+    }
 }
 
 impl<'a> Visit<'a> for Effects<'_> {
@@ -1841,55 +1861,73 @@ impl<'a> Visit<'a> for Effects<'_> {
         if self.bamboo_calls.contains(&(span.start, span.end)) {
             self.bamboo = true;
         } else {
-            self.calls = true;
+            self.runs();
+            self.getter = true;
         }
         walk::walk_call_expression(self, call);
     }
 
     fn visit_new_expression(&mut self, it: &NewExpression<'a>) {
-        self.calls = true;
+        self.runs();
         walk::walk_new_expression(self, it);
     }
 
     fn visit_tagged_template_expression(&mut self, it: &TaggedTemplateExpression<'a>) {
-        self.calls = true;
+        self.runs();
         walk::walk_tagged_template_expression(self, it);
     }
 
     fn visit_update_expression(&mut self, it: &UpdateExpression<'a>) {
-        self.calls = true;
+        self.runs();
         walk::walk_update_expression(self, it);
     }
 
     fn visit_assignment_expression(&mut self, it: &AssignmentExpression<'a>) {
-        self.calls = true;
+        self.runs();
         walk::walk_assignment_expression(self, it);
     }
 
     fn visit_await_expression(&mut self, it: &AwaitExpression<'a>) {
-        self.calls = true;
+        self.runs();
         walk::walk_await_expression(self, it);
     }
 
     fn visit_yield_expression(&mut self, it: &YieldExpression<'a>) {
-        self.calls = true;
+        self.runs();
         walk::walk_yield_expression(self, it);
     }
 
     fn visit_import_expression(&mut self, it: &ImportExpression<'a>) {
-        self.calls = true;
+        self.runs();
         walk::walk_import_expression(self, it);
     }
 
     fn visit_unary_expression(&mut self, it: &UnaryExpression<'a>) {
         if it.operator == UnaryOperator::Delete {
-            self.calls = true;
+            self.runs();
         }
         walk::walk_unary_expression(self, it);
     }
 
+    fn visit_member_expression(&mut self, it: &MemberExpression<'a>) {
+        self.reactive = true;
+        walk::walk_member_expression(self, it);
+    }
+
+    fn visit_spread_element(&mut self, it: &SpreadElement<'a>) {
+        self.reactive = true;
+        walk::walk_spread_element(self, it);
+    }
+
+    fn visit_binary_expression(&mut self, it: &BinaryExpression<'a>) {
+        if it.operator == BinaryOperator::In {
+            self.reactive = true;
+        }
+        walk::walk_binary_expression(self, it);
+    }
+
     fn visit_class(&mut self, _: &Class<'a>) {
-        self.calls = true;
+        self.runs();
     }
 
     // A function is created, not run.
@@ -1899,11 +1937,30 @@ impl<'a> Visit<'a> for Effects<'_> {
 
     fn visit_jsx_element(&mut self, _: &JSXElement<'a>) {
         self.jsx = true;
+        self.reactive = true;
     }
 
     fn visit_jsx_fragment(&mut self, _: &JSXFragment<'a>) {
         self.jsx = true;
+        self.reactive = true;
     }
+}
+
+/// What compiles the build's JSX, which decides how an element's props reach its component.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Jsx {
+    /// React's, or one like it: the element evaluates each prop once, where it is made, and a
+    /// component it is given to can read its `type` or clone it.
+    React,
+    /// Solid's, in every module. A prop whose expression calls anything is a getter, which runs it
+    /// each time the component reads the prop and only then, so written where each read is, it
+    /// runs as often as it did. And what an element makes is DOM, or a getter making it: nothing a
+    /// component can tell from the element it is written out to.
+    Solid,
+    /// Solid's in some modules, maybe: React's rules, and Solid's where they are stricter. A
+    /// component destructuring its props reads each once, where it is made, so one it reads
+    /// reactively is not written where it is read.
+    Mixed,
 }
 
 /// Where what a function returns goes. See `Inliner::returned`.
@@ -1989,6 +2046,7 @@ pub(super) struct Inliner<'i, 'a, 'p> {
     /// Bamboo's calls in the module, by span.
     pub bamboo_calls: &'i HashSet<(u32, u32)>,
     pub helper_names: &'i [&'i str],
+    pub jsx: Jsx,
     pub module: Arc<Module>,
     /// The module's own components, by symbol.
     pub local: HashMap<SymbolId, Arc<Component>>,
@@ -2010,6 +2068,9 @@ pub(super) struct Inliner<'i, 'a, 'p> {
     pub recipe_calls: Vec<FoldCall>,
     /// The helpers a binding shadows where that element is.
     pub shadowed: Vec<String>,
+    /// Whether Solid's compiled code might read what that element holds between its tags
+    /// reactively, which a component destructuring `children` reads once. See `Jsx::Mixed`.
+    pub reactive_children: bool,
 }
 
 impl<'a> Inliner<'_, 'a, '_> {
@@ -2026,14 +2087,27 @@ impl<'a> Inliner<'_, 'a, '_> {
             .collect();
         // Elements written out to an intrinsic one, which holds their children where they are.
         let mut opened: HashSet<(u32, u32)> = HashSet::new();
-        let mut inlines = Vec::new();
+        let mut inlines: Vec<FoldInline> = Vec::new();
         for node in semantic.nodes().iter() {
             let AstKind::JSXElement(element) = node.kind() else {
                 continue;
             };
-            if roots.contains(&(element.span.start, element.span.end))
-                || !self.unexamined(node.id(), &opened)
-            {
+            if roots.contains(&(element.span.start, element.span.end)) {
+                continue;
+            }
+            let reaches = match self.jsx {
+                // Anywhere, but in what an element written out before it removes, which is written
+                // as it is wherever it is copied to.
+                Jsx::Solid => {
+                    let span = self.utf16.span(element.span);
+                    !inlines
+                        .iter()
+                        .flat_map(|inline| &inline.removed)
+                        .any(|removed| removed.start <= span.start && span.end <= removed.end)
+                }
+                Jsx::React | Jsx::Mixed => self.unexamined(node.id(), &opened),
+            };
+            if !reaches {
                 continue;
             }
             if let Some((inline, intrinsic)) = self.inline(element, node.scope_id()) {
@@ -2267,6 +2341,17 @@ impl<'a> Inliner<'_, 'a, '_> {
         if holds {
             incoming.push(("children".into(), Flow::Children));
         }
+        // An element it holds makes the same DOM wherever it is made; an expression can be read
+        // reactively.
+        self.reactive_children = self.jsx != Jsx::React
+            && element.children.iter().any(|child| match child {
+                JSXChild::ExpressionContainer(container) => container
+                    .expression
+                    .as_expression()
+                    .is_some_and(|expression| self.effects(expression).reactive),
+                JSXChild::Spread(_) => true,
+                JSXChild::Text(_) | JSXChild::Element(_) | JSXChild::Fragment(_) => false,
+            });
 
         let written = self.expand(&component, &module, incoming, &sites, 0, &mut dependencies)?;
         if holds && !written.children {
@@ -2394,14 +2479,25 @@ impl<'a> Inliner<'_, 'a, '_> {
 
         // What the element passes is evaluated where the written-out element reads it: copied
         // where it reads it twice, only where it reads and runs nothing; moved or dropped, only
-        // where it runs nothing but Bamboo's own calls, which a class composes.
+        // where it runs nothing but Bamboo's own calls, which a class composes. Solid's getter
+        // already runs where each read is, as often as the component reads it, so it is copied
+        // there however often that is, and dropped where nothing reads it. The fold compiles a
+        // Bamboo call where it is written, and composes it where a class is, but not in a copy.
         for (index, site) in sites.iter().enumerate() {
-            let safe = match (kept[index], copies[index]) {
-                (true, 0) => true,
-                (false, 0) => !site.calls && !site.jsx,
-                (false, 1) if classed[index] => !site.calls && !site.jsx,
-                (false, 1) => !site.calls && !site.jsx && !site.bamboo,
-                _ => site.inert && !site.bamboo,
+            let safe = if site.getter && self.jsx == Jsx::Solid {
+                match (kept[index], copies[index]) {
+                    (_, 0) => true,
+                    (false, 1) if classed[index] => true,
+                    _ => !site.bamboo,
+                }
+            } else {
+                match (kept[index], copies[index]) {
+                    (true, 0) => true,
+                    (false, 0) => !site.calls && !site.jsx,
+                    (false, 1) if classed[index] => !site.calls && !site.jsx,
+                    (false, 1) => !site.calls && !site.jsx && !site.bamboo,
+                    _ => site.inert && !site.bamboo,
+                }
             };
             if !safe {
                 return None;
@@ -2577,6 +2673,20 @@ impl<'a> Inliner<'_, 'a, '_> {
         })
     }
 
+    fn effects(&self, expression: &Expression<'a>) -> Effects<'_> {
+        let mut effects = Effects {
+            utf16: self.utf16,
+            bamboo_calls: self.bamboo_calls,
+            calls: false,
+            bamboo: false,
+            jsx: false,
+            getter: false,
+            reactive: false,
+        };
+        effects.visit_expression(expression);
+        effects
+    }
+
     fn site(&self, attribute: &'a JSXAttribute<'a>, name: &str) -> Option<Site<'a>> {
         let source = self.facts.source;
         let scoping = self.facts.semantic.scoping();
@@ -2595,6 +2705,8 @@ impl<'a> Inliner<'_, 'a, '_> {
             calls: false,
             bamboo: false,
             jsx: false,
+            getter: false,
+            reactive: false,
             plain: None,
         };
         match &attribute.value {
@@ -2614,17 +2726,21 @@ impl<'a> Inliner<'_, 'a, '_> {
                 site.lit = literal_of(expression, scoping);
                 site.inert = runs_nothing(expression);
                 site.plain = plain_read(expression);
-                let mut effects = Effects {
-                    utf16: self.utf16,
-                    bamboo_calls: self.bamboo_calls,
-                    calls: false,
-                    bamboo: false,
-                    jsx: false,
-                };
-                effects.visit_expression(expression);
+                let effects = self.effects(expression);
                 site.calls = effects.calls;
                 site.jsx = effects.jsx;
                 site.bamboo = effects.bamboo || self.scope.holds_guarded_read(expression.span());
+                site.reactive = effects.reactive;
+                // An element is a getter only where the compiler looks into elements, and a
+                // comment can be the marker of one evaluated once, `/*@once*/`.
+                site.getter = effects.getter
+                    && !effects.jsx
+                    && !self
+                        .facts
+                        .program
+                        .comments
+                        .iter()
+                        .any(|comment| container.span.contains_inclusive(comment.span));
             }
             Some(_) => return None,
         }
@@ -2733,6 +2849,18 @@ impl<'a> Inliner<'_, 'a, '_> {
         dependencies: &mut Vec<String>,
     ) -> Option<Written> {
         if depth > DEPTH {
+            return None;
+        }
+        // Solid's component destructuring its props reads each once, where it is made, and
+        // untracked: what it reads reactively written where it is read would be read again as it
+        // changes.
+        if self.jsx != Jsx::React
+            && let Shape::Destructured { keys, rest } = &component.shape
+            && incoming.iter().any(|(name, flow)| {
+                (*rest || keys.iter().any(|(key, _)| key == name))
+                    && reactive(flow, sites, self.reactive_children)
+            })
+        {
             return None;
         }
         // A ref goes where `forwardRef()` gives it, which a component that is not one has no say in.
@@ -3254,6 +3382,57 @@ fn bound(
         ),
         (Some(flow), _) => flow,
     }
+}
+
+/// Whether Solid's compiled code might read something `flow` holds reactively, where the element
+/// holds what `children` says of it.
+fn reactive(flow: &Flow, sites: &[Site<'_>], children: bool) -> bool {
+    match flow {
+        Flow::Site(index) | Flow::Defaulted(index, _) => sites[*index].reactive,
+        Flow::Test(test) => test_reactive(test, sites),
+        Flow::Class(items) => items_reactive(items, sites),
+        Flow::Children => children,
+        Flow::Lit(_) | Flow::Text(_) | Flow::Binding(_) => false,
+    }
+}
+
+fn read_reactive(read: &Read, sites: &[Site<'_>]) -> bool {
+    match read {
+        Read::Site(index) | Read::Defaulted(index, _) => sites[*index].reactive,
+    }
+}
+
+fn test_reactive(test: &Test<Read>, sites: &[Site<'_>]) -> bool {
+    match test {
+        Test::Lit(_) => false,
+        Test::Leaf(read) => read_reactive(read, sites),
+        Test::Not(value) => test_reactive(value, sites),
+        Test::Equal(left, right, _) | Test::Logical(_, left, right) => {
+            test_reactive(left, sites) || test_reactive(right, sites)
+        }
+        Test::Choice(test, consequent, alternate) => {
+            test_reactive(test, sites)
+                || test_reactive(consequent, sites)
+                || test_reactive(alternate, sites)
+        }
+    }
+}
+
+fn items_reactive(items: &[Item], sites: &[Site<'_>]) -> bool {
+    items.iter().any(|item| match item {
+        Item::Style(..) | Item::Literal(_) => false,
+        Item::Site(index) => sites[*index].reactive,
+        Item::When(test, value) => test_reactive(test, sites) || items_reactive(value, sites),
+        Item::Choose(test, consequent, alternate) => {
+            test_reactive(test, sites)
+                || items_reactive(consequent, sites)
+                || items_reactive(alternate, sites)
+        }
+        Item::Recipe(_, choices) => choices.iter().any(|(_, choice)| match choice {
+            Choice::Lit(_) => false,
+            Choice::Read(read) => read_reactive(read, sites),
+        }),
+    })
 }
 
 /// A component's class parts, with what each prop is bound to in their place.

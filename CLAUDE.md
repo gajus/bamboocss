@@ -32,9 +32,11 @@ with workspace support.
 /sandbox/          # Integration tests and examples
   /codegen/        # Generated code validation tests (the scenario suites)
   /runtime-perf/   # Bundle-size and real-build assertions, on Vite 7 and Vite 8/Rolldown
- /vite-ts/, /astro/, /nuxt/, /svelte/, /solid-ts/,
+ /vite-ts/, /astro/, /nuxt/, /svelte/,
  /preact-ts/, /qwik-ts/,
   /storybook/, /component-lib/    # per-framework integration apps
+  /solid-ts/       # Solid 2's; its test builds a page through Solid's compiler with components written
+                   # out and kept, and compares what each renders on the server and in the browser
   /rsc/            # React Server Components through @vitejs/plugin-rsc; its test asserts that a
                    # sheet emitted by the server build is pruned against every environment
 
@@ -151,12 +153,20 @@ only where the tag written is intrinsic (`FoldInline.sink`), the one way a compo
 through `sink.rs`. An element is written out only where it reaches the page itself (`Inliner::unexamined`): a child of
 an intrinsic element or of one written out to one, or what a component returns, through conditions, arrays, fragments
 and the callbacks of `.map()` and `Array.from()`. Anything else — a child or prop of another component, a variable, a
-helper's return — hands it to code that can read `child.type` or clone it. A component reached through a `node_modules`
-link is read where the link leads (`own_module`), so a workspace design system is the project's own and one installed
-there keeps its components. The module rendering one depends on every module it was read from
-(`FoldInline.dependencies`). The dev server keeps every component, so a mistake here reaches builds only:
-`packages/vite/__tests__/fold-inline.test.ts` checks the classes written against what the runtime `cx` composes from the
-components' styles.
+helper's return — hands it to code that can read `child.type` or clone it. Solid's elements are DOM, which nothing reads
+that of: where its plugin compiles every module's JSX (`NativeFoldOptions.solid`, `Jsx::Solid`, which `plugin.ts` sets
+from the names of the build's plugins), an element is written out wherever it is, unless one written out before it
+removed the span holding it. A prop that calls anything is a getter there, run at each read, so it is copied wherever
+the component reads it (`Site::getter`), but for a Bamboo call, which the fold compiles where it is written and not in a
+copy. A component destructuring its props reads each once, untracked, so one the element passes anything Solid reads
+reactively is kept (`reactive`, in `expand`); that holds under `Jsx::Mixed` too, where Solid's plugin shares the build
+with React's and React's rules hold otherwise. `sandbox/solid-ts/__tests__/inline-components.test.ts` builds a page
+through Solid's compiler with components written out and kept, and compares what it renders on the server and how it
+updates in the browser as a signal changes. A component reached through a `node_modules` link is read where the link
+leads (`own_module`), so a workspace design system is the project's own and one installed there keeps its components.
+The module rendering one depends on every module it was read from (`FoldInline.dependencies`). The dev server keeps
+every component, so a mistake here reaches builds only: `packages/vite/__tests__/fold-inline.test.ts` checks the classes
+written against what the runtime `cx` composes from the components' styles.
 
 **Cross-file answers are cached across native calls.** Each transform builds a fresh `ProjectEvaluator`, so without it a
 module importing from a large barrel re-parsed the barrel's members every time. `evaluate_export`, the imported-recipe

@@ -379,6 +379,15 @@ out to one, or as what a component returns, through conditions, arrays, fragment
 `Array.from()`. One handed to another component keeps its component, whether as a child, a prop, a variable or what a
 helper returns, since that component can tell it apart: by `child.type`, or by cloning it with props of its own.
 
+With Solid, where its plugin compiles every module's JSX, an element is written out wherever it is, as a child of
+`<Show>` or in the callback of `<For>` too: what it makes is DOM, which no component can tell apart from the element
+written out in its place. A prop that calls anything, such as `isActive={t === active()}`, is one Solid compiles to a
+getter, which calls it each time the component reads the prop, so it is written out wherever the component reads it and
+runs as often as it did. A component destructuring its props, such as `({ title }) => <em title={title} />`, reads each
+once, as it is made, so where the element passes it a call, a property read or an element, which Solid would read again
+as it changes, the element keeps its component. Where Solid's plugin shares the build with React's, React's rules hold,
+and that one too.
+
 The dev server keeps every component, and so does a build with Vue's JSX plugin, whose components pass the `class` and
 attributes they do not declare on to their root element. With Solid, list `bamboocss()` before Solid's plugin: both
 transform before Vite's own plugins, in the order they are listed, and Solid's compiles away the JSX this reads. A build

@@ -1176,6 +1176,10 @@ pub struct NativeFoldOptions {
     pub class_prefix: Option<String>,
     /// Write out the elements of components that only style an element. See `FoldInline`.
     pub inline: Option<bool>,
+    /// Whether Solid compiles the modules' JSX: `true` where it compiles every module's, so an
+    /// element's props are getters, and `false` where it may compile some. Unset where it compiles
+    /// none. See `fold::Jsx`.
+    pub solid: Option<bool>,
 }
 
 /// Per-module facts for the Vite compiler, for each of `sources`. See `fold/model.rs`.
@@ -1267,7 +1271,14 @@ pub fn compile_modules(
                 &source.source,
                 &fold_entrypoints,
                 options.references,
-                options.inline.unwrap_or(false),
+                options
+                    .inline
+                    .unwrap_or(false)
+                    .then_some(match options.solid {
+                        None => fold::Jsx::React,
+                        Some(true) => fold::Jsx::Solid,
+                        Some(false) => fold::Jsx::Mixed,
+                    }),
             )
         })
         .collect())

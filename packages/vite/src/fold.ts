@@ -904,6 +904,12 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   const recipeConfigs = collectRecipeConfigs(analysis)
   for (const imported of analysis.importedRecipes) {
     if (recipeConfigs.has(imported.local)) continue
+    // One an element written out where it is used calls, by its name in the config.
+    if (imported.configRecipe !== undefined) {
+      const config = ctx.recipes.getConfig(imported.configRecipe) as RecipeConfig | undefined
+      recipeConfigs.set(imported.local, config ? { config } : AMBIGUOUS)
+      continue
+    }
     const config = imported.config as RecipeConfig | undefined
     recipeConfigs.set(
       imported.local,
@@ -1088,6 +1094,131 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     if (!reported) reportUnwritable(composition.name, composition.start, composition.end, error)
   }
 
+  /**
+   * A recipe call lowered: the candidate writing it, or nothing where it is left as written. `report`
+   * where it is a call the module writes, whose reasons for being left are said. A call of an element
+   * written out where it is used (`FoldInline.recipes`) is composed into that element's class or not
+   * at all, and has nothing to say.
+   */
+  const lowerRecipe = (call: FoldCall, report: boolean): Candidate | undefined => {
+    const { kind, name } = call
+    const start = call.span.start
+    const end = call.span.end
+    const skip = (entry: SkippedCall) => {
+      if (report) skipped.push(entry)
+    }
+    // `recipe.raw()` returns style data, not the selected class value. It is a live
+    // runtime API and cannot be mistaken for an invocation of the recipe itself.
+    //
+    // Only a config recipe is reported here. An inline recipe's binding is erased once its
+    // calls compile, so a `.raw` read of one is a read of a value that no longer exists —
+    // the binding report below names it as that, and a `raw-call` range here would hide it.
+    if (call.raw) {
+      if (kind === 'recipe') skip({ name, reason: 'raw-call', start, end })
+      return undefined
+    }
+
+    if (kind === 'recipe' && !recipeConfigs.has(name)) {
+      // Config recipes expose the same finite variant map as inline declarations. Their
+      // configured class name is metadata only; selected authored styles resolve through the
+      // shared StyleSet compiler below.
+      const config = ctx.recipes.getConfig(name) as RecipeConfig | undefined
+      if (config) {
+        recipeConfigs.set(name, { config })
+      }
+    }
+
+    const entry = recipeConfigs.get(name)
+    const declaredSlots = slotsOf(entry?.config)
+    const slot = call.slot !== undefined && declaredSlots.includes(call.slot) ? call.slot : undefined
+    const replaceEnd = slot !== undefined ? (call.slotEnd ?? end) : end
+
+    let lowered: ReturnType<typeof lowerRecipeCall>
+    try {
+      lowered = lowerRecipeCall(call, entry, styleCompiler, slot, maxRecipeStates)
+    } catch (error) {
+      if (!(error instanceof UnwritableStyleError)) throw error
+      if (report) reportUnwritable(name, start, end, error)
+      return { call, name, start, end: replaceEnd, failed: true }
+    }
+    const helperFor = (helper: typeof RECIPE_MAP_HELPER) =>
+      ensureRecipeHelperImport(helper, analysis, call.shadowedHelpers)
+    const foreign = entry && entry !== AMBIGUOUS ? entry.dependencies : undefined
+
+    if (lowered.kind === 'dynamic-style') {
+      const helper = helperFor(RECIPE_MAP_HELPER)
+      if (helper) {
+        return {
+          call,
+          name,
+          start,
+          end: replaceEnd,
+          className: '',
+          classNames: [],
+          styleMap: lowered.map,
+          mapHelperName: helper.name,
+          insert: helper.insert,
+          outputKind: lowered.map.outputKind === 'slots' ? 'slots' : undefined,
+          foreign,
+        }
+      }
+      skip({ name, reason: 'recipe-call', start, end })
+      return undefined
+    }
+
+    if (lowered.kind === 'slots') {
+      const helper = lowered.helper ? helperFor(lowered.helper) : undefined
+      if (!lowered.helper || helper) {
+        const replacement =
+          lowered.helper && helper && helper.name !== lowered.helper
+            ? lowered.expression.replaceAll(`${lowered.helper}(`, `${helper.name}(`)
+            : lowered.expression
+        return {
+          call,
+          name,
+          start,
+          end: replaceEnd,
+          replacement,
+          className: '',
+          classNames: lowered.classNames,
+          insert: helper?.insert,
+          outputKind: 'slots',
+          foreign,
+        }
+      }
+      skip({ name, reason: 'recipe-call', start, end })
+      return undefined
+    }
+
+    if (lowered.kind === 'class') {
+      // As a compound, registered with `cx` unless only an element reads it. One an element written
+      // out composes is never written as it is.
+      const className = report
+        ? compound(lowered.className, undefined, !(slot === undefined && finalCall(call.span)))
+        : lowered.className
+      return {
+        call,
+        name,
+        start,
+        end: replaceEnd,
+        replacement: JSON.stringify(className),
+        className,
+        classNames: className.split(' ').filter(Boolean),
+        styleSet: lowered.styles,
+        foreign,
+      }
+    }
+
+    skip({
+      name,
+      reason: 'recipe-call',
+      start,
+      end,
+      ...(lowered.kind === 'decline' && lowered.detail && { detail: lowered.detail }),
+    })
+    return undefined
+  }
+
   for (const call of analysis.calls) {
     const { kind } = call
     const name = kind === 'tokenValue' ? 'token' : call.name
@@ -1210,117 +1341,8 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       const rangeKey = `${start}:${end}`
       if (seenRanges.has(rangeKey)) continue
       seenRanges.add(rangeKey)
-
-      // `recipe.raw()` returns style data, not the selected class value. It is a live
-      // runtime API and cannot be mistaken for an invocation of the recipe itself.
-      //
-      // Only a config recipe is reported here. An inline recipe's binding is erased once its
-      // calls compile, so a `.raw` read of one is a read of a value that no longer exists —
-      // the binding report below names it as that, and a `raw-call` range here would hide it.
-      if (call.raw) {
-        if (kind === 'recipe') skipped.push({ name, reason: 'raw-call', start, end })
-        continue
-      }
-
-      if (kind === 'recipe' && !recipeConfigs.has(name)) {
-        // Config recipes expose the same finite variant map as inline declarations. Their
-        // configured class name is metadata only; selected authored styles resolve through the
-        // shared StyleSet compiler below.
-        const config = ctx.recipes.getConfig(name) as RecipeConfig | undefined
-        if (config) {
-          recipeConfigs.set(name, { config })
-        }
-      }
-
-      const entry = recipeConfigs.get(name)
-      const declaredSlots = slotsOf(entry?.config)
-      const slot = call.slot !== undefined && declaredSlots.includes(call.slot) ? call.slot : undefined
-      const replaceEnd = slot !== undefined ? (call.slotEnd ?? end) : end
-
-      let lowered: ReturnType<typeof lowerRecipeCall>
-      try {
-        lowered = lowerRecipeCall(call, entry, styleCompiler, slot, maxRecipeStates)
-      } catch (error) {
-        if (!(error instanceof UnwritableStyleError)) throw error
-        reportUnwritable(name, start, end, error)
-        candidates.push({ call, name, start, end: replaceEnd, failed: true })
-        continue
-      }
-      const helperFor = (helper: typeof RECIPE_MAP_HELPER) =>
-        ensureRecipeHelperImport(helper, analysis, call.shadowedHelpers)
-      const foreign = entry && entry !== AMBIGUOUS ? entry.dependencies : undefined
-
-      if (lowered.kind === 'dynamic-style') {
-        const helper = helperFor(RECIPE_MAP_HELPER)
-        if (helper) {
-          candidates.push({
-            call,
-            name,
-            start,
-            end: replaceEnd,
-            className: '',
-            classNames: [],
-            styleMap: lowered.map,
-            mapHelperName: helper.name,
-            insert: helper.insert,
-            outputKind: lowered.map.outputKind === 'slots' ? 'slots' : undefined,
-            foreign,
-          })
-          continue
-        }
-        skipped.push({ name, reason: 'recipe-call', start, end })
-        continue
-      }
-
-      if (lowered.kind === 'slots') {
-        const helper = lowered.helper ? helperFor(lowered.helper) : undefined
-        if (!lowered.helper || helper) {
-          const replacement =
-            lowered.helper && helper && helper.name !== lowered.helper
-              ? lowered.expression.replaceAll(`${lowered.helper}(`, `${helper.name}(`)
-              : lowered.expression
-          candidates.push({
-            call,
-            name,
-            start,
-            end: replaceEnd,
-            replacement,
-            className: '',
-            classNames: lowered.classNames,
-            insert: helper?.insert,
-            outputKind: 'slots',
-            foreign,
-          })
-          continue
-        }
-        skipped.push({ name, reason: 'recipe-call', start, end })
-        continue
-      }
-
-      if (lowered.kind === 'class') {
-        // As a compound, registered with `cx` unless only an element reads it.
-        const className = compound(lowered.className, undefined, !(slot === undefined && finalCall(call.span)))
-        candidates.push({
-          call,
-          name,
-          start,
-          end: replaceEnd,
-          replacement: JSON.stringify(className),
-          className,
-          classNames: className.split(' ').filter(Boolean),
-          styleSet: lowered.styles,
-          foreign,
-        })
-        continue
-      }
-
-      skipped.push({
-        name,
-        reason: 'recipe-call',
-        start,
-        end,
-        ...(lowered.kind === 'decline' && lowered.detail && { detail: lowered.detail }),
-      })
+      const candidate = lowerRecipe(call, true)
+      if (candidate) candidates.push(candidate)
       continue
     }
 
@@ -1904,7 +1926,9 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       return emitted[0]
     }
 
-    if (dynamic.length === 1 && matched.length > 0) {
+    // A lookup alone is the recipe call's own, which is compiled where it is written; an element
+    // written out has it only here.
+    if (dynamic.length === 1 && (matched.length > 0 || inline !== undefined)) {
       const dynamicCandidate = dynamic[0]!
       const compiled = compileLookup()
       if (!compiled) return emitted[0]
@@ -2058,7 +2082,17 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     const joinedBefore = new Set(joinedBindings)
     const failedBefore = new Set(candidates.filter((candidate) => candidate.failed))
     const subsumedBefore = new Set(candidates.filter((candidate) => candidate.subsumed))
+    // The recipes its components call, lowered as this module's calls where the class names them.
+    const recipeKeys: string[] = []
+    for (const recipe of inline.recipes) {
+      const lowered = lowerRecipe(recipe, false)
+      if (!lowered) continue
+      const recipeKey = `${recipe.span.start}:${recipe.span.end}`
+      byRange.set(recipeKey, lowered)
+      recipeKeys.push(recipeKey)
+    }
     const candidate = compileCx(call, { callee: inlineCx, tests })
+    for (const recipeKey of recipeKeys) byRange.delete(recipeKey)
     // What it joins at runtime is copied from what the element writes; a span past the end of the
     // module is a condition of the component's around a class it cannot read, which nothing writes.
     if (!candidate?.replacement || candidate.runtimeArguments?.some((span) => span.end > code.length)) {

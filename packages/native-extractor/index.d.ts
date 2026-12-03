@@ -219,6 +219,11 @@ export interface FoldInline {
   class?: FoldCall
   /** The class is the `className` or `class` of an intrinsic element, which only the element reads. */
   sink: boolean
+  /**
+   * The recipe calls `class` composes, as calls of this module at spans past its end, each named by an
+   * `expression` argument of it, of a recipe `importedRecipes` holds under the call's name.
+   */
+  recipes: FoldCall[]
   /** The modules the written-out element depends on besides this one. */
   dependencies: string[]
 }
@@ -464,6 +469,11 @@ export interface FoldAnalysis {
     name: string
     config?: unknown
     dependencies: string[]
+    /**
+     * A recipe of the config, by its name: one the class of an element written out where it is used
+     * calls (`FoldInline.recipes`), under a local name the module cannot spell, as `#recipe0`.
+     */
+    configRecipe?: string
   }>
   /**
    * Imports a `cx()` argument names that resolve to an exact `css()` or pattern call bound at module

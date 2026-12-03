@@ -452,6 +452,47 @@ export const Page = ({ items, onPick }) => (
 )
 `
 
+/**
+ * The same, its components selecting a recipe's variants by what the page passes: a recipe of the
+ * config and a `cva()` of the module. Literals select a class where the page is written; an
+ * expression is looked up where it is read.
+ */
+const RECIPE_WRAPPERS_MODULE = `
+import { cva, cx } from 'styled-system/css'
+import { buttonStyle } from 'styled-system/recipes'
+
+const badge = cva({
+  base: { display: 'inline-flex', px: '2', borderRadius: 'full' },
+  variants: {
+    tone: { neutral: { bg: 'gray.100', color: 'gray.800' }, danger: { bg: 'red.100', color: 'red.800' } },
+    size: { sm: { fontSize: 'xs' }, md: { fontSize: 'sm' } },
+  },
+  defaultVariants: { tone: 'neutral', size: 'sm' },
+})
+export const Badge = ({ tone, size, children }) => <span className={badge({ tone, size })}>{children}</span>
+export const Action = ({ size, variant, className, children, ...rest }) => (
+  <button className={cx(buttonStyle({ size, variant }), className)} {...rest}>{children}</button>
+)
+`
+
+const RECIPE_PAGE_MODULE = `
+import { css } from 'styled-system/css'
+import { Action, Badge } from './bench-recipe-wrappers'
+
+export const Page = ({ tone, onPick }) => (
+  <main>
+    ${Array.from(
+      { length: 12 },
+      (_, index) => `<div>
+      <Badge tone="${index % 2 ? 'danger' : 'neutral'}" size="md">Item ${index}</Badge>
+      <Badge tone={tone}>New</Badge>
+      <Action size="${index % 2 ? 'sm' : 'md'}" variant="outline" className={css({ margin: '${index % 4}' })} onClick={onPick} type="button">Pick</Action>
+    </div>`,
+    ).join('\n    ')}
+  </main>
+)
+`
+
 const ctx = createContext()
 const runtimeCss = createRuntimeCss(ctx)
 const styleCompiler = createStaticStyleSetCompiler(ctx, runtimeCss)
@@ -472,6 +513,8 @@ const mixinCompiler = createStaticStyleSetCompiler(mixinCtx, createRuntimeCss(mi
 ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-cx-styles.ts'), CX_STYLES_MODULE)
 // And where `PAGE_MODULE` finds its components.
 ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-wrappers.tsx'), WRAPPERS_MODULE)
+// And `RECIPE_PAGE_MODULE` its recipe wrappers.
+ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-recipe-wrappers.tsx'), RECIPE_WRAPPERS_MODULE)
 
 let counter = 0
 /** A fresh path per iteration, so nothing is served from a per-file cache. */
@@ -723,6 +766,18 @@ describe('per-module transform cost', () => {
 
   bench('analyze + fold, components written out (page of wrappers)', () => {
     parseAndFoldInline(PAGE_MODULE)
+  })
+
+  bench('analyze, components written out (page of recipe wrappers)', () => {
+    analyzeInline(RECIPE_PAGE_MODULE)
+  })
+
+  bench('analyze + fold, compound classes (page of recipe wrappers)', () => {
+    parseAndFoldCompound(RECIPE_PAGE_MODULE)
+  })
+
+  bench('analyze + fold, components written out (page of recipe wrappers)', () => {
+    parseAndFoldInline(RECIPE_PAGE_MODULE)
   })
 
   for (const { file, code } of SANDBOX_FILES) {

@@ -138,15 +138,18 @@ analysis reads each JSX element's component, in the module or across imports, re
 (`packages/native-extractor/src/fold/inline.rs`), and returns `FoldAnalysis.inlines`: the tag and attributes to write,
 the spans to remove, and the element's class as a synthetic `cx()` call. Its styles are `importedStyles` entries named
 `#inline{n}` and its spans lie past the module's end, so nothing reads them as source; `fold.ts` composes it with
-`compileCx` as it does any `cx()`, and leaves the element as written where that fails. What an element passes is copied
-only where reading it runs nothing (the `Effects` visitor), and its class goes unregistered only where the tag written
-is intrinsic (`FoldInline.sink`), the one way a compound reaches an element other than through `sink.rs`. An element is
-written out only where it reaches the page itself (`Inliner::unexamined`): a child of an intrinsic element or of one
-written out to one, or what a component returns, through conditions, arrays, fragments and `.map()` callbacks. Anything
-else — a child or prop of another component, a variable, a helper's return — hands it to code that can read `child.type`
-or clone it. The module rendering one depends on every module it was read from (`FoldInline.dependencies`). The dev
-server keeps every component, so a mistake here reaches builds only: `packages/vite/__tests__/fold-inline.test.ts`
-checks the classes written against what the runtime `cx` composes from the components' styles.
+`compileCx` as it does any `cx()`, and leaves the element as written where that fails. A recipe its class calls is an
+`importedRecipes` entry named `#recipe{n}` (`configRecipe` naming one of the config), called by a synthetic `recipe`
+call in `FoldInline.recipes` whose selection copies what the element passes; `fold.ts` lowers it with `lowerRecipe` into
+`byRange` for that composition only. What an element passes is copied only where reading it runs nothing (the `Effects`
+visitor), and its class goes unregistered only where the tag written is intrinsic (`FoldInline.sink`), the one way a
+compound reaches an element other than through `sink.rs`. An element is written out only where it reaches the page
+itself (`Inliner::unexamined`): a child of an intrinsic element or of one written out to one, or what a component
+returns, through conditions, arrays, fragments and `.map()` callbacks. Anything else — a child or prop of another
+component, a variable, a helper's return — hands it to code that can read `child.type` or clone it. The module rendering
+one depends on every module it was read from (`FoldInline.dependencies`). The dev server keeps every component, so a
+mistake here reaches builds only: `packages/vite/__tests__/fold-inline.test.ts` checks the classes written against what
+the runtime `cx` composes from the components' styles.
 
 **Cross-file answers are cached across native calls.** Each transform builds a fresh `ProjectEvaluator`, so without it a
 module importing from a large barrel re-parsed the barrel's members every time. `evaluate_export`, the imported-recipe

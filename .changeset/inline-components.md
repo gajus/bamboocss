@@ -9,17 +9,20 @@ renders `<button className={cx(base, className)}>`, compiles to `<button classNa
 compound class composed from every level, and no component left to call when it renders.
 
 A component is written out when it is a function of its props returning one element whose attributes are literals and
-props, whose class is composed as `cx()` composes one — styles the build knows exactly, literal classes, props and
-conditions over them — and whose children are none or the `children` prop. That holds in the module and across modules,
-through re-exports and default exports, for React's `className` and for Solid's `class` and `props.x`. A condition over
-a prop is decided where the element passes a literal and asked where it passes an expression, and a class the build
-cannot read is joined by `cx` at runtime. Anything else keeps the component: a hook or any other call, a statement
-before the `return`, `ref`, a spread of the element's props, or a component reached through `node_modules`, a workspace
-package's link there included. An element is written out only where it reaches the page itself: a child of an intrinsic
-element, or of one written out to one, or what a component returns, through conditions, arrays, fragments and `.map()`
-callbacks. One handed to another component, as a child, a prop, a variable or what a helper returns, keeps its
-component, which that component can tell apart by `child.type` or clone with props of its own. The module rendering one
-depends on every module it was read from, so editing a component rebuilds what wrote it out.
+props, whose class is composed as `cx()` composes one — styles the build knows exactly, literal classes, props,
+conditions over them and recipes — and whose children are none or the `children` prop. A recipe is a `cva()` of the
+component's module or one it imports, or a recipe of the config, called with nothing or an object of literals and props:
+a variant the element passes a literal for, or nothing, is decided, and one it passes an expression for is looked up,
+the lookup a `cvaMap` table as a recipe call compiles to anywhere. That holds in the module and across modules, through
+re-exports and default exports, for React's `className` and for Solid's `class` and `props.x`. A condition over a prop
+is decided where the element passes a literal and asked where it passes an expression, and a class the build cannot read
+is joined by `cx` at runtime. Anything else keeps the component: a hook or any other call, a statement before the
+`return`, `ref`, a spread of the element's props, or a component reached through `node_modules`, a workspace package's
+link there included. An element is written out only where it reaches the page itself: a child of an intrinsic element,
+or of one written out to one, or what a component returns, through conditions, arrays, fragments and `.map()` callbacks.
+One handed to another component, as a child, a prop, a variable or what a helper returns, keeps its component, which
+that component can tell apart by `child.type` or clone with props of its own. The module rendering one depends on every
+module it was read from, so editing a component rebuilds what wrote it out.
 
 On the css-in-js benchmark's React lane, server rendering of `compose-6` went from 1.46 to 3.73 million renders a
 second, of `compose-3` up 79% and of `button-variants-nested` up 68%, and of `compose-1`, `button-variants` and
@@ -29,7 +32,8 @@ second, of `compose-3` up 79% and of `button-variants-nested` up 68%, and of `co
 `compose-1` rose 68% and 57%. Every case's screenshot, on either lane, is pixel-identical with it and without it, and to
 the plain-CSS lane's, and its SSR, hydration, update and mount pass the benchmark's browser checks. A module whose
 components are all written out where they are used is left out of the bundle, on Vite 7 and on Vite 8. A build pays
-about 18 µs per element written out, between the native analysis and the fold.
+about 18 µs per element written out, between the native analysis and the fold, and about 27 µs for one whose class calls
+a recipe.
 
 The dev server keeps every component, and so does a build with Vue's JSX plugin, whose components pass the attributes
 they do not declare on to their root element. A build warns where Solid's plugin is listed before `bamboocss()`, since

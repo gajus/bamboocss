@@ -123,8 +123,10 @@ export interface BambooVitePluginOptions {
    *
    * A component is written out when it is a function of its props returning one element whose
    * attributes are literals and props, whose class is composed as `cx()` composes one — styles the
-   * build knows exactly, literal classes, props, and conditions over them — and whose children are
-   * none or the `children` prop. Nested ones are written out the same way, across modules, down to an
+   * build knows exactly, literal classes, props, conditions over them, and calls of a `cva()` or a
+   * recipe of the config selecting variants by literals and props — and whose children are none or
+   * the `children` prop. A variant the element passes a literal for is decided, and one it passes an
+   * expression for is looked up. Nested ones are written out the same way, across modules, down to an
    * intrinsic element. Anything else keeps the component: a hook or any other call, a statement
    * before the `return`, `ref`, a spread of the element's props, or a component imported from a
    * package: one reached through `node_modules`, a workspace package's link there included. A tsconfig

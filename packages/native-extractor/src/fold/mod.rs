@@ -1360,7 +1360,7 @@ fn analyze_facts<'a>(
 
     // Elements whose component is written out where they are used, and the styles the classes
     // composed there name. Only where asked: a production build.
-    let (inlines, inline_styles) = if inline {
+    let (inlines, inline_styles, inline_recipes) = if inline {
         let guarded_reads = guarded_reads.get_or_insert_with(read_spans);
         let scope = CxScope {
             utf16: &utf16,
@@ -1371,6 +1371,13 @@ fn analyze_facts<'a>(
         };
         let root = scoping.root_scope_id();
         let declared = {
+            let recipes = inline::recipe_bindings(
+                facts,
+                &bindings,
+                filename,
+                &mut evaluator,
+                &imported_recipes,
+            );
             let mut reader = inline::Reader {
                 facts,
                 bindings: &bindings,
@@ -1403,6 +1410,8 @@ fn analyze_facts<'a>(
                     })
                     .collect(),
                 evaluated: HashMap::new(),
+                recipes,
+                config_recipes: HashMap::new(),
             };
             reader.components()
         };
@@ -1436,14 +1445,18 @@ fn analyze_facts<'a>(
             styles: Vec::new(),
             style_names: HashMap::new(),
             named: HashSet::new(),
+            recipes: Vec::new(),
+            recipe_names: HashMap::new(),
+            recipe_calls: Vec::new(),
+            shadowed: Vec::new(),
         };
         // What the walk reads to find a component is a probe; each element reports the modules it
         // was written out from.
         let (inlines, _) = project.capture(|| inliner.inlines());
         cx_imported_styles.extend(inliner.named);
-        (inlines, inliner.styles)
+        (inlines, inliner.styles, inliner.recipes)
     } else {
-        (Vec::new(), Vec::new())
+        (Vec::new(), Vec::new(), Vec::new())
     };
 
     let module_scope_names = module_scope_names(scoping);
@@ -1643,7 +1656,9 @@ fn analyze_facts<'a>(
                 name: recipe.name,
                 config: recipe.config,
                 dependencies: recipe.dependencies,
+                config_recipe: None,
             })
+            .chain(inline_recipes)
             .collect(),
         imported_styles: imported_styles
             .into_iter()

@@ -52,6 +52,9 @@ const evaluateClass = (expression: string, params: string[]) =>
     compiledRuntime.cvaMap,
   ) as (...args: unknown[]) => string
 
+/** The table a compiled lookup reads, as the module declares it. */
+const lookupTable = (code: string, name: string) => new RegExp(`const ${name} = (.*);$`, 'm').exec(code)![1]!
+
 /** The atoms a module-scope style compiles to, as the dev server writes them. */
 const styleAtoms = (fixture: ReturnType<typeof createFoldFixture>, styles: Record<string, string>) => {
   const source = Object.entries(styles)
@@ -338,6 +341,146 @@ export const A = ({ props, a, b }) => <main><Box size={props.size}>a</Box><Box s
     expect(code).toContain('<div data-size={props.size} className={')
     expect(code).toContain('<Box size={a + b}>b</Box>')
     expect(code).toContain('<Box size={pick()}>c</Box>')
+  })
+})
+
+/** What each call compiles to, as the dev server writes it: atoms. */
+const callAtoms = (
+  fixture: ReturnType<typeof createFoldFixture>,
+  prelude: string,
+  calls: Record<string, string>,
+  filePath = 'app/src/oracle-calls.tsx',
+) => {
+  const source = Object.entries(calls)
+    .map(([name, call]) => `export const ${name} = ${call}`)
+    .join('\n')
+  const { code } = fixture.fold(`${prelude}${source}\n`, filePath)
+  return Object.fromEntries(
+    Object.keys(calls).map((name) => [name, new RegExp(`const ${name} = "([^"]*)"`).exec(code)![1]!]),
+  )
+}
+
+describe('a recipe a component calls', () => {
+  test('of the config: decided where the element passes literals or nothing, looked up where it passes an expression', () => {
+    const fixture = createFoldFixture()
+    const imports = `import { css, cx } from 'styled-system/css'\nimport { buttonStyle } from 'styled-system/recipes'\n`
+    const result = fixture.foldInline(`${imports}
+const Btn = ({ size, variant, className, children }) => <button className={cx(buttonStyle({ size, variant }), className)}>{children}</button>
+export const A = ({ size }) => <p>
+  <Btn size="sm" variant="outline">a</Btn>
+  <Btn>b</Btn>
+  <Btn size={size} className={css({ color: 'green' })}>c</Btn>
+</p>
+`)
+    expect(result.code).not.toMatch(/<Btn[ >]/)
+    const oracle = callAtoms(fixture, imports, {
+      smOutline: `buttonStyle({ size: 'sm', variant: 'outline' })`,
+      sm: `buttonStyle({ size: 'sm' })`,
+      md: `buttonStyle({ size: 'md' })`,
+      other: `buttonStyle({ size: 'xl' })`,
+      green: `css({ color: 'green' })`,
+    })
+    const compounds = compoundsOf(result)
+    const [, literal, nothing, looked] = classExpressions(result.code)
+    expect(atomsOf(JSON.parse(literal!), compounds)).toEqual(atomsOf(oracle.smOutline!, compounds))
+    expect(atomsOf(JSON.parse(nothing!), compounds)).toEqual(atomsOf(oracle.md!, compounds))
+    // The element's class comes after the recipe's, and wins: green.
+    expect(looked).toMatch(/^cvaMap\(\[\(size\)\], __bambooLookup\d+\)$/)
+    const answer = evaluateClass(
+      looked!.replace(/__bambooLookup\d+/, (name) => lookupTable(result.code, name)),
+      ['size'],
+    )
+    for (const [size, expected] of [
+      ['sm', oracle.sm],
+      ['md', oracle.md],
+      [undefined, oracle.md],
+      ['xl', oracle.other],
+    ] as const) {
+      expect(atomsOf(answer(size), compounds)).toEqual(atomsOf(compiledRuntime.cx(expected!, oracle.green!), compounds))
+    }
+  })
+
+  test('a cva() of the component’s module, or one it imports, its modules the dependencies', () => {
+    const fixture = createFoldFixture()
+    const badge = `cva({ base: { display: 'inline-flex', px: '2' }, variants: { tone: { neutral: { color: 'gray' }, danger: { color: 'red' } }, size: { sm: { fontSize: 'sm' }, lg: { fontSize: 'lg' } } }, defaultVariants: { tone: 'neutral', size: 'sm' } })`
+    const button = `cva({ base: { display: 'flex' }, variants: { tone: { primary: { color: 'blue' }, danger: { color: 'red' } } }, defaultVariants: { tone: 'primary' } })`
+    fixture.addFiles({
+      'app/src/inline-recipes/recipes.ts': `import { cva } from 'styled-system/css'\nexport const badge = ${badge}\n`,
+      'app/src/inline-recipes/badge.tsx': `import { badge } from './recipes'
+export const Badge = ({ tone, children }) => <span className={badge({ tone, size: 'lg' })}>{children}</span>
+`,
+      'app/src/inline-recipes/button.tsx': `import { cva, cx } from 'styled-system/css'
+const button = ${button}
+export const Button = ({ tone, className, children }) => <button className={cx(button({ tone }), className)}>{children}</button>
+`,
+    })
+    const result = fixture.foldInline(
+      `import { Badge } from './inline-recipes/badge'
+import { Button } from './inline-recipes/button'
+export const A = ({ tone }) => <div>
+  <Badge tone="danger">a</Badge>
+  <Badge tone={tone}>b</Badge>
+  <Button>c</Button>
+  <Button tone={tone}>d</Button>
+</div>
+`,
+      'app/src/inline-recipes-app.tsx',
+    )
+    expect(result.code).not.toMatch(/<(Badge|Button)[ >]/)
+    const oracle = callAtoms(
+      fixture,
+      `import { cva } from 'styled-system/css'\nconst badge = ${badge}\nconst button = ${button}\n`,
+      {
+        badgeDanger: `badge({ tone: 'danger', size: 'lg' })`,
+        badgeNeutral: `badge({ tone: 'neutral', size: 'lg' })`,
+        buttonPrimary: `button({ tone: 'primary' })`,
+        buttonDanger: `button({ tone: 'danger' })`,
+      },
+    )
+    const compounds = compoundsOf(result)
+    const [danger, badgeLookup, plain, buttonLookup] = classExpressions(result.code)
+    expect(atomsOf(JSON.parse(danger!), compounds)).toEqual(atomsOf(oracle.badgeDanger!, compounds))
+    expect(atomsOf(JSON.parse(plain!), compounds)).toEqual(atomsOf(oracle.buttonPrimary!, compounds))
+    const read = (expression: string) =>
+      evaluateClass(
+        expression.replace(/__bambooLookup\d+/, (name) => lookupTable(result.code, name)),
+        ['tone'],
+      )
+    expect(atomsOf(read(badgeLookup!)('danger'), compounds)).toEqual(atomsOf(oracle.badgeDanger!, compounds))
+    expect(atomsOf(read(badgeLookup!)(undefined), compounds)).toEqual(atomsOf(oracle.badgeNeutral!, compounds))
+    expect(atomsOf(read(buttonLookup!)('danger'), compounds)).toEqual(atomsOf(oracle.buttonDanger!, compounds))
+    expect(atomsOf(read(buttonLookup!)(undefined), compounds)).toEqual(atomsOf(oracle.buttonPrimary!, compounds))
+    const dependencies = result.dependencies.map((path) => path.replaceAll('\\', '/').replace(/^.*\/app\/src\//, ''))
+    expect(dependencies.sort()).toEqual(
+      ['inline-recipes/badge.tsx', 'inline-recipes/button.tsx', 'inline-recipes/recipes.ts'].sort(),
+    )
+  })
+
+  test('kept where the build cannot select its variants', () => {
+    const fixture = createFoldFixture()
+    const result = fixture.foldInline(`import { cva, sva } from 'styled-system/css'
+import { buttonStyle } from 'styled-system/recipes'
+const tone = cva({ base: { display: 'flex' }, variants: { tone: { a: { color: 'blue' }, b: { color: 'red' } } } })
+const card = sva({ slots: ['root'], base: { root: { p: '1' } } })
+const Spread = ({ children, ...rest }) => <i className={tone({ ...rest })}>{children}</i>
+const Whole = (props) => <i className={tone(props)}>{props.children}</i>
+const Fallback = ({ t, children }) => <i className={tone({ tone: t ?? 'a' })}>{children}</i>
+const Slot = ({ children }) => <i className={card().root}>{children}</i>
+const Responsive = ({ size, children }) => <i className={buttonStyle({ size })}>{children}</i>
+const Called = ({ t, children }) => <i className={tone({ tone: t })}>{children}</i>
+const Nested = ({ t, children }) => <i className={tone({ tone: t })}>{children}</i>
+export const A = ({ pick }) => <p>
+  <Spread tone="a">a</Spread>
+  <Whole tone="a">b</Whole>
+  <Fallback t="b">c</Fallback>
+  <Slot>d</Slot>
+  <Responsive size={{ base: 'sm', md: 'md' }}>f</Responsive>
+  <Called t={pick()}>g</Called>
+  <Nested t={<b />}>h</Nested>
+</p>
+`)
+    for (const name of ['Spread', 'Whole', 'Fallback', 'Slot', 'Responsive', 'Called', 'Nested'])
+      expect(result.code).toMatch(new RegExp(`<${name}[ >]`))
   })
 })
 

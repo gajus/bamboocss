@@ -298,6 +298,12 @@ pub struct FoldInline {
     /// The class is the `className` or `class` of an intrinsic element, which only the element
     /// reads, as `FoldSink` says of a call written there.
     pub sink: bool,
+    /// The recipe calls the class composes, `button({ tone })` in a component, as calls of the
+    /// element's module: each a `recipe` call at a span past the end of the module, which an
+    /// `expression` argument of `class` names, of a recipe `imported_recipes` holds under the local
+    /// name it calls, with the selection the element makes. A prop the component selects a variant
+    /// by is what the element passes for it: a literal, or its text, read where the class is.
+    pub recipes: Vec<FoldCall>,
     /// The modules the written-out element depends on besides this one: where each component is
     /// declared, every module a route to it crossed, and whatever its styles were read from.
     pub dependencies: Vec<String>,
@@ -500,4 +506,8 @@ pub struct FoldImportedRecipe {
     /// The modules a call lowered against this recipe depends on: the import's target, every
     /// module a re-export route crossed, the declaring module and whatever its config read.
     pub dependencies: Vec<String>,
+    /// A recipe of the config, by its name, which the fold reads the config of: one the class of
+    /// an element written out where it is used calls (`FoldInline::recipes`), under a local name
+    /// past what the module can spell, as `#recipe0`.
+    pub config_recipe: Option<String>,
 }

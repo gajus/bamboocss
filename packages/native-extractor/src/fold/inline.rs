@@ -25,9 +25,9 @@ use oxc_ast::{
         ExportDefaultDeclarationKind, Expression, FormalParameters, Function, FunctionBody,
         IdentifierReference, ImportDeclarationSpecifier, ImportExpression, JSXAttribute,
         JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild, JSXElement,
-        JSXElementName, JSXFragment, LogicalOperator, NewExpression, Program, Statement,
-        TaggedTemplateExpression, UnaryExpression, UnaryOperator, UpdateExpression,
-        VariableDeclaration, VariableDeclarationKind, YieldExpression,
+        JSXElementName, JSXFragment, LogicalOperator, NewExpression, ObjectPropertyKind, Program,
+        PropertyKind, Statement, TaggedTemplateExpression, UnaryExpression, UnaryOperator,
+        UpdateExpression, VariableDeclaration, VariableDeclarationKind, YieldExpression,
     },
 };
 use oxc_ast_visit::{Visit, walk};
@@ -46,13 +46,13 @@ use super::{
     cx_argument, cx_expression, cx_leaf,
     exact::{Exactness, unwrap},
     forget_conditions, imported_recipe_bindings, is_raw_callee, module_export_name, named_styles,
-    shadowed_at, style_definitions,
+    recipe_definitions, shadowed_at, style_definitions,
 };
 use crate::cache::SharedCache;
 use crate::evaluator::{FileEvaluator, ProjectEvaluator, normalize_path};
 use crate::fold::model::{
-    FoldCall, FoldCondition, FoldCxArgument, FoldImportedStyle, FoldInline, FoldInlineAttribute,
-    FoldSpan,
+    FoldCall, FoldCondition, FoldCxArgument, FoldImportedRecipe, FoldImportedStyle, FoldInline,
+    FoldInlineAttribute, FoldSelection, FoldSelectionProperty, FoldSpan,
 };
 use crate::offsets::Utf16;
 
@@ -106,6 +106,17 @@ impl Lit {
             Lit::Bool(value) => value.to_string(),
             Lit::Null => "null".into(),
             Lit::Undefined => "undefined".into(),
+        }
+    }
+
+    /// As JSON, which a recipe's selection is given in: `undefined` as nothing at all.
+    fn json(&self) -> serde_json::Value {
+        match self {
+            Lit::Str(value) => value.as_str().into(),
+            Lit::Num(value) => serde_json::Number::from_f64(*value)
+                .map_or(serde_json::Value::Null, serde_json::Value::Number),
+            Lit::Bool(value) => (*value).into(),
+            Lit::Null | Lit::Undefined => serde_json::Value::Null,
         }
     }
 
@@ -272,6 +283,88 @@ enum Part {
     Prop(String),
     When(Test<String>, Vec<Part>),
     Choose(Test<String>, Vec<Part>, Vec<Part>),
+    /// `button({ tone, size: 'sm' })`: the variants it selects, in the order it writes them.
+    Recipe(Arc<Recipe>, Vec<(String, Pick)>),
+}
+
+/// What a component selects a recipe's variant by.
+enum Pick {
+    Lit(Lit),
+    Prop(String),
+}
+
+/// A `cva()` recipe a component's class calls, as the element's module is given it: by its config,
+/// read where it is declared, or by the name of a recipe of the config. See `FoldImportedRecipe`.
+pub(super) struct Recipe {
+    config: Option<serde_json::Value>,
+    config_recipe: Option<String>,
+    file_path: String,
+    name: String,
+    dependencies: Vec<String>,
+}
+
+/// The `cva()` recipes a module binds at module scope, declared there or imported, by symbol: what
+/// a class of one of its components can call. Not a slot recipe, which returns an object rather
+/// than a class, nor a name declared twice.
+pub(super) fn recipe_bindings<'a>(
+    facts: &ModuleFacts<'a>,
+    bindings: &HashMap<SymbolId, BambooBinding>,
+    file: &str,
+    evaluator: &mut FileEvaluator<'a, '_, '_>,
+    imported: &[super::ImportedRecipe],
+) -> HashMap<SymbolId, Arc<Recipe>> {
+    let scoping = facts.semantic.scoping();
+    let root = scoping.root_scope_id();
+    let mut recipes = HashMap::new();
+    let definitions = recipe_definitions(facts, bindings);
+    for (name, call, factory) in &definitions {
+        if factory != "cva"
+            || definitions
+                .iter()
+                .filter(|(other, ..)| other == name)
+                .count()
+                > 1
+        {
+            continue;
+        }
+        let (data, _, _) = argument_values(evaluator, call);
+        let Ok([config]) = <[serde_json::Value; 1]>::try_from(data) else {
+            continue;
+        };
+        if let Some(symbol) = scoping.get_binding(root, name.as_str().into()) {
+            recipes.insert(
+                symbol,
+                Arc::new(Recipe {
+                    config: Some(config),
+                    config_recipe: None,
+                    file_path: file.to_string(),
+                    name: name.clone(),
+                    dependencies: Vec::new(),
+                }),
+            );
+        }
+    }
+    for recipe in imported {
+        let Some(config) = &recipe.config else {
+            continue;
+        };
+        if config.get("slots").is_some() {
+            continue;
+        }
+        if let Some(symbol) = scoping.get_binding(root, recipe.local.as_str().into()) {
+            recipes.insert(
+                symbol,
+                Arc::new(Recipe {
+                    config: Some(config.clone()),
+                    config_recipe: None,
+                    file_path: recipe.file_path.clone(),
+                    name: recipe.name.clone(),
+                    dependencies: recipe.dependencies.clone(),
+                }),
+            );
+        }
+    }
+    recipes
 }
 
 /// A component the fold can write out where it is used. See the module.
@@ -333,6 +426,10 @@ pub(super) struct Reader<'r, 'a, 'p, 's, 'e> {
     /// Imported style bindings, with the modules each was read from.
     pub imported: HashMap<SymbolId, StyleRead>,
     pub evaluated: HashMap<SymbolId, Option<StyleRead>>,
+    /// `cva()` recipes bound at module scope. See `recipe_bindings`.
+    pub recipes: HashMap<SymbolId, Arc<Recipe>>,
+    /// Recipes of the config a class calls, by name, each read once.
+    pub config_recipes: HashMap<String, Arc<Recipe>>,
 }
 
 impl<'a> Reader<'_, 'a, '_, '_, '_> {
@@ -668,10 +765,19 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
                 if is_raw_callee(&call.callee) {
                     return None;
                 }
+                if let Some(recipe) = self.inline_recipe(call) {
+                    return Some(vec![Part::Recipe(recipe, picks(call, props, scoping)?)]);
+                }
                 let (kind, callee, property) =
                     classify_callee(&call.callee, scoping, self.bindings, self.entrypoints)?;
-                if property.is_some() || !((kind == "css" && callee == "css") || kind == "pattern")
-                {
+                if property.is_some() {
+                    return None;
+                }
+                if kind == "recipe" {
+                    let recipe = self.config_recipe(callee);
+                    return Some(vec![Part::Recipe(recipe, picks(call, props, scoping)?)]);
+                }
+                if !((kind == "css" && callee == "css") || kind == "pattern") {
                     return None;
                 }
                 let style = self.evaluate(call, kind, callee)?;
@@ -679,6 +785,31 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
             }
             _ => None,
         }
+    }
+
+    /// The `cva()` recipe `call` calls, bound at module scope, here or imported.
+    fn inline_recipe(&self, call: &CallExpression<'_>) -> Option<Arc<Recipe>> {
+        let Expression::Identifier(identifier) = unwrap(&call.callee) else {
+            return None;
+        };
+        let symbol = resolve(self.facts.semantic.scoping(), identifier)?;
+        self.recipes.get(&symbol).cloned()
+    }
+
+    /// The recipe of the config named `name`, one for the module however many calls name it.
+    fn config_recipe(&mut self, name: String) -> Arc<Recipe> {
+        self.config_recipes
+            .entry(name.clone())
+            .or_insert_with(|| {
+                Arc::new(Recipe {
+                    config: None,
+                    config_recipe: Some(name.clone()),
+                    file_path: String::new(),
+                    name,
+                    dependencies: Vec::new(),
+                })
+            })
+            .clone()
     }
 
     /// The style a module-scope binding holds, here or imported, where the build knows it exactly.
@@ -722,6 +853,41 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
 /// React and Solid read a capitalized name as a component; anything else is an intrinsic tag.
 fn component_name(name: &str) -> bool {
     name.starts_with(|first: char| !first.is_ascii_lowercase())
+}
+
+/// The variants a recipe call selects, each by a literal or a prop, `{ tone, size: 'sm' }`, the
+/// last of a key the one it selects; `None` where it selects by anything else.
+fn picks(
+    call: &CallExpression<'_>,
+    props: &Props,
+    scoping: &Scoping,
+) -> Option<Vec<(String, Pick)>> {
+    let mut picks: Vec<(String, Pick)> = Vec::new();
+    match call.arguments.as_slice() {
+        [] => {}
+        [argument] => {
+            let Expression::ObjectExpression(object) = unwrap(argument.as_expression()?) else {
+                return None;
+            };
+            for property in &object.properties {
+                let ObjectPropertyKind::ObjectProperty(property) = property else {
+                    return None;
+                };
+                if property.computed || property.method || property.kind != PropertyKind::Init {
+                    return None;
+                }
+                let key = property.key.static_name()?.into_owned();
+                let pick = match props.prop(&property.value, scoping) {
+                    Some(prop) => Pick::Prop(prop),
+                    None => Pick::Lit(literal_of(&property.value, scoping)?),
+                };
+                picks.retain(|(other, _)| *other != key);
+                picks.push((key, pick));
+            }
+        }
+        _ => return None,
+    }
+    Some(picks)
 }
 
 fn returned<'a>(body: &'a FunctionBody<'a>) -> Option<&'a JSXElement<'a>> {
@@ -1008,9 +1174,10 @@ fn module_uncached(
     let (components, reads) = project.capture(|| {
         let scoping = semantic.scoping();
         let root = scoping.root_scope_id();
-        let (_, imported_styles) =
+        let (imported_recipes, imported_styles) =
             imported_recipe_bindings(project, file, &parsed.program, entrypoints);
         let mut evaluator = FileEvaluator::new(file, project, &semantic, &parsed.program);
+        let recipes = recipe_bindings(&facts, &bindings, file, &mut evaluator, &imported_recipes);
         let styles = style_definitions(&facts, &bindings, entrypoints)
             .into_iter()
             .filter_map(|definition| {
@@ -1040,6 +1207,8 @@ fn module_uncached(
             styles,
             imported,
             evaluated: HashMap::new(),
+            recipes,
+            config_recipes: HashMap::new(),
         };
         reader
             .components()
@@ -1117,6 +1286,36 @@ enum Item {
     Site(usize),
     When(Test<Read>, Vec<Item>),
     Choose(Test<Read>, Vec<Item>, Vec<Item>),
+    /// A recipe's class, each variant it selects decided, or read of what the element writes.
+    Recipe(Arc<Recipe>, Vec<(String, Choice)>),
+}
+
+/// A variant a written-out recipe call selects.
+#[derive(Clone)]
+enum Choice {
+    Lit(Lit),
+    Read(Read),
+}
+
+/// The modules `items` read their styles and recipes from.
+fn item_reads(items: &[Item], out: &mut Vec<String>) {
+    for item in items {
+        match item {
+            Item::Style(_, read) => out.extend(read.iter().cloned()),
+            Item::Recipe(recipe, _) => {
+                out.extend(recipe.dependencies.iter().cloned());
+                if !recipe.file_path.is_empty() {
+                    out.push(normalize_path(&recipe.file_path));
+                }
+            }
+            Item::When(_, value) => item_reads(value, out),
+            Item::Choose(_, consequent, alternate) => {
+                item_reads(consequent, out);
+                item_reads(alternate, out);
+            }
+            Item::Literal(_) | Item::Site(_) => {}
+        }
+    }
 }
 
 /// An attribute of the element, as written.
@@ -1272,6 +1471,14 @@ pub(super) struct Inliner<'i, 'a, 'p> {
     pub style_names: HashMap<usize, (Arc<ModuleStyle>, String)>,
     /// Imported styles an element's own `cx()` names, composed into its component's class.
     pub named: HashSet<String>,
+    /// The recipes those compositions call, as imported recipes.
+    pub recipes: Vec<FoldImportedRecipe>,
+    /// The name each recipe is given among `recipes`, by the recipe, as `style_names` has styles.
+    pub recipe_names: HashMap<usize, (Arc<Recipe>, String)>,
+    /// The recipe calls the class of the element being written out composes.
+    pub recipe_calls: Vec<FoldCall>,
+    /// The helpers a binding shadows where that element is.
+    pub shadowed: Vec<String>,
 }
 
 impl<'a> Inliner<'_, 'a, '_> {
@@ -1585,15 +1792,12 @@ impl<'a> Inliner<'_, 'a, '_> {
         }
 
         let mut sink = false;
+        self.recipe_calls.clear();
         let class = match class {
             None => None,
             Some((name, items)) => {
                 sink = written.intrinsic && matches!(name.as_str(), "className" | "class");
-                for item in &items {
-                    if let Item::Style(_, read) = item {
-                        dependencies.extend(read.iter().cloned());
-                    }
-                }
+                item_reads(&items, &mut dependencies);
                 Some(self.class_call(&items, scope, &sites, &mut copies, &mut classed)?)
             }
         };
@@ -1638,6 +1842,7 @@ impl<'a> Inliner<'_, 'a, '_> {
             removed,
             class,
             sink,
+            recipes: std::mem::take(&mut self.recipe_calls),
             dependencies,
         };
         Some((inline, intrinsic))
@@ -1895,6 +2100,8 @@ impl<'a> Inliner<'_, 'a, '_> {
         copies: &mut [u32],
         classed: &mut [bool],
     ) -> Option<FoldCall> {
+        let scoping = self.facts.semantic.scoping();
+        self.shadowed = shadowed_at(scoping, scope, self.helper_names);
         let mut conditions = CxConditions::default();
         let mut arguments = Vec::new();
         for item in items {
@@ -1905,14 +2112,13 @@ impl<'a> Inliner<'_, 'a, '_> {
             forget_conditions(&mut arguments);
         }
         named_styles(&arguments, &mut self.named);
-        let scoping = self.facts.semantic.scoping();
         Some(FoldCall {
             name: "cx".into(),
             kind: "cx".into(),
             span: self.synthetic(),
             slot: None,
             slot_end: None,
-            shadowed_helpers: shadowed_at(scoping, scope, self.helper_names),
+            shadowed_helpers: self.shadowed.clone(),
             raw: false,
             not_imported: false,
             callee_property: None,
@@ -1979,6 +2185,15 @@ impl<'a> Inliner<'_, 'a, '_> {
                     ..cx_leaf(span, "string")
                 }]
             }
+            Item::Recipe(recipe, choices) => {
+                let call = self.recipe_call(recipe, choices, sites, copies, classed);
+                let span = call.span;
+                self.recipe_calls.push(call);
+                vec![FoldCxArgument {
+                    written: Some(span),
+                    ..cx_leaf(span, "expression")
+                }]
+            }
             Item::Site(index) => {
                 copies[*index] += 1;
                 let expression = sites[*index].expression?;
@@ -2030,6 +2245,120 @@ impl<'a> Inliner<'_, 'a, '_> {
                 }]
             }
         })
+    }
+
+    /// A recipe call as the element's module makes it, at a span past its end: each variant the
+    /// element decides selected by its literal, and each it passes an expression for by the
+    /// expression, read where the class is, as a condition reads one.
+    fn recipe_call(
+        &mut self,
+        recipe: &Arc<Recipe>,
+        choices: &[(String, Choice)],
+        sites: &[Site<'a>],
+        copies: &mut [u32],
+        classed: &mut [bool],
+    ) -> FoldCall {
+        let source = self.facts.source;
+        let mut properties = Vec::new();
+        for (key, choice) in choices {
+            let property = match choice {
+                // `cva` leaves out what is `undefined`, which selects the default.
+                Choice::Lit(Lit::Undefined) => continue,
+                Choice::Lit(value) => FoldSelectionProperty {
+                    key: key.clone(),
+                    shorthand: false,
+                    literal: Some(value.json()),
+                    text: value.source(),
+                    inert: true,
+                    resolved: Some(value.json()),
+                    structured: false,
+                },
+                Choice::Read(read) => {
+                    let (index, text) = match read {
+                        Read::Site(index) => (*index, format!("({})", sites[*index].text(source))),
+                        Read::Defaulted(index, default) => {
+                            let value = sites[*index].text(source);
+                            copies[*index] += 1;
+                            (
+                                *index,
+                                format!(
+                                    "(({value}) === void 0 ? {} : ({value}))",
+                                    default.source()
+                                ),
+                            )
+                        }
+                    };
+                    copies[index] += 1;
+                    classed[index] = false;
+                    let site = &sites[index];
+                    FoldSelectionProperty {
+                        key: key.clone(),
+                        shorthand: false,
+                        literal: None,
+                        text,
+                        inert: site.inert,
+                        resolved: None,
+                        structured: site.expression.is_some_and(|expression| {
+                            matches!(
+                                unwrap(expression),
+                                Expression::ObjectExpression(_) | Expression::ArrayExpression(_)
+                            )
+                        }),
+                    }
+                }
+            };
+            properties.push(property);
+        }
+        FoldCall {
+            name: self.recipe_local(recipe),
+            kind: "recipe".into(),
+            span: self.synthetic(),
+            slot: None,
+            slot_end: None,
+            shadowed_helpers: self.shadowed.clone(),
+            raw: false,
+            not_imported: false,
+            callee_property: None,
+            data: Vec::new(),
+            exact: false,
+            style_choice: None,
+            refusal: None,
+            unknown: None,
+            argument_count: 1,
+            trailing_arguments_inert: true,
+            selection: Some(FoldSelection {
+                identifier: None,
+                properties: Some(properties),
+                unenumerable: false,
+            }),
+            origin: None,
+            binding: None,
+            cx_arguments: Vec::new(),
+            conditions: None,
+            value: None,
+            guarded: false,
+            statement_start: false,
+        }
+    }
+
+    /// The name `recipe` is given among the module's imported recipes, once for the module.
+    fn recipe_local(&mut self, recipe: &Arc<Recipe>) -> String {
+        let key = Arc::as_ptr(recipe) as usize;
+        if let Some((_, local)) = self.recipe_names.get(&key) {
+            return local.clone();
+        }
+        let local = format!("#recipe{}", self.recipes.len());
+        self.recipes.push(FoldImportedRecipe {
+            local: local.clone(),
+            file_path: recipe.file_path.clone(),
+            name: recipe.name.clone(),
+            config: recipe.config.clone(),
+            dependencies: recipe.dependencies.clone(),
+            config_recipe: recipe.config_recipe.clone(),
+        });
+        self.recipe_names
+            .insert(key, (recipe.clone(), local.clone()));
+        local
     }
 
     /// An answer of a condition: its one argument, or an array of them.
@@ -2205,6 +2534,28 @@ fn items(parts: &[Part], bound: &dyn Fn(&str) -> Flow, sites: &[Site<'_>]) -> Op
                     test if !value.is_empty() => out.push(Item::When(test, value)),
                     _ => {}
                 }
+            }
+            Part::Recipe(recipe, picks) => {
+                let mut choices = Vec::new();
+                for (key, pick) in picks {
+                    let choice = match pick {
+                        Pick::Lit(value) => Choice::Lit(value.clone()),
+                        Pick::Prop(prop) => match bound(prop) {
+                            Flow::Lit(value) => Choice::Lit(value),
+                            Flow::Site(index) => match &sites[index].lit {
+                                Some(value) => Choice::Lit(value.clone()),
+                                None if sites[index].entity => return None,
+                                None => Choice::Read(Read::Site(index)),
+                            },
+                            Flow::Defaulted(index, default) => {
+                                Choice::Read(Read::Defaulted(index, default))
+                            }
+                            Flow::Text(_) | Flow::Class(_) | Flow::Children => return None,
+                        },
+                    };
+                    choices.push((key.clone(), choice));
+                }
+                out.push(Item::Recipe(recipe.clone(), choices));
             }
             Part::Choose(test, consequent, alternate) => {
                 let consequent = items(consequent, bound, sites)?;

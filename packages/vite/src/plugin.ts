@@ -127,9 +127,11 @@ export interface BambooVitePluginOptions {
    * recipe of the config selecting variants by literals and props — and whose children are none or
    * the `children` prop. A variant the element passes a literal for is decided, and one it passes an
    * expression for is looked up. Nested ones are written out the same way, across modules, down to an
-   * intrinsic element. Anything else keeps the component: a hook or any other call, a statement
-   * before the `return`, `ref`, a spread of the element's props, or a component of a package
-   * installed in `node_modules`. A workspace package linked there, such as a design system imported
+   * intrinsic element, and so are React's `memo()` and `forwardRef()` of one, a `ref` going to the
+   * element `forwardRef()` gives it. Anything else keeps the component: a hook or any other call, a
+   * statement before the `return`, a `ref` a component does not give on that way, a `memo()` with a
+   * comparison of its own, a spread of the element's props, or a component of a package installed
+   * in `node_modules`. A workspace package linked there, such as a design system imported
    * as `@acme/ds`, is read where the link leads, as the project's own modules are.
    *
    * An element is written out only where it reaches the page itself: a child of an intrinsic

@@ -273,6 +273,32 @@ export const B = () => <div><Button $active $variant="ghost">x</Button></div>
     expect(atomsOf(JSON.parse(decided!), compounds)).toEqual(atomsOf(reference(true, false, 'ghost'), compounds))
   })
 
+  test('memo() and forwardRef() of React, the ref given to the element the component forwards it to', () => {
+    const fixture = createFoldFixture()
+    const result = fixture.foldInline(`${head}import React, { forwardRef, memo } from 'react'
+const Plain = memo(({ className, children }) => <span className={cx(css({ color: 'red', padding: '1' }), className)}>{children}</span>)
+const Field = forwardRef(({ className, ...rest }, ref) => <input ref={ref} className={cx(css({ padding: '2' }), className)} {...rest} />)
+const Ghost = React.memo(React.forwardRef(function Ghost(props, ref) { return <Field ref={ref} className={css({ bg: 'transparent' })} /> }))
+const Named = memo(Plain)
+export default memo(Plain)
+export const A = ({ inputRef }) => <form>
+  <Plain>a</Plain>
+  <Named>b</Named>
+  <Field ref={inputRef} type="text" />
+  <Field type="email" />
+  <Ghost ref={inputRef} />
+</form>
+`)
+    // Each component's own element is what it is written out to, and stays in its declaration.
+    expect(result.code.slice(result.code.indexOf('export const A'))).not.toMatch(/<(Plain|Named|Field|Ghost)[ >/]/)
+    const compounds = compoundsOf(result)
+    // The component's class after the tag, the element's own attributes where it wrote them.
+    expect(result.code).toMatch(/<input className=\{"[^"]+"\} ref=\{inputRef\} type="text" \/>/)
+    expect(result.code).toMatch(/<input className=\{"[^"]+"\} type="email" \/>/)
+    const ghost = /<input className=\{"([^"]+)"\} ref=\{inputRef\} \/>/.exec(result.code)
+    expect(atomsOf(ghost![1]!, compounds)).toEqual(['_DJEIKl:p_2', '_w1ddk4:bg_transparent'])
+  })
+
   test('a default, given where the element passes nothing, or undefined', () => {
     const fixture = createFoldFixture()
     const { code } = fixture.foldInline(`${head}
@@ -494,20 +520,25 @@ const Pure = ({ className, children }) => <span className={cx(css({ color: 'red'
   test.each([
     ['a component with a hook', `<Hooked>a</Hooked>`],
     ['a spread of props', `<Pure {...props}>a</Pure>`],
-    ['ref', `<Pure ref={r}>a</Pure>`],
+    ['ref, to a component that is not forwardRef()', `<Pure ref={r}>a</Pure>`],
+    ['ref, to a forwardRef() that does not give it its element', `<Ignores ref={r}>a</Ignores>`],
     ['a class the element computes by a call', `<Pure className={f()}>a</Pure>`],
     ['an element passed as a prop', `<Pure icon={<b />}>a</Pure>`],
     ['children the component does not render', `<Plain>a</Plain>`],
     ['type arguments', `<Pure<string>>a</Pure>`],
-    ['a component that is not a function of its props', `<Memo>a</Memo>`],
+    ['a memo() comparing props itself', `<Compared>a</Compared>`],
+    ['a memo() that is not React’s', `<Fake>a</Fake>`],
     ['a component with defaultProps', `<Defaulted>a</Defaulted>`],
     ['a component a class reads a prop of conditionally', `<Chip on={t} className={c}>a</Chip>`],
   ])('%s', (_, element) => {
     const fixture = createFoldFixture()
-    const { code } = fixture.foldInline(`${pure}import { useState, memo } from 'react'
+    const { code } = fixture.foldInline(`${pure}import { useState, memo, forwardRef } from 'react'
+import { memo as fake } from './not-react'
 const Hooked = ({ children }) => { const [x] = useState(0); return <div className={css({ p: '1' })}>{children}</div> }
 const Plain = () => <i className={css({ color: 'red', p: '1' })} />
-const Memo = memo(({ children }) => <i className={css({ color: 'red', p: '1' })}>{children}</i>)
+const Compared = memo(({ children }) => <i className={css({ color: 'red', p: '1' })}>{children}</i>, () => true)
+const Fake = fake(({ children }) => <i className={css({ color: 'red', p: '1' })}>{children}</i>)
+const Ignores = forwardRef(({ children }, ref) => <i className={css({ color: 'red', p: '1' })}>{children}</i>)
 const Defaulted = ({ children }) => <i className={css({ color: 'red', p: '1' })}>{children}</i>
 Defaulted.defaultProps = { title: 'x' }
 const Chip = ({ on, className, children }) => <i className={cx(css({ p: '1', m: '1' }), on && className)}>{children}</i>

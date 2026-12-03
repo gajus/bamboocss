@@ -58,6 +58,8 @@ use crate::offsets::Utf16;
 
 /// The name a module's anonymous default export is kept under.
 const DEFAULT: &str = "*default*";
+/// The prop an element gives a component its ref by, which React hands `forwardRef()` apart.
+const REF: &str = "ref";
 
 /// Components nest no deeper than this, which a component rendering itself would.
 const DEPTH: u32 = 16;
@@ -374,6 +376,8 @@ pub(super) struct Component {
     attributes: Vec<Attribute>,
     /// The element renders the `children` prop where its children are.
     children: bool,
+    /// A `forwardRef()` render function giving its element the ref an element is given.
+    forwards_ref: bool,
     /// The element, in the module declaring the component.
     root: Span,
 }
@@ -384,6 +388,8 @@ struct Props {
     keys: HashMap<SymbolId, String>,
     object: Option<SymbolId>,
     rest: Option<SymbolId>,
+    /// The ref a `forwardRef()` render function is given, which reads as the prop `ref`.
+    forwarded: Option<SymbolId>,
 }
 
 impl Props {
@@ -391,9 +397,16 @@ impl Props {
     fn prop(&self, expression: &Expression<'_>, scoping: &Scoping) -> Option<String> {
         match unwrap(expression) {
             Expression::Identifier(identifier) => {
-                self.keys.get(&resolve(scoping, identifier)?).cloned()
+                let symbol = resolve(scoping, identifier)?;
+                if self.forwarded == Some(symbol) {
+                    return Some(REF.into());
+                }
+                self.keys.get(&symbol).cloned()
             }
-            Expression::StaticMemberExpression(member) if !member.optional => {
+            // React gives a ref to `forwardRef()`'s second parameter, never in props.
+            Expression::StaticMemberExpression(member)
+                if !member.optional && member.property.name != REF =>
+            {
                 let Expression::Identifier(object) = unwrap(&member.object) else {
                     return None;
                 };
@@ -457,7 +470,7 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
                     ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
                         if function.id.is_some() {
                             self.declaration(function, &mut declared);
-                        } else if let Some(component) = self.function(function) {
+                        } else if let Some(component) = self.function(function, false) {
                             declared.push(Declared {
                                 name: DEFAULT.into(),
                                 symbol: None,
@@ -467,12 +480,12 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
                     }
                     kind => {
                         if let Some(expression) = kind.as_expression()
-                            && let Some(component) = self.expression(expression)
+                            && let Some(component) = self.expression(expression, &declared)
                         {
                             declared.push(Declared {
                                 name: DEFAULT.into(),
                                 symbol: None,
-                                component: Arc::new(component),
+                                component,
                             });
                         }
                     }
@@ -497,11 +510,11 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
             if !component_name(&id.name) || !self.unwritten(symbol) {
                 continue;
             }
-            if let Some(component) = self.expression(init) {
+            if let Some(component) = self.expression(init, out) {
                 out.push(Declared {
                     name: id.name.to_string(),
                     symbol: Some(symbol),
-                    component: Arc::new(component),
+                    component,
                 });
             }
         }
@@ -515,7 +528,7 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
         if !component_name(&id.name) || !self.unwritten(symbol) {
             return;
         }
-        if let Some(component) = self.function(function) {
+        if let Some(component) = self.function(function, false) {
             out.push(Declared {
                 name: id.name.to_string(),
                 symbol: Some(symbol),
@@ -538,15 +551,107 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
             })
     }
 
-    fn expression(&mut self, expression: &'a Expression<'a>) -> Option<Component> {
+    /// A component an expression declares: a function, or React's `memo()` of one, which renders
+    /// what it does, or `forwardRef()` of one. `declared` are the module's components so far.
+    fn expression(
+        &mut self,
+        expression: &'a Expression<'a>,
+        declared: &[Declared],
+    ) -> Option<Arc<Component>> {
         match unwrap(expression) {
-            Expression::ArrowFunctionExpression(arrow) => self.arrow(arrow),
-            Expression::FunctionExpression(function) => self.function(function),
+            Expression::ArrowFunctionExpression(arrow) => self.arrow(arrow, false).map(Arc::new),
+            Expression::FunctionExpression(function) => {
+                self.function(function, false).map(Arc::new)
+            }
+            Expression::CallExpression(call) => {
+                let wrapper = self.react_wrapper(call)?;
+                // A second argument of `memo()` decides when it renders again.
+                let [argument] = call.arguments.as_slice() else {
+                    return None;
+                };
+                let argument = unwrap(argument.as_expression()?);
+                match (wrapper, argument) {
+                    ("forwardRef", Expression::ArrowFunctionExpression(arrow)) => {
+                        self.arrow(arrow, true).map(Arc::new)
+                    }
+                    ("forwardRef", Expression::FunctionExpression(function)) => {
+                        self.function(function, true).map(Arc::new)
+                    }
+                    ("forwardRef", _) => None,
+                    (_, Expression::Identifier(identifier)) => {
+                        let symbol = resolve(self.facts.semantic.scoping(), identifier)?;
+                        declared
+                            .iter()
+                            .find(|component| component.symbol == Some(symbol))
+                            .map(|component| component.component.clone())
+                    }
+                    _ => self.expression(argument, declared),
+                }
+            }
             _ => None,
         }
     }
 
-    fn arrow(&mut self, arrow: &'a ArrowFunctionExpression<'a>) -> Option<Component> {
+    /// `memo` or `forwardRef`, where `call` calls React's: imported by name, or a member of its
+    /// default or namespace import.
+    fn react_wrapper(&self, call: &CallExpression<'_>) -> Option<&'static str> {
+        let scoping = self.facts.semantic.scoping();
+        let (symbol, member) = match unwrap(&call.callee) {
+            Expression::Identifier(identifier) => (resolve(scoping, identifier)?, None),
+            Expression::StaticMemberExpression(member) if !member.optional => {
+                let Expression::Identifier(object) = unwrap(&member.object) else {
+                    return None;
+                };
+                (
+                    resolve(scoping, object)?,
+                    Some(member.property.name.as_str()),
+                )
+            }
+            _ => return None,
+        };
+        let imported = self.facts.program.body.iter().find_map(|statement| {
+            let Statement::ImportDeclaration(declaration) = statement else {
+                return None;
+            };
+            if declaration.import_kind.is_type() || declaration.source.value != "react" {
+                return None;
+            }
+            declaration
+                .specifiers
+                .iter()
+                .flatten()
+                .find_map(|specifier| match specifier {
+                    ImportDeclarationSpecifier::ImportSpecifier(named)
+                        if !named.import_kind.is_type()
+                            && named.local.symbol_id.get() == Some(symbol) =>
+                    {
+                        Some(member.is_none().then(|| named.imported.name().to_string()))
+                    }
+                    ImportDeclarationSpecifier::ImportDefaultSpecifier(default)
+                        if default.local.symbol_id.get() == Some(symbol) =>
+                    {
+                        Some(member.map(str::to_string))
+                    }
+                    ImportDeclarationSpecifier::ImportNamespaceSpecifier(namespace)
+                        if namespace.local.symbol_id.get() == Some(symbol) =>
+                    {
+                        Some(member.map(str::to_string))
+                    }
+                    _ => None,
+                })
+        })??;
+        match imported.as_str() {
+            "memo" => Some("memo"),
+            "forwardRef" => Some("forwardRef"),
+            _ => None,
+        }
+    }
+
+    fn arrow(
+        &mut self,
+        arrow: &'a ArrowFunctionExpression<'a>,
+        forward_ref: bool,
+    ) -> Option<Component> {
         if arrow.r#async {
             return None;
         }
@@ -554,26 +659,42 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
             ArrowFunctionBody::FunctionBody(body) => returned(body)?,
             body => element_of(body.as_expression()?)?,
         };
-        self.template(&arrow.params, root)
+        self.template(&arrow.params, root, forward_ref)
     }
 
-    fn function(&mut self, function: &'a Function<'a>) -> Option<Component> {
+    fn function(&mut self, function: &'a Function<'a>, forward_ref: bool) -> Option<Component> {
         if function.r#async || function.generator || function.this_param.is_some() {
             return None;
         }
-        self.template(&function.params, returned(function.body.as_ref()?)?)
+        self.template(
+            &function.params,
+            returned(function.body.as_ref()?)?,
+            forward_ref,
+        )
     }
 
+    /// The component a function of `params` returning `root` is: one of its props, or, `forward_ref`,
+    /// of its props and the ref it is given.
     fn template(
         &mut self,
         params: &'a FormalParameters<'a>,
         root: &'a JSXElement<'a>,
+        forward_ref: bool,
     ) -> Option<Component> {
         let scoping = self.facts.semantic.scoping();
-        if params.rest.is_some() || params.items.len() > 1 {
+        if params.rest.is_some() || params.items.len() > if forward_ref { 2 } else { 1 } {
             return None;
         }
         let mut props = Props::default();
+        if let Some(parameter) = params.items.get(1) {
+            let BindingPattern::BindingIdentifier(id) = &parameter.pattern else {
+                return None;
+            };
+            if parameter.initializer.is_some() || !parameter.decorators.is_empty() {
+                return None;
+            }
+            props.forwarded = Some(id.symbol_id.get()?);
+        }
         let shape = match params.items.first() {
             None => Shape::None,
             Some(parameter) => {
@@ -592,6 +713,9 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
                                 return None;
                             }
                             let key = property.key.static_name()?.into_owned();
+                            if forward_ref && key == REF {
+                                return None;
+                            }
                             let (id, default) = match &property.value {
                                 BindingPattern::BindingIdentifier(id) => (id, None),
                                 BindingPattern::AssignmentPattern(assignment) => {
@@ -643,11 +767,15 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
             attributes.push(self.attribute(item, &props)?);
         }
         let children = children_of(root, &props, scoping)?;
+        let forwards_ref = attributes.iter().any(|attribute| {
+            matches!(attribute, Attribute::Value { name, value: Value::Prop(key) } if name == REF && key == REF)
+        });
         Some(Component {
             shape,
             tag,
             attributes,
             children,
+            forwards_ref,
             root: root.span,
         })
     }
@@ -667,7 +795,21 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
             return None;
         };
         let name = name.name.to_string();
-        if matches!(name.as_str(), "key" | "ref" | "children") {
+        if name == REF {
+            // Only the ref a `forwardRef()` render function is given, given on.
+            let Some(JSXAttributeValue::ExpressionContainer(container)) = &attribute.value else {
+                return None;
+            };
+            let Expression::Identifier(identifier) = unwrap(container.expression.as_expression()?)
+            else {
+                return None;
+            };
+            return (resolve(scoping, identifier)? == props.forwarded?).then(|| Attribute::Value {
+                name,
+                value: Value::Prop(REF.into()),
+            });
+        }
+        if matches!(name.as_str(), "key" | "children") {
             return None;
         }
         let value = match &attribute.value {
@@ -1713,10 +1855,7 @@ impl<'a> Inliner<'_, 'a, '_> {
             if name == "key" {
                 continue;
             }
-            if name == "ref"
-                || name == "children"
-                || sites.iter().any(|site: &Site| site.name == name)
-            {
+            if name == "children" || sites.iter().any(|site: &Site| site.name == name) {
                 return None;
             }
             incoming.push((name.to_string(), Flow::Site(sites.len())));
@@ -2018,6 +2157,14 @@ impl<'a> Inliner<'_, 'a, '_> {
         if depth > DEPTH {
             return None;
         }
+        // A ref goes where `forwardRef()` gives it, which a component that is not one has no say in.
+        if !component.forwards_ref
+            && incoming
+                .iter()
+                .any(|(name, flow)| name == REF && !matches!(flow, Flow::Lit(Lit::Undefined)))
+        {
+            return None;
+        }
         let bound = |key: &str| bound(component, &incoming, key, sites);
         let mut attributes: Vec<(String, Flow)> = Vec::new();
         for attribute in &component.attributes {
@@ -2038,7 +2185,7 @@ impl<'a> Inliner<'_, 'a, '_> {
                         return None;
                     };
                     for (name, flow) in &incoming {
-                        if !keys.iter().any(|(key, _)| key == name) {
+                        if name != REF && !keys.iter().any(|(key, _)| key == name) {
                             attributes.push((name.clone(), flow.clone()));
                         }
                     }

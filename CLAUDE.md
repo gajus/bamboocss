@@ -136,19 +136,24 @@ cascade oracle, and the runtime merge against merging the atoms.
 **A build writes out a component that only styles an element where it is used** (`inlineComponents`). The native
 analysis reads each JSX element's component, in the module or across imports, re-exports and default exports
 (`packages/native-extractor/src/fold/inline.rs`), and returns `FoldAnalysis.inlines`: the tag and attributes to write,
-the spans to remove, and the element's class as a synthetic `cx()` call. Its styles are `importedStyles` entries named
-`#inline{n}` and its spans lie past the module's end, so nothing reads them as source; `fold.ts` composes it with
-`compileCx` as it does any `cx()`, and leaves the element as written where that fails. A recipe its class calls is an
-`importedRecipes` entry named `#recipe{n}` (`configRecipe` naming one of the config), called by a synthetic `recipe`
-call in `FoldInline.recipes` whose selection copies what the element passes; `fold.ts` lowers it with `lowerRecipe` into
-`byRange` for that composition only. What an element passes is copied only where reading it runs nothing (the `Effects`
-visitor), and its class goes unregistered only where the tag written is intrinsic (`FoldInline.sink`), the one way a
-compound reaches an element other than through `sink.rs`. An element is written out only where it reaches the page
-itself (`Inliner::unexamined`): a child of an intrinsic element or of one written out to one, or what a component
-returns, through conditions, arrays, fragments and `.map()` callbacks. Anything else — a child or prop of another
-component, a variable, a helper's return — hands it to code that can read `child.type` or clone it. A component reached
-through a `node_modules` link is read where the link leads (`own_module`), so a workspace design system is the project's
-own and one installed there keeps its components. The module rendering one depends on every module it was read from
+the spans to remove, and the element's class as a synthetic `cx()` call. Where the component writes more than its
+children — `<li><button>{children}</button></li>` — `FoldInline.template` holds what goes around them, text and the
+class of each element it writes, which `fold.ts` composes as it does the element's own. JSX trims each text on its own,
+so a template keeps its texts apart from the element's children and from each other with an empty `{/**/}`, and writes
+`{null}` for what renders nothing; `sandbox/runtime-perf`'s test compares the markup React renders with components
+written out and kept. Its styles are `importedStyles` entries named `#inline{n}` and its spans lie past the module's
+end, so nothing reads them as source; `fold.ts` composes it with `compileCx` as it does any `cx()`, and leaves the
+element as written where that fails. A recipe its class calls is an `importedRecipes` entry named `#recipe{n}`
+(`configRecipe` naming one of the config), called by a synthetic `recipe` call in `FoldInline.recipes` whose selection
+copies what the element passes; `fold.ts` lowers it with `lowerRecipe` into `byRange` for that composition only. What an
+element passes is copied only where reading it runs nothing (the `Effects` visitor), and its class goes unregistered
+only where the tag written is intrinsic (`FoldInline.sink`), the one way a compound reaches an element other than
+through `sink.rs`. An element is written out only where it reaches the page itself (`Inliner::unexamined`): a child of
+an intrinsic element or of one written out to one, or what a component returns, through conditions, arrays, fragments
+and the callbacks of `.map()` and `Array.from()`. Anything else — a child or prop of another component, a variable, a
+helper's return — hands it to code that can read `child.type` or clone it. A component reached through a `node_modules`
+link is read where the link leads (`own_module`), so a workspace design system is the project's own and one installed
+there keeps its components. The module rendering one depends on every module it was read from
 (`FoldInline.dependencies`). The dev server keeps every component, so a mistake here reaches builds only:
 `packages/vite/__tests__/fold-inline.test.ts` checks the classes written against what the runtime `cx` composes from the
 components' styles.

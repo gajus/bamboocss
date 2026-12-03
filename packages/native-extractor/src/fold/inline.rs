@@ -52,7 +52,8 @@ use crate::cache::SharedCache;
 use crate::evaluator::{FileEvaluator, ProjectEvaluator, normalize_path};
 use crate::fold::model::{
     FoldCall, FoldCondition, FoldCxArgument, FoldImportedRecipe, FoldImportedStyle, FoldInline,
-    FoldInlineAttribute, FoldSelection, FoldSelectionProperty, FoldSpan,
+    FoldInlineAttribute, FoldSelection, FoldSelectionProperty, FoldSpan, FoldTemplate,
+    FoldTemplatePart,
 };
 use crate::offsets::Utf16;
 
@@ -261,6 +262,22 @@ enum Value {
     /// A string the JSX writes with an entity in it, `"a &amp; b"`: copied as it is written.
     Text(String),
     Prop(String),
+    /// A condition over props and literals, `isActive ? 0 : -1`, its value what it answers.
+    Test(Test<String>),
+    /// A function the module declares at its top, `onKeyDown={handleKeyDown}`. See
+    /// `Reader::binding`.
+    Binding(Binding),
+}
+
+/// A function bound at the top of the module declaring a component, which an element of that
+/// module can name where nothing shadows it: never reassigned, and never `undefined`.
+#[derive(Clone)]
+struct Binding {
+    name: String,
+    symbol: SymbolId,
+    /// Where its value is there: `0` for a function declaration, hoisted, and the end of its
+    /// declaration for a `const`, whose value is read too early before.
+    from: u32,
 }
 
 enum Attribute {
@@ -374,12 +391,202 @@ pub(super) struct Component {
     shape: Shape,
     tag: Tag,
     attributes: Vec<Attribute>,
-    /// The element renders the `children` prop where its children are.
+    /// The element renders the `children` prop, as its children or somewhere in `template`.
     children: bool,
+    /// What the element holds, where that is more than the `children` prop.
+    template: Option<Vec<Node>>,
     /// A `forwardRef()` render function giving its element the ref an element is given.
     forwards_ref: bool,
     /// The element, in the module declaring the component.
     root: Span,
+}
+
+/// What a component's element holds, as it is declared.
+enum Node {
+    /// Text, or an element that reads nothing, as written.
+    Text(String),
+    /// An intrinsic element, which closes itself where it is written so.
+    Element {
+        tag: String,
+        attributes: Vec<Attribute>,
+        content: Vec<Node>,
+        closes: bool,
+    },
+    /// The `children` prop.
+    Children,
+    /// A prop, rendered.
+    Prop(String),
+    /// A condition over props, rendered: `{isActive ? 'On' : 'Off'}`.
+    Test(Test<String>),
+}
+
+/// What a written-out element holds, its props bound to what the element gives them.
+enum Held {
+    Text(String),
+    Element {
+        tag: String,
+        attributes: Vec<(String, Flow)>,
+        content: Vec<Held>,
+        closes: bool,
+    },
+    Children,
+    Prop(Flow),
+}
+
+/// What the component's element is given for its props, in place of each.
+fn held(
+    nodes: &[Node],
+    bound: &dyn Fn(&str) -> Flow,
+    sites: &[Site<'_>],
+    consumer: bool,
+) -> Option<Vec<Held>> {
+    let mut out = Vec::new();
+    for node in nodes {
+        out.push(match node {
+            Node::Text(text) => Held::Text(text.clone()),
+            Node::Element {
+                tag,
+                attributes,
+                content,
+                closes,
+            } => {
+                let mut written: Vec<(String, Flow)> = Vec::new();
+                for attribute in attributes {
+                    let (name, flow) = match attribute {
+                        Attribute::Value { name, value } => {
+                            (name.clone(), flow_of(value, bound, sites, consumer)?)
+                        }
+                        Attribute::Class { name, parts } => {
+                            (name.clone(), Flow::Class(items(parts, bound, sites)?))
+                        }
+                        Attribute::Rest => return None,
+                    };
+                    written.retain(|(other, _)| *other != name);
+                    written.push((name, flow));
+                }
+                Held::Element {
+                    tag: tag.clone(),
+                    attributes: written,
+                    content: held(content, bound, sites, consumer)?,
+                    closes: *closes,
+                }
+            }
+            Node::Children => match bound("children") {
+                Flow::Children => Held::Children,
+                // Rendered as nothing, as `undefined` is, between texts JSX keeps apart.
+                Flow::Lit(Lit::Undefined) => Held::Prop(Flow::Lit(Lit::Null)),
+                _ => return None,
+            },
+            Node::Prop(key) => Held::Prop(bound(key)),
+            Node::Test(test) => {
+                Held::Prop(flow_of(&Value::Test(test.clone()), bound, sites, consumer)?)
+            }
+        });
+    }
+    Some(out)
+}
+
+/// What a value a component writes is, its props bound to what they are given. A binding of the
+/// module is named only where the element is in it, the `consumer`.
+fn flow_of(
+    value: &Value,
+    bound: &dyn Fn(&str) -> Flow,
+    sites: &[Site<'_>],
+    consumer: bool,
+) -> Option<Flow> {
+    Some(match value {
+        Value::Lit(value) => Flow::Lit(value.clone()),
+        Value::Text(text) => Flow::Text(text.clone()),
+        Value::Prop(key) => bound(key),
+        Value::Test(test) => match substitute(test, bound, sites)?.simplified() {
+            Test::Lit(value) => Flow::Lit(value),
+            test => Flow::Test(test),
+        },
+        Value::Binding(binding) if consumer => Flow::Binding(binding.clone()),
+        Value::Binding(_) => return None,
+    })
+}
+
+/// What the parts of a template write, before the element's own children and after them.
+#[derive(Default)]
+struct Parts {
+    before: Vec<FoldTemplatePart>,
+    after: Vec<FoldTemplatePart>,
+    /// The element's own children are written: what follows goes after them.
+    past: bool,
+    /// What was written last is JSX text, which text written next to it would join.
+    jsx_text: bool,
+}
+
+impl Parts {
+    /// JSX text as the component writes it, kept apart by an empty expression from the element's
+    /// children and from a text before it, which something between them rendering nothing left
+    /// next to it: JSX trims each text on its own.
+    fn jsx_text(&mut self, text: &str) {
+        if self.jsx_text || (self.past && self.after.is_empty()) {
+            self.text("{/**/}");
+        }
+        self.text(text);
+        self.jsx_text = true;
+    }
+
+    /// Where the element's children go.
+    fn children(&mut self) {
+        if self.jsx_text {
+            self.text("{/**/}");
+        }
+        self.past = true;
+    }
+
+    fn text(&mut self, text: &str) {
+        self.jsx_text = false;
+        let parts = if self.past {
+            &mut self.after
+        } else {
+            &mut self.before
+        };
+        match parts.last_mut() {
+            Some(FoldTemplatePart {
+                text: Some(last), ..
+            }) => last.push_str(text),
+            _ => parts.push(FoldTemplatePart {
+                text: Some(text.to_string()),
+                class: None,
+            }),
+        }
+    }
+
+    fn class(&mut self, index: u32) {
+        self.jsx_text = false;
+        let parts = if self.past {
+            &mut self.after
+        } else {
+            &mut self.before
+        };
+        parts.push(FoldTemplatePart {
+            text: None,
+            class: Some(index),
+        });
+    }
+}
+
+/// Whether the attributes give an element the ref `forwardRef()` is given.
+fn forwards(attributes: &[Attribute]) -> bool {
+    attributes.iter().any(|attribute| {
+        matches!(attribute, Attribute::Value { name, value: Value::Prop(key) } if name == REF && key == REF)
+    })
+}
+
+/// Whether an element of the template is given the ref `forwardRef()` is given.
+fn forwarded(nodes: &[Node]) -> bool {
+    nodes.iter().any(|node| match node {
+        Node::Element {
+            attributes,
+            content,
+            ..
+        } => forwards(attributes) || forwarded(content),
+        _ => false,
+    })
 }
 
 /// What a component's parameter binds: the destructured names, by symbol, or the props object.
@@ -549,6 +756,41 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
                     AstKind::StaticMemberExpression(member) if member.property.name == "defaultProps"
                 )
             })
+    }
+
+    /// A function the module declares at its top, named alone: a function declaration, or a `const`
+    /// bound to a function, neither ever written again. See `Binding`.
+    fn binding(&self, expression: &Expression<'_>) -> Option<Binding> {
+        let Expression::Identifier(identifier) = unwrap(expression) else {
+            return None;
+        };
+        let semantic = self.facts.semantic;
+        let scoping = semantic.scoping();
+        let symbol = resolve(scoping, identifier)?;
+        if scoping.symbol_scope_id(symbol) != scoping.root_scope_id() || !self.unwritten(symbol) {
+            return None;
+        }
+        let from = match semantic.nodes().kind(scoping.symbol_declaration(symbol)) {
+            AstKind::Function(function) if function.is_declaration() => 0,
+            AstKind::VariableDeclarator(declarator)
+                if scoping.symbol_flags(symbol).is_const_variable()
+                    && declarator.init.as_ref().is_some_and(|init| {
+                        matches!(
+                            unwrap(init),
+                            Expression::ArrowFunctionExpression(_)
+                                | Expression::FunctionExpression(_)
+                        )
+                    }) =>
+            {
+                declarator.span.end
+            }
+            _ => return None,
+        };
+        Some(Binding {
+            name: identifier.name.to_string(),
+            symbol,
+            from,
+        })
     }
 
     /// A component an expression declares: a function, or React's `memo()` of one, which renders
@@ -766,18 +1008,92 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
         for item in &opening.attributes {
             attributes.push(self.attribute(item, &props)?);
         }
-        let children = children_of(root, &props, scoping)?;
-        let forwards_ref = attributes.iter().any(|attribute| {
-            matches!(attribute, Attribute::Value { name, value: Value::Prop(key) } if name == REF && key == REF)
-        });
+        let (children, template) = match children_of(root, &props, scoping) {
+            Some(children) => (children, None),
+            // What a component writes around its children, it writes into an intrinsic element:
+            // one it gives another component is that component's to place.
+            None if matches!(tag, Tag::Named(_)) => return None,
+            None => {
+                let mut children = false;
+                let nodes = self.nodes(root, &props, &mut children)?;
+                (children, Some(nodes))
+            }
+        };
+        let forwards_ref = forwards(&attributes) || template.as_deref().is_some_and(forwarded);
         Some(Component {
             shape,
             tag,
             attributes,
             children,
+            template,
             forwards_ref,
             root: root.span,
         })
+    }
+
+    /// What `element` holds, where it holds more than the `children` prop: text, the `children`
+    /// prop at most once, props, and intrinsic elements whose attributes are literals, props and
+    /// classes. `children` notes the `children` prop.
+    fn nodes(
+        &mut self,
+        element: &'a JSXElement<'a>,
+        props: &Props,
+        children: &mut bool,
+    ) -> Option<Vec<Node>> {
+        let scoping = self.facts.semantic.scoping();
+        let source = self.facts.source;
+        let mut nodes = Vec::new();
+        for child in &element.children {
+            match child {
+                JSXChild::Text(text) if blank(&text.value) => {}
+                JSXChild::Text(text) => {
+                    nodes.push(Node::Text(text.span.source_text(source).into()))
+                }
+                JSXChild::ExpressionContainer(container) => {
+                    // `{/* … */}` renders nothing.
+                    let Some(expression) = container.expression.as_expression() else {
+                        continue;
+                    };
+                    match test_of(expression, props, scoping)? {
+                        Test::Leaf(key) if key == REF => return None,
+                        // Twice, which writing it out would copy.
+                        Test::Leaf(key)
+                            if key == "children" && std::mem::replace(children, true) =>
+                        {
+                            return None;
+                        }
+                        Test::Leaf(key) if key == "children" => nodes.push(Node::Children),
+                        Test::Leaf(key) => nodes.push(Node::Prop(key)),
+                        test => nodes.push(Node::Test(test)),
+                    }
+                }
+                JSXChild::Element(nested) => {
+                    let opening = &nested.opening_element;
+                    let JSXElementName::Identifier(tag) = &opening.name else {
+                        return None;
+                    };
+                    if opening.type_arguments.is_some() {
+                        return None;
+                    }
+                    let mut attributes = Vec::new();
+                    for item in &opening.attributes {
+                        match self.attribute(item, props)? {
+                            Attribute::Rest => return None,
+                            attribute => attributes.push(attribute),
+                        }
+                    }
+                    let content = self.nodes(nested, props, children)?;
+                    nodes.push(Node::Element {
+                        tag: tag.name.to_string(),
+                        attributes,
+                        content,
+                        closes: nested.closing_element.is_none(),
+                    });
+                }
+                _ => return None,
+            }
+        }
+        Some(nodes)
     }
 
     fn attribute(&mut self, item: &'a JSXAttributeItem<'a>, props: &Props) -> Option<Attribute> {
@@ -830,8 +1146,10 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
                 } else if matches!(name.as_str(), "className" | "class") {
                     let parts = self.class(expression, props)?;
                     return Some(Attribute::Class { name, parts });
+                } else if let Some(binding) = self.binding(expression) {
+                    Value::Binding(binding)
                 } else {
-                    return None;
+                    Value::Test(test_of(expression, props, scoping)?)
                 }
             }
             Some(_) => return None,
@@ -1423,6 +1741,10 @@ enum Flow {
     /// What the element writes for an attribute where it is not `undefined`, and a default where
     /// it is, as destructuring gives it.
     Defaulted(usize, Lit),
+    /// A condition a component writes, over what the element writes.
+    Test(Test<Read>),
+    /// A function of the element's own module. See `Binding`.
+    Binding(Binding),
 }
 
 /// What the written-out element reads of what its element writes.
@@ -1599,6 +1921,61 @@ struct Written {
     attributes: Vec<(String, Flow)>,
     /// It renders what the element holds between its tags.
     children: bool,
+    /// What it holds besides, where the component writes more than its children.
+    template: Option<Vec<Held>>,
+}
+
+/// What writing a template out reads and adds to.
+struct Writing<'w, 'a> {
+    scope: ScopeId,
+    /// Where the element starts.
+    at: u32,
+    sites: &'w [Site<'a>],
+    copies: &'w mut [u32],
+    classed: &'w mut [bool],
+    dependencies: &'w mut Vec<String>,
+    parts: &'w mut Parts,
+    classes: &'w mut Vec<FoldCall>,
+}
+
+impl Writing<'_, '_> {
+    /// What the element passes at `index` is read `times` more, somewhere other than a class.
+    fn copied(&mut self, index: usize, times: u32) {
+        self.copies[index] += times;
+        self.classed[index] = false;
+    }
+}
+
+/// A literal as an element's child: a string or number as one, and `null` for the rest, which
+/// React and Solid render as nothing, between texts JSX keeps apart.
+fn rendered(value: &Lit) -> String {
+    match value {
+        Lit::Str(_) | Lit::Num(_) => format!("{{{}}}", value.source()),
+        Lit::Bool(_) | Lit::Null | Lit::Undefined => "{null}".into(),
+    }
+}
+
+/// A condition as code, each read of what the element passes counted as a copy of it.
+fn test_text(
+    test: &Test<Read>,
+    sites: &[Site<'_>],
+    source: &str,
+    copies: &mut [u32],
+    classed: &mut [bool],
+) -> String {
+    render(test, &mut |read| match read {
+        Read::Site(index) => {
+            copies[*index] += 1;
+            classed[*index] = false;
+            format!("({})", sites[*index].text(source))
+        }
+        Read::Defaulted(index, default) => {
+            copies[*index] += 2;
+            classed[*index] = false;
+            let value = sites[*index].text(source);
+            format!("(({value}) === void 0 ? {} : ({value}))", default.source())
+        }
+    })
 }
 
 /// Writes out the elements of one module.
@@ -1743,23 +2120,30 @@ impl<'a> Inliner<'_, 'a, '_> {
         }
         let parent = nodes.parent_id(function);
         match nodes.kind(parent) {
-            AstKind::CallExpression(call)
-                if call
+            AstKind::CallExpression(call) => {
+                let index = call
                     .arguments
-                    .first()
-                    .is_some_and(|argument| argument.span() == span) =>
-            {
-                let (name, member) = match unwrap(&call.callee) {
+                    .iter()
+                    .position(|argument| argument.span() == span)?;
+                let (name, object) = match unwrap(&call.callee) {
                     Expression::StaticMemberExpression(member) => {
-                        (member.property.name.as_str(), true)
+                        (member.property.name.as_str(), Some(unwrap(&member.object)))
                     }
-                    Expression::Identifier(identifier) => (identifier.name.as_str(), false),
+                    Expression::Identifier(identifier) => (identifier.name.as_str(), None),
                     _ => return None,
                 };
-                match name {
-                    "map" | "flatMap" if member => Some(Returned::Into(parent)),
+                let scoping = self.facts.semantic.scoping();
+                match (name, index) {
+                    ("map" | "flatMap", 0) if object.is_some() => Some(Returned::Into(parent)),
+                    // `Array.from({ length }, (_, index) => <Tab />)`, the global's.
+                    ("from", 1)
+                        if matches!(object, Some(Expression::Identifier(array))
+                            if array.name == "Array" && resolve(scoping, array).is_none()) =>
+                    {
+                        Some(Returned::Into(parent))
+                    }
                     // A component, rendered as the function it wraps is.
-                    "memo" | "forwardRef" => Some(Returned::Rendered),
+                    ("memo" | "forwardRef", 0) => Some(Returned::Rendered),
                     _ => None,
                 }
             }
@@ -1795,6 +2179,18 @@ impl<'a> Inliner<'_, 'a, '_> {
                     AstKind::CallExpression(call) if call.callee.span() == span
                 )
             })
+    }
+
+    /// Whether an element at `at`, in `scope`, names `binding` as its module does: nothing between
+    /// shadows it, and its value is there when the element is made, which an element in a function
+    /// is only once the module has run.
+    fn names(&self, binding: &Binding, scope: ScopeId, at: u32) -> bool {
+        let scoping = self.facts.semantic.scoping();
+        scoping.find_binding(scope, binding.name.as_str().into()) == Some(binding.symbol)
+            && (at >= binding.from
+                || scoping
+                    .scope_ancestors(scope)
+                    .any(|ancestor| scoping.scope_flags(ancestor).is_function()))
     }
 
     fn synthetic(&mut self) -> FoldSpan {
@@ -1919,6 +2315,23 @@ impl<'a> Inliner<'_, 'a, '_> {
                     text: Some(format!("{name}={text}")),
                     name,
                 }),
+                Flow::Test(test) => {
+                    let text =
+                        test_text(&test, &sites, self.facts.source, &mut copies, &mut classed);
+                    attributes.push(FoldInlineAttribute {
+                        text: Some(format!("{name}={{{text}}}")),
+                        name,
+                    });
+                }
+                Flow::Binding(binding) => {
+                    if !self.names(&binding, scope, element.span.start) {
+                        return None;
+                    }
+                    attributes.push(FoldInlineAttribute {
+                        text: Some(format!("{name}={{{}}}", binding.name)),
+                        name,
+                    });
+                }
                 Flow::Defaulted(index, default) => {
                     copies[index] += 2;
                     classed[index] = false;
@@ -1950,6 +2363,32 @@ impl<'a> Inliner<'_, 'a, '_> {
                 sink = written.intrinsic && matches!(name.as_str(), "className" | "class");
                 item_reads(&items, &mut dependencies);
                 Some(self.class_call(&items, scope, &sites, &mut copies, &mut classed)?)
+            }
+        };
+        let template = match &written.template {
+            None => None,
+            Some(held) => {
+                let mut parts = Parts::default();
+                let mut classes = Vec::new();
+                let mut writing = Writing {
+                    scope,
+                    at: element.span.start,
+                    sites: &sites,
+                    copies: &mut copies,
+                    classed: &mut classed,
+                    dependencies: &mut dependencies,
+                    parts: &mut parts,
+                    classes: &mut classes,
+                };
+                self.write(held, &mut writing)?;
+                let (open, close) = self.ends(element)?;
+                Some(FoldTemplate {
+                    before: parts.before,
+                    after: parts.after,
+                    classes,
+                    open,
+                    close,
+                })
             }
         };
 
@@ -1994,9 +2433,148 @@ impl<'a> Inliner<'_, 'a, '_> {
             class,
             sink,
             recipes: std::mem::take(&mut self.recipe_calls),
+            template,
             dependencies,
         };
         Some((inline, intrinsic))
+    }
+
+    /// What a template writes, into `writing.parts`.
+    fn write(&mut self, held: &[Held], writing: &mut Writing<'_, 'a>) -> Option<()> {
+        let source = self.facts.source;
+        for node in held {
+            match node {
+                Held::Text(text) => writing.parts.jsx_text(text),
+                Held::Children => writing.parts.children(),
+                Held::Prop(flow) => {
+                    let text = match flow {
+                        Flow::Lit(value) => rendered(value),
+                        Flow::Test(test) => format!(
+                            "{{{}}}",
+                            test_text(test, writing.sites, source, writing.copies, writing.classed)
+                        ),
+                        Flow::Site(index) => match &writing.sites[*index].lit {
+                            Some(value) => rendered(value),
+                            None => {
+                                let site = &writing.sites[*index];
+                                if site.entity || site.expression.is_none() {
+                                    return None;
+                                }
+                                writing.copied(*index, 1);
+                                format!("{{({})}}", site.text(source))
+                            }
+                        },
+                        Flow::Defaulted(index, default) => {
+                            writing.copied(*index, 2);
+                            let value = writing.sites[*index].text(source);
+                            format!(
+                                "{{(({value}) === void 0 ? {} : ({value}))}}",
+                                default.source()
+                            )
+                        }
+                        Flow::Text(_) | Flow::Class(_) | Flow::Children | Flow::Binding(_) => {
+                            return None;
+                        }
+                    };
+                    writing.parts.text(&text);
+                }
+                Held::Element {
+                    tag,
+                    attributes,
+                    content,
+                    closes,
+                } => {
+                    writing.parts.text(&format!("<{tag}"));
+                    for (name, flow) in attributes {
+                        match flow {
+                            Flow::Site(index) => {
+                                writing.copied(*index, 1);
+                                let site = &writing.sites[*index];
+                                writing.parts.text(&if site.value.is_empty() {
+                                    format!(" {name}")
+                                } else {
+                                    format!(" {name}={}", site.value)
+                                });
+                            }
+                            Flow::Lit(Lit::Undefined) => {}
+                            Flow::Lit(value) => writing
+                                .parts
+                                .text(&format!(" {}", literal_attribute(name, value))),
+                            Flow::Text(text) => writing.parts.text(&format!(" {name}={text}")),
+                            Flow::Test(test) => {
+                                let text = test_text(
+                                    test,
+                                    writing.sites,
+                                    source,
+                                    writing.copies,
+                                    writing.classed,
+                                );
+                                writing.parts.text(&format!(" {name}={{{text}}}"));
+                            }
+                            Flow::Binding(binding) => {
+                                if !self.names(binding, writing.scope, writing.at) {
+                                    return None;
+                                }
+                                writing.parts.text(&format!(" {name}={{{}}}", binding.name));
+                            }
+                            Flow::Defaulted(index, default) => {
+                                writing.copied(*index, 2);
+                                let value = writing.sites[*index].text(source);
+                                writing.parts.text(&format!(
+                                    " {name}={{({value}) === void 0 ? {} : ({value})}}",
+                                    default.source()
+                                ));
+                            }
+                            Flow::Class(items) => {
+                                item_reads(items, writing.dependencies);
+                                let call = self.class_call(
+                                    items,
+                                    writing.scope,
+                                    writing.sites,
+                                    writing.copies,
+                                    writing.classed,
+                                )?;
+                                writing.parts.text(&format!(" {name}="));
+                                writing.parts.class(writing.classes.len() as u32);
+                                writing.classes.push(call);
+                            }
+                            Flow::Children => return None,
+                        }
+                    }
+                    if *closes && content.is_empty() {
+                        writing.parts.text(" />");
+                    } else {
+                        writing.parts.text(">");
+                        self.write(content, writing)?;
+                        writing.parts.text(&format!("</{tag}>"));
+                    }
+                }
+            }
+        }
+        Some(())
+    }
+
+    /// Where the element's opening tag ends, and its closing tag starts, as `FoldTemplate` has them.
+    fn ends(&self, element: &JSXElement<'_>) -> Option<(u32, FoldSpan)> {
+        let opening = &element.opening_element;
+        if let Some(closing) = &element.closing_element {
+            let at = self.utf16.at(closing.span.start);
+            return Some((
+                self.utf16.at(opening.span.end),
+                FoldSpan { start: at, end: at },
+            ));
+        }
+        // `/>`, and whatever whitespace is written between them.
+        let bytes = self.facts.source.as_bytes();
+        let end = opening.span.end as usize;
+        let mut slash = end.checked_sub(2)?;
+        while bytes[slash].is_ascii_whitespace() {
+            slash = slash.checked_sub(1)?;
+        }
+        (bytes[slash] == b'/').then(|| {
+            let span = self.utf16.span(Span::new(slash as u32, end as u32));
+            (span.start, span)
+        })
     }
 
     fn site(&self, attribute: &'a JSXAttribute<'a>, name: &str) -> Option<Site<'a>> {
@@ -2171,11 +2749,7 @@ impl<'a> Inliner<'_, 'a, '_> {
             match attribute {
                 Attribute::Value { name, value } => attributes.push((
                     name.clone(),
-                    match value {
-                        Value::Lit(value) => Flow::Lit(value.clone()),
-                        Value::Text(text) => Flow::Text(text.clone()),
-                        Value::Prop(key) => bound(key),
-                    },
+                    flow_of(value, &bound, sites, module.consumer)?,
                 )),
                 Attribute::Class { name, parts } => {
                     attributes.push((name.clone(), Flow::Class(items(parts, &bound, sites)?)));
@@ -2218,12 +2792,17 @@ impl<'a> Inliner<'_, 'a, '_> {
             }
             attributes.push((name, flow));
         }
+        let template = match &component.template {
+            None => None,
+            Some(nodes) => Some(held(nodes, &bound, sites, module.consumer)?),
+        };
         match &component.tag {
             Tag::Intrinsic(tag) => Some(Written {
                 tag: tag.clone(),
                 intrinsic: true,
                 attributes,
                 children,
+                template,
             }),
             Tag::Named(local) => match self.target(module, local)? {
                 Target::Component(nested, declaring, read) => {
@@ -2246,6 +2825,7 @@ impl<'a> Inliner<'_, 'a, '_> {
                     intrinsic: false,
                     attributes,
                     children,
+                    template: None,
                 }),
                 Target::Opaque => None,
             },
@@ -2659,6 +3239,19 @@ fn bound(
             None if sites[index].entity => Flow::Site(index),
             None => Flow::Defaulted(index, default),
         },
+        // `undefined`, where it answers that, gives the default.
+        (Some(Flow::Test(test)), Some(default)) => Flow::Test(
+            Test::Choice(
+                Box::new(Test::Equal(
+                    Box::new(test.clone()),
+                    Box::new(Test::Lit(Lit::Undefined)),
+                    false,
+                )),
+                Box::new(Test::Lit(default)),
+                Box::new(test),
+            )
+            .simplified(),
+        ),
         (Some(flow), _) => flow,
     }
 }
@@ -2682,7 +3275,11 @@ fn items(parts: &[Part], bound: &dyn Fn(&str) -> Flow, sites: &[Site<'_>]) -> Op
                 Flow::Class(items) => out.extend(items),
                 Flow::Lit(Lit::Str(value)) if !value.is_empty() => out.push(Item::Literal(value)),
                 Flow::Lit(_) => {}
-                Flow::Text(_) | Flow::Children | Flow::Defaulted(..) => return None,
+                Flow::Text(_)
+                | Flow::Children
+                | Flow::Defaulted(..)
+                | Flow::Test(_)
+                | Flow::Binding(_) => return None,
             },
             Part::When(test, value) => {
                 let value = items(value, bound, sites)?;
@@ -2711,7 +3308,11 @@ fn items(parts: &[Part], bound: &dyn Fn(&str) -> Flow, sites: &[Site<'_>]) -> Op
                             Flow::Defaulted(index, default) => {
                                 Choice::Read(Read::Defaulted(index, default))
                             }
-                            Flow::Text(_) | Flow::Class(_) | Flow::Children => return None,
+                            Flow::Text(_)
+                            | Flow::Class(_)
+                            | Flow::Children
+                            | Flow::Test(_)
+                            | Flow::Binding(_) => return None,
                         },
                     };
                     choices.push((key.clone(), choice));
@@ -2751,7 +3352,8 @@ fn substitute(
                 None => Test::Leaf(Read::Site(index)),
             },
             Flow::Defaulted(index, default) => Test::Leaf(Read::Defaulted(index, default)),
-            Flow::Text(_) | Flow::Class(_) | Flow::Children => return None,
+            Flow::Test(test) => test,
+            Flow::Text(_) | Flow::Class(_) | Flow::Children | Flow::Binding(_) => return None,
         },
         Test::Not(value) => Test::Not(inner(value)?),
         Test::Equal(left, right, negated) => Test::Equal(inner(left)?, inner(right)?, *negated),

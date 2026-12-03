@@ -304,9 +304,36 @@ pub struct FoldInline {
     /// name it calls, with the selection the element makes. A prop the component selects a variant
     /// by is what the element passes for it: a literal, or its text, read where the class is.
     pub recipes: Vec<FoldCall>,
+    /// What the element holds besides what it is given between its tags, where the component
+    /// writes more there than its `children`: written around them.
+    pub template: Option<FoldTemplate>,
     /// The modules the written-out element depends on besides this one: where each component is
     /// declared, every module a route to it crossed, and whatever its styles were read from.
     pub dependencies: Vec<String>,
+}
+
+/// What a written-out element holds around what it is given: `<li><button>` before it, and
+/// `</button></li>` after, of a component rendering `<li><button>{children}</button></li>`.
+#[napi(object)]
+pub struct FoldTemplate {
+    pub before: Vec<FoldTemplatePart>,
+    pub after: Vec<FoldTemplatePart>,
+    /// The class of each element it writes, a `cx()` as `FoldInline::class` is, which only that
+    /// intrinsic element reads.
+    pub classes: Vec<FoldCall>,
+    /// Where the element's opening tag ends, after which `before` is written.
+    pub open: u32,
+    /// Where its closing tag starts, an empty span before which `after` is written; or, where the
+    /// element closes itself, the `/>` it closes with, which the template replaces with what it
+    /// holds and a closing tag.
+    pub close: FoldSpan,
+}
+
+/// Text to write, or a class of `FoldTemplate::classes` composed, as `{…}`.
+#[napi(object)]
+pub struct FoldTemplatePart {
+    pub text: Option<String>,
+    pub class: Option<u32>,
 }
 
 #[napi(object)]

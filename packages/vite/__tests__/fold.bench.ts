@@ -493,6 +493,59 @@ export const Page = ({ tone, onPick }) => (
 )
 `
 
+/**
+ * The same, its components writing elements around what they are given: a tab of a `<li>` and a
+ * `<button>`, a field labelling its input, an icon, and a list of the page's own module, handling
+ * keys by a function the module declares.
+ */
+const TEMPLATE_WRAPPERS_MODULE = `
+import { css, cx } from 'styled-system/css'
+
+const item = css({ display: 'block', margin: '0' })
+const tab = css({ borderStyle: 'none', padding: '2' })
+const active = css({ color: 'blue.500', fontWeight: 'bold' })
+const idle = css({ color: 'gray.600' })
+export const Tab = ({ isActive, disabled, children }) => (
+  <li role="presentation" className={item}>
+    <button type="button" role="tab" disabled={disabled} aria-selected={isActive} tabIndex={isActive ? 0 : -1} className={cx(tab, isActive ? active : idle)}>
+      {children}
+    </button>
+  </li>
+)
+export const Field = ({ label, children }) => (
+  <label className={css({ display: 'flex', gap: '2' })}>
+    <span className={css({ fontWeight: 'medium' })}>{label}</span>
+    {children}
+  </label>
+)
+export const Icon = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M8 0l2 6h6l-5 4 2 6-5-4-5 4 2-6-5-4h6z" fill="currentColor" />
+  </svg>
+)
+`
+
+const TEMPLATE_PAGE_MODULE = `
+import { css } from 'styled-system/css'
+import { Field, Icon, Tab } from './bench-template-wrappers'
+
+function onKey() {}
+const Tabs = ({ children }) => <ul role="tablist" onKeyDown={onKey} className={css({ display: 'flex', gap: '4' })}>{children}</ul>
+
+export const Page = ({ active, value }) => (
+  <main>
+    ${Array.from(
+      { length: 12 },
+      (_, index) => `<Tabs>
+      <Tab isActive={active === ${index}}>Item ${index}</Tab>
+      <Tab isActive disabled>Fixed</Tab>
+    </Tabs>
+    <Field label="Name ${index}"><Icon />{value}</Field>`,
+    ).join('\n    ')}
+  </main>
+)
+`
+
 const ctx = createContext()
 const runtimeCss = createRuntimeCss(ctx)
 const styleCompiler = createStaticStyleSetCompiler(ctx, runtimeCss)
@@ -515,6 +568,8 @@ ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-cx-styles.ts'), CX
 ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-wrappers.tsx'), WRAPPERS_MODULE)
 // And `RECIPE_PAGE_MODULE` its recipe wrappers.
 ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-recipe-wrappers.tsx'), RECIPE_WRAPPERS_MODULE)
+// And `TEMPLATE_PAGE_MODULE` the components writing elements around their children.
+ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-template-wrappers.tsx'), TEMPLATE_WRAPPERS_MODULE)
 
 let counter = 0
 /** A fresh path per iteration, so nothing is served from a per-file cache. */
@@ -778,6 +833,18 @@ describe('per-module transform cost', () => {
 
   bench('analyze + fold, components written out (page of recipe wrappers)', () => {
     parseAndFoldInline(RECIPE_PAGE_MODULE)
+  })
+
+  bench('analyze, components written out (page of templates)', () => {
+    analyzeInline(TEMPLATE_PAGE_MODULE)
+  })
+
+  bench('analyze + fold, compound classes (page of templates)', () => {
+    parseAndFoldCompound(TEMPLATE_PAGE_MODULE)
+  })
+
+  bench('analyze + fold, components written out (page of templates)', () => {
+    parseAndFoldInline(TEMPLATE_PAGE_MODULE)
   })
 
   for (const { file, code } of SANDBOX_FILES) {

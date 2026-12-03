@@ -224,8 +224,41 @@ export interface FoldInline {
    * `expression` argument of it, of a recipe `importedRecipes` holds under the call's name.
    */
   recipes: FoldCall[]
+  /**
+   * What the element holds besides what it is given between its tags, where the component writes
+   * more there than its `children`: written around them.
+   */
+  template?: FoldTemplate
   /** The modules the written-out element depends on besides this one. */
   dependencies: string[]
+}
+
+/**
+ * What a written-out element holds around what it is given: `<li><button>` before it, and
+ * `</button></li>` after, of a component rendering `<li><button>{children}</button></li>`.
+ */
+export interface FoldTemplate {
+  before: FoldTemplatePart[]
+  after: FoldTemplatePart[]
+  /**
+   * The class of each element it writes, a `cx()` as `FoldInline.class` is, which only that
+   * intrinsic element reads.
+   */
+  classes: FoldCall[]
+  /** Where the element's opening tag ends, after which `before` is written. */
+  open: number
+  /**
+   * Where its closing tag starts, an empty span before which `after` is written; or, where the
+   * element closes itself, the `/>` it closes with, which the template replaces with what it holds
+   * and a closing tag.
+   */
+  close: FoldSpan
+}
+
+/** Text to write, or a class of `FoldTemplate.classes` composed, as `{…}`. */
+export interface FoldTemplatePart {
+  text?: string
+  class?: number
 }
 
 export interface FoldInlineAttribute {

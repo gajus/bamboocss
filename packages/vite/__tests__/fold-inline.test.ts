@@ -371,6 +371,177 @@ export const A = ({ props, a, b }) => <main><Box size={props.size}>a</Box><Box s
     expect(code).toContain('<Box size={a + b}>b</Box>')
     expect(code).toContain('<Box size={pick()}>c</Box>')
   })
+
+  test('a condition a component writes as a value: decided where the element passes literals, asked where it passes expressions', () => {
+    const fixture = createFoldFixture()
+    const { code } = fixture.foldInline(`${head}
+const Box = ({ open, children }) => <div aria-hidden={!open} data-state={open ? 'open' : 'closed'} className={css({ p: '1' })}>{children}</div>
+const Sized = ({ size = 'md', children }) => <div data-size={size} className={css({ p: '2' })}>{children}</div>
+const Big = ({ big, children }) => <Sized size={big ? 'lg' : undefined}>{children}</Sized>
+export const A = ({ o, b }) => <main><Box open>a</Box><Box open={o}>b</Box><Big big={b}>c</Big></main>
+`)
+    expect(code).toContain('<div aria-hidden={false} data-state="open" className={"_DJEIKl:p_1"}>a</div>')
+    const attribute = (name: string, index: number) =>
+      new RegExp(`${name}=\\{(.+?)\\} (?:data|className)`, 'g').exec(code.split('<div ')[index + 1]!)?.[1]
+    const read = (expression: string, name: string) =>
+      new Function(name, `return (${expression})`) as (value: unknown) => unknown
+    expect(read(attribute('aria-hidden', 3)!, 'o')(true)).toBe(false)
+    expect(read(attribute('aria-hidden', 3)!, 'o')(0)).toBe(true)
+    expect(read(attribute('data-state', 3)!, 'o')(1)).toBe('open')
+    expect(read(attribute('data-state', 3)!, 'o')('')).toBe('closed')
+    // The default the component destructures, where the condition answers `undefined`.
+    expect(read(attribute('data-size', 4)!, 'b')(true)).toBe('lg')
+    expect(read(attribute('data-size', 4)!, 'b')(false)).toBe('md')
+  })
+})
+
+describe('what a component writes around its children', () => {
+  test('elements, each class composed, around the children where the component renders them', () => {
+    const fixture = createFoldFixture()
+    const result = fixture.foldInline(`${head}
+const item = css({ display: 'block', margin: '0' })
+const base = css({ borderStyle: 'none', padding: '1' })
+const on = css({ color: 'red' })
+const off = css({ color: 'blue' })
+const Tab = ({ isActive, disabled, children }) => (
+  <li role="presentation" className={item}>
+    <button type="button" disabled={disabled} aria-selected={isActive} tabIndex={isActive ? 0 : -1} className={cx(base, isActive ? on : off)}>
+      {children}
+    </button>
+  </li>
+)
+export const A = ({ i, active }) => <ul><Tab key={i} isActive={active === i} disabled={i > 2}>{i}</Tab></ul>
+export const B = () => <ul><Tab isActive>Fixed</Tab></ul>
+`)
+    const compounds = compoundsOf(result)
+    const asked =
+      /export const A = \(\{ i, active \}\) => <ul><li role="presentation" className=\{"([^"]+)"\} key=\{i\}><button type="button" disabled=\{i > 2\} aria-selected=\{active === i\} tabIndex=\{(.+?)\} className=\{(.+?)\}>\{i\}<\/button><\/li><\/ul>/.exec(
+        result.code,
+      )
+    expect(asked, result.code).not.toBeNull()
+    const [, itemClass, tabIndex, buttonClass] = asked!
+    const atoms = styleAtoms(fixture, {
+      item: `{ display: 'block', margin: '0' }`,
+      base: `{ borderStyle: 'none', padding: '1' }`,
+      on: `{ color: 'red' }`,
+      off: `{ color: 'blue' }`,
+    })
+    expect(atomsOf(itemClass!, compounds)).toEqual(atomsOf(atoms.item!, compounds))
+    const index = new Function('active', 'i', `return (${tabIndex})`) as (active: unknown, i: unknown) => unknown
+    expect([index(1, 1), index(1, 2)]).toEqual([0, -1])
+    const written = evaluateClass(buttonClass!, ['active', 'i'])
+    for (const [active, i] of [
+      [1, 1],
+      [1, 2],
+    ]) {
+      expect(atomsOf(written(active, i), compounds)).toEqual(
+        atomsOf(compiledRuntime.cx(atoms.base, active === i ? atoms.on : atoms.off), compounds),
+      )
+    }
+    // Decided where the element passes literals, and nothing written for what it does not pass.
+    expect(result.code).toMatch(
+      /export const B = \(\) => <ul><li role="presentation" className=\{"[^"]+"\}><button type="button" aria-selected tabIndex=\{0\} className=\{"([^"]+)"\}>Fixed<\/button><\/li><\/ul>/,
+    )
+    // Every class written is reported, so the stylesheet keeps its rules.
+    const reported = new Set(result.folded.flatMap((entry) => entry.classNames.flatMap((names) => names.split(' '))))
+    const classes = [itemClass!, ...[...buttonClass!.matchAll(/"([^"]+)"/g)].map(([, names]) => names!)]
+    for (const className of classes.flatMap((names) => names.split(' '))) expect(reported).toContain(className)
+  })
+
+  test('one closing itself, and text and props as children, each text apart as JSX keeps it', () => {
+    const fixture = createFoldFixture()
+    const { code } = fixture.foldInline(`${head}
+const Icon = () => (
+  <svg width="16" viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M8 0l2 6z" fill="currentColor" />
+  </svg>
+)
+const Labelled = ({ label, children }) => <label className={css({ display: 'block', p: '1' })}>
+  {label}:
+  {children}
+  <b>!</b>
+</label>
+export const A = ({ i }) => <div><Icon /><Labelled label="Name">{i}</Labelled><Labelled label="X" /></div>
+`)
+    expect(code).toMatch(
+      /<div><svg width="16" viewBox="0 0 16 16" aria-hidden="true"\s*><path d="M8 0l2 6z" fill="currentColor" \/><\/svg>/,
+    )
+    // `:` and the text the element holds are two texts, as they were: an empty expression between.
+    expect(code).toMatch(/<label className=\{"[^"]+"\}>\{"Name"\}:\n {2}\{\/\*\*\/\}\{i\}<b>!<\/b><\/label>/)
+    // Children it is not given render nothing, as `undefined` does.
+    expect(code).toMatch(/<label className=\{"[^"]+"\}\s*>\{"X"\}:\n {2}\{null\}<b>!<\/b><\/label><\/div>/)
+  })
+
+  test('a prop it reads twice, copied where reading it runs nothing', () => {
+    const fixture = createFoldFixture()
+    const { code } = fixture.foldInline(`${head}
+const Twin = ({ title, children }) => <p className={css({ p: '1' })}><i title={title} /><b title={title} />{children}</p>
+export const A = ({ t }) => <div><Twin title={t.name}>a</Twin></div>
+`)
+    expect(code).toContain('<div><p className={"_DJEIKl:p_1"}><i title={t.name} /><b title={t.name} />a</p></div>')
+  })
+
+  test('a function of the module, named where the element is in it, nothing shadows it, and it is there', () => {
+    const fixture = createFoldFixture()
+    fixture.addFiles({
+      'app/src/inline-binding/list.tsx': `${head}function onKey() {}
+export const Remote = ({ children }) => <ul onKeyDown={onKey} className={css({ display: 'flex', p: '1' })}>{children}</ul>
+`,
+    })
+    const { code } = fixture.foldInline(
+      `${head}import { Remote } from './list'
+function onKey() {}
+const handler = () => {}
+let later = () => {}
+const List = ({ children }) => <ul onKeyDown={onKey} onClick={handler} className={css({ display: 'flex', p: '1' })}>{children}</ul>
+const Reassigned = ({ children }) => <ul onKeyDown={later} className={css({ display: 'flex', p: '1' })}>{children}</ul>
+later = () => {}
+const Late = ({ children }) => <ul onClick={late} className={css({ display: 'flex', p: '1' })}>{children}</ul>
+export const A = () => <main><List>a</List></main>
+export const B = ({ onKey }) => <main><List>b</List></main>
+export const C = () => <main><Reassigned>c</Reassigned></main>
+export const D = () => <main><Remote>d</Remote></main>
+export const page = <main><Late>e</Late></main>
+export const F = () => <main><Late>f</Late></main>
+const late = () => {}
+`,
+      'app/src/inline-binding/app.tsx',
+    )
+    expect(code).toMatch(/<main><ul onKeyDown=\{onKey\} onClick=\{handler\} className=\{"[^"]+"\}>a<\/ul><\/main>/)
+    expect(code).toContain('<main><List>b</List></main>')
+    expect(code).toContain('<main><Reassigned>c</Reassigned></main>')
+    // Another module's function, which this one cannot name.
+    expect(code).toContain('<main><Remote>d</Remote></main>')
+    // Made as the module runs, before \`late\` is; in a component, once it has.
+    expect(code).toContain('<main><Late>e</Late></main>')
+    expect(code).toMatch(/<main><ul onClick=\{late\} className=\{"[^"]+"\}>f<\/ul><\/main>/)
+  })
+
+  test('Array.from()’s callback reaches the page as .map()’s does, where Array is the global', () => {
+    const fixture = createFoldFixture()
+    const { code } = fixture.foldInline(`${head}
+const Pure = ({ children }) => <span className={css({ color: 'red', padding: '1' })}>{children}</span>
+export const A = ({ n }) => <ul>{Array.from({ length: n }, (_, i) => <Pure key={i}>{i}</Pure>)}</ul>
+export const B = ({ n, Array }) => <ul>{Array.from({ length: n }, (_, i) => <Pure key={i}>{i}</Pure>)}</ul>
+`)
+    expect(code).toMatch(
+      /<ul>\{Array\.from\(\{ length: n \}, \(_, i\) => <span className=\{"[^"]+"\} key=\{i\}>\{i\}<\/span>\)\}<\/ul>/,
+    )
+    expect(code).toContain(
+      'export const B = ({ n, Array }) => <ul>{Array.from({ length: n }, (_, i) => <Pure key={i}>{i}</Pure>)}</ul>',
+    )
+  })
+
+  test('forwardRef(), the ref given to the element it gives it, inside what it writes', () => {
+    const fixture = createFoldFixture()
+    const { code } = fixture.foldInline(`${head}import { forwardRef } from 'react'
+const Field = forwardRef(({ label }, ref) => <label className={css({ display: 'block', p: '1' })}>{label}<input ref={ref} className={css({ p: '2' })} /></label>)
+export const A = ({ r }) => <form><Field ref={r} label="Name" /></form>
+`)
+    expect(code).toMatch(
+      /<form><label className=\{"[^"]+"\}\s*>\{"Name"\}<input ref=\{r\} className=\{"_DJEIKl:p_2"\} \/><\/label><\/form>/,
+    )
+  })
 })
 
 /** What each call compiles to, as the dev server writes it: atoms. */
@@ -530,6 +701,12 @@ const Pure = ({ className, children }) => <span className={cx(css({ color: 'red'
     ['a memo() that is not React’s', `<Fake>a</Fake>`],
     ['a component with defaultProps', `<Defaulted>a</Defaulted>`],
     ['a component a class reads a prop of conditionally', `<Chip on={t} className={c}>a</Chip>`],
+    ['children rendered twice', `<Twice>a</Twice>`],
+    ['a component in what it writes around its children', `<Nested>a</Nested>`],
+    ['what it writes around its children given to another component', `<Boxed>a</Boxed>`],
+    ['a spread in what it writes around its children', `<Spread title={t}>a</Spread>`],
+    ['an expression that runs code, copied into what it writes', `<Titled title={f()}>a</Titled>`],
+    ['an expression read twice by what it writes, which reading may not repeat', `<Twin title={t + c}>a</Twin>`],
   ])('%s', (_, element) => {
     const fixture = createFoldFixture()
     const { code } = fixture.foldInline(`${pure}import { useState, memo, forwardRef } from 'react'
@@ -542,6 +719,12 @@ const Ignores = forwardRef(({ children }, ref) => <i className={css({ color: 're
 const Defaulted = ({ children }) => <i className={css({ color: 'red', p: '1' })}>{children}</i>
 Defaulted.defaultProps = { title: 'x' }
 const Chip = ({ on, className, children }) => <i className={cx(css({ p: '1', m: '1' }), on && className)}>{children}</i>
+const Twice = ({ children }) => <p className={css({ p: '1' })}>{children}<i>{children}</i></p>
+const Nested = ({ children }) => <p className={css({ p: '1' })}><Pure>x</Pure>{children}</p>
+const Boxed = ({ children }) => <Pure><b>t</b>{children}</Pure>
+const Spread = ({ children, ...rest }) => <p className={css({ p: '1' })}><i {...rest} />{children}</p>
+const Titled = ({ title, children }) => <p className={css({ p: '1' })}><i title={title} />{children}</p>
+const Twin = ({ title, children }) => <p className={css({ p: '1' })}><i title={title} /><b title={title} />{children}</p>
 export const A = ({ props, r, f, t, c }) => <div>${element}</div>
 `)
     expect(code).toContain(`<div>${element}</div>`)

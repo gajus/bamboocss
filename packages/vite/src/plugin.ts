@@ -122,13 +122,17 @@ export interface BambooVitePluginOptions {
    * the styles of every component down to it and the class it is given.
    *
    * A component is written out when it is a function of its props returning one element whose
-   * attributes are literals and props, whose class is composed as `cx()` composes one — styles the
-   * build knows exactly, literal classes, props, conditions over them, and calls of a `cva()` or a
-   * recipe of the config selecting variants by literals and props — and whose children are none or
-   * the `children` prop. A variant the element passes a literal for is decided, and one it passes an
+   * attributes are literals, props, conditions over props and functions its module declares; whose
+   * class is composed as `cx()` composes one — styles the build knows exactly, literal classes,
+   * props, conditions over them, and calls of a `cva()` or a recipe of the config selecting variants
+   * by literals and props; and which holds text, props, conditions over them, the `children` prop
+   * once, and intrinsic elements of the same kind, which are written out around what the element
+   * holds. A function of the module is named only where the element is in that module and nothing
+   * shadows it. A variant the element passes a literal for is decided, and one it passes an
    * expression for is looked up. Nested ones are written out the same way, across modules, down to an
    * intrinsic element, and so are React's `memo()` and `forwardRef()` of one, a `ref` going to the
-   * element `forwardRef()` gives it. Anything else keeps the component: a hook or any other call, a
+   * element `forwardRef()` gives it. Anything else keeps the component: another component among what
+   * it writes around its children, a hook or any other call, a
    * statement before the `return`, a `ref` a component does not give on that way, a `memo()` with a
    * comparison of its own, a spread of the element's props, or a component of a package installed
    * in `node_modules`. A workspace package linked there, such as a design system imported
@@ -136,7 +140,8 @@ export interface BambooVitePluginOptions {
    *
    * An element is written out only where it reaches the page itself: a child of an intrinsic
    * element, or of one written out to one, or what a component returns, through conditions, arrays,
-   * fragments and `.map()` callbacks. One handed to another component, as a child, a prop, a variable
+   * fragments and the callbacks of `.map()` and `Array.from()`. One handed to another component, as a
+   * child, a prop, a variable
    * or what a helper returns, keeps its component, since that component can tell them apart: by
    * `child.type`, or by cloning it with props of its own.
    *

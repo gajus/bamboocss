@@ -353,26 +353,31 @@ export const GhostButton = ({ className, children }) => <Button className={cx(gh
 <button className="_kq2V9xa">Save</button>
 ```
 
-A component is written out when it is a function of its props returning one element whose attributes are literals and
-props, whose class is composed as `cx()` composes one — styles the compiler knows, literal classes, props, conditions
-over them, and recipes — and whose children are none or the `children` prop. A condition over a prop is decided where
-the element passes a literal and asked where it passes an expression, and so is a recipe's variant: where a component
-renders `<button className={button({ size })}>`, `<Button size="sm">` gets the class `button({ size: 'sm' })` compiles
-to, and `<Button size={size}>` the lookup it compiles to. The recipe is a `cva()` or one of the config, called with
-nothing or an object of literals and props; a slot recipe, or a selection the compiler cannot list, such as
+A component is written out when it is a function of its props returning one element whose attributes are literals,
+props, conditions over props such as `tabIndex={isActive ? 0 : -1}`, and functions its module declares such as
+`onKeyDown={handleKeyDown}`; whose class is composed as `cx()` composes one — styles the compiler knows, literal
+classes, props, conditions over them, and recipes; and which holds text, props, conditions over them, the `children`
+prop once, and intrinsic elements of the same kind. Those are written out around what the element holds:
+`<Tab>Specs</Tab>`, whose component renders `<li><button>{children}</button></li>`, becomes that `<li>` with `Specs` in
+its `<button>`, each element with its own class. A function of the module is named only where the element is in that
+module, nothing shadows it, and it has its value by the time the element is made. A condition over a prop is decided
+where the element passes a literal and asked where it passes an expression, and so is a recipe's variant: where a
+component renders `<button className={button({ size })}>`, `<Button size="sm">` gets the class `button({ size: 'sm' })`
+compiles to, and `<Button size={size}>` the lookup it compiles to. The recipe is a `cva()` or one of the config, called
+with nothing or an object of literals and props; a slot recipe, or a selection the compiler cannot list, such as
 `button(props)` or `button({ size: size ?? 'md' })`, keeps the component. A class the compiler cannot read, passed in by
 the page, is joined with `cx()` where it is used. Components rendering such components are written out the same way,
 across modules, React's `className` and Solid's `class` alike, and so are React's `memo()` and `forwardRef()` of one: a
-`ref` the element passes goes to the element `forwardRef()` gives it. Anything else keeps its component: a hook or any
-other call, a statement before the `return`, a `ref` given to a component that does not give it on that way, a `memo()`
-with a comparison of its own, a spread of the element's props, or a component of a package installed in `node_modules`.
-A workspace package linked there, such as a design system imported as `@acme/ds`, is read where the link leads, as the
-project's own modules are.
+`ref` the element passes goes to the element `forwardRef()` gives it. Anything else keeps its component: another
+component among what it writes around its children, a hook or any other call, a statement before the `return`, a `ref`
+given to a component that does not give it on that way, a `memo()` with a comparison of its own, a spread of the
+element's props, or a component of a package installed in `node_modules`. A workspace package linked there, such as a
+design system imported as `@acme/ds`, is read where the link leads, as the project's own modules are.
 
 An element is written out only where it reaches the page itself: as a child of an intrinsic element, or of one written
-out to one, or as what a component returns, through conditions, arrays, fragments and `.map()` callbacks. One handed to
-another component keeps its component, whether as a child, a prop, a variable or what a helper returns, since that
-component can tell it apart: by `child.type`, or by cloning it with props of its own.
+out to one, or as what a component returns, through conditions, arrays, fragments and the callbacks of `.map()` and
+`Array.from()`. One handed to another component keeps its component, whether as a child, a prop, a variable or what a
+helper returns, since that component can tell it apart: by `child.type`, or by cloning it with props of its own.
 
 The dev server keeps every component, and so does a build with Vue's JSX plugin, whose components pass the `class` and
 attributes they do not declare on to their root element. With Solid, list `bamboocss()` before Solid's plugin: both

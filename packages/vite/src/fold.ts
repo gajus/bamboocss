@@ -8,6 +8,7 @@ import type {
   FoldInline,
   FoldRefusal,
   FoldSpan,
+  FoldTemplatePart,
   FoldUnknown,
 } from '@bamboocss/native-extractor'
 import { BambooError, viewTransitionClassName } from '@bamboocss/shared'
@@ -2045,44 +2046,37 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     if (candidate) candidates.push(candidate)
   }
 
+  /** A class an element written out writes: the candidate it composes to and the value written for it. */
+  interface InlineClass {
+    call: FoldCall
+    candidate?: Candidate
+    value: string
+  }
   /**
-   * Elements whose component is written out where they are used (`FoldInline`), each with the
-   * candidate its class composes to and the attribute value written for it: absent for an element
-   * given no class. Composed as a `cx()` written so is; one whose class is not, or that would copy
+   * Elements whose component is written out where they are used (`FoldInline`), each with the class
+   * of the element it is written out to, absent for one given none, and of each element its
+   * template writes. Composed as a `cx()` written so is; one whose class is not, or that would copy
    * something it cannot, keeps its component.
    */
-  const inlined: Array<{ inline: FoldInline; candidate?: Candidate; classValue?: string }> = []
+  const inlined: Array<{ inline: FoldInline; root?: InlineClass; held: InlineClass[] }> = []
   /** The `cx` a class written out calls for what it cannot read, under a name the module never spells. */
   const inlineCx = analysis.inlines.length > 0 ? unspelledName(code, '__bambooInlineCx') : ''
   let callsInlineCx = false
+  const collectTests = (args: readonly FoldCxArgument[], tests: Map<string, string>) => {
+    for (const arg of args) {
+      if (arg.test && arg.testText !== undefined) tests.set(`${arg.test.start}:${arg.test.end}`, arg.testText)
+      if (arg.elements) collectTests(arg.elements, tests)
+    }
+  }
   // Only where an import can be added after: the runtime `cx`, and the compounds registered with it.
   for (const inline of analysis.imports.length > 0 ? analysis.inlines : []) {
-    const call = inline.class
-    if (!call) {
-      inlined.push({ inline })
-      continue
-    }
-    // `cx()` of nothing.
-    if (call.cxArguments.length === 0) {
-      inlined.push({ inline, classValue: '""' })
-      continue
-    }
-    const key = `${call.span.start}:${call.span.end}`
-    if (inline.sink && options.compoundClasses) sinks.set(key, { kind: 'element', cxReads: [] })
-    const tests = new Map<string, string>()
-    const collectTests = (args: readonly FoldCxArgument[]) => {
-      for (const arg of args) {
-        if (arg.test && arg.testText !== undefined) tests.set(`${arg.test.start}:${arg.test.end}`, arg.testText)
-        if (arg.elements) collectTests(arg.elements)
-      }
-    }
-    collectTests(call.cxArguments)
-    // What composing it leaves behind, undone where the element keeps its component after all.
+    // What composing its classes leaves behind, undone where the element keeps its component after all.
     const marks = { skipped: skipped.length, runtimeJoins: runtimeJoins.length, joinSpans: joinSpans.length }
     const joinedBefore = new Set(joinedBindings)
     const failedBefore = new Set(candidates.filter((candidate) => candidate.failed))
     const subsumedBefore = new Set(candidates.filter((candidate) => candidate.subsumed))
-    // The recipes its components call, lowered as this module's calls where the class names them.
+    const sinkKeys: string[] = []
+    // The recipes its components call, lowered as this module's calls where a class names them.
     const recipeKeys: string[] = []
     for (const recipe of inline.recipes) {
       const lowered = lowerRecipe(recipe, false)
@@ -2091,11 +2085,39 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       byRange.set(recipeKey, lowered)
       recipeKeys.push(recipeKey)
     }
-    const candidate = compileCx(call, { callee: inlineCx, tests })
+    /** One class composed, or `undefined` where it cannot be. Only its element reads one `sink` names. */
+    const compose = (call: FoldCall, sink: boolean): InlineClass | undefined => {
+      // `cx()` of nothing.
+      if (call.cxArguments.length === 0) return { call, value: '""' }
+      const key = `${call.span.start}:${call.span.end}`
+      if (sink && options.compoundClasses) {
+        sinks.set(key, { kind: 'element', cxReads: [] })
+        sinkKeys.push(key)
+      }
+      const tests = new Map<string, string>()
+      collectTests(call.cxArguments, tests)
+      const candidate = compileCx(call, { callee: inlineCx, tests })
+      // What it joins at runtime is copied from what the element writes; a span past the end of the
+      // module is a condition of the component's around a class it cannot read, which nothing writes.
+      if (!candidate?.replacement || candidate.runtimeArguments?.some((span) => span.end > code.length)) {
+        return undefined
+      }
+      const value = candidate.runtimeArguments ? `${inlineCx}(${candidate.replacement})` : candidate.replacement
+      return { call, candidate, value: `{${value}}` }
+    }
+    const root = inline.class && compose(inline.class, inline.sink)
+    const held: InlineClass[] = []
+    let composed = !inline.class || root !== undefined
+    for (const call of composed ? (inline.template?.classes ?? []) : []) {
+      const written = compose(call, true)
+      if (!written) {
+        composed = false
+        break
+      }
+      held.push(written)
+    }
     for (const recipeKey of recipeKeys) byRange.delete(recipeKey)
-    // What it joins at runtime is copied from what the element writes; a span past the end of the
-    // module is a condition of the component's around a class it cannot read, which nothing writes.
-    if (!candidate?.replacement || candidate.runtimeArguments?.some((span) => span.end > code.length)) {
+    if (!composed) {
       skipped.length = marks.skipped
       runtimeJoins.length = marks.runtimeJoins
       joinSpans.length = marks.joinSpans
@@ -2105,19 +2127,32 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         if (other.failed && !failedBefore.has(other)) other.failed = false
         if (other.subsumed && !subsumedBefore.has(other)) other.subsumed = false
       }
-      sinks.delete(key)
+      for (const key of sinkKeys) sinks.delete(key)
       continue
     }
-    const value = candidate.runtimeArguments ? `${inlineCx}(${candidate.replacement})` : candidate.replacement
-    if (value.includes(inlineCx)) callsInlineCx = true
-    inlined.push({ inline, candidate, classValue: `{${value}}` })
+    if ([root, ...held].some((written) => written?.value.includes(inlineCx))) callsInlineCx = true
+    inlined.push({ inline, ...(root && { root }), held })
   }
-  /** What writing an element out edits: its names, and the attributes it no longer writes. */
-  const inlineEdits = (inline: FoldInline): Array<[number, number]> => [
-    [inline.openingName.start, inline.openingName.end],
-    ...(inline.closingName ? [[inline.closingName.start, inline.closingName.end] as [number, number]] : []),
-    ...inline.removed.map((span): [number, number] => [span.start, span.end]),
-  ]
+  /**
+   * What writing an element out edits: its names, the attributes it no longer writes, and the `/>`
+   * a template replaces. The points its template is written at are empty ranges.
+   */
+  const inlineEdits = (inline: FoldInline): Array<[number, number]> => {
+    const { template } = inline
+    return [
+      [inline.openingName.start, inline.openingName.end],
+      ...(inline.closingName ? [[inline.closingName.start, inline.closingName.end] as [number, number]] : []),
+      ...inline.removed.map((span): [number, number] => [span.start, span.end]),
+      ...(!template
+        ? []
+        : inline.closingName
+          ? ([
+              [template.open, template.open],
+              [template.close.start, template.close.start],
+            ] as Array<[number, number]>)
+          : [[template.close.start, template.close.end] as [number, number]]),
+    ]
+  }
 
   // Runtime maps are allocated only after semantic `cx()` has had a chance to merge every
   // leaf. This prevents the uncomposed intermediate atoms from entering the stylesheet.
@@ -2277,36 +2312,57 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   }
 
   // Elements written out first: a call in an attribute one no longer writes overlaps it, and goes.
-  for (const { inline, candidate, classValue } of inlined) {
+  for (const { inline, root, held } of inlined) {
     const edits = inlineEdits(inline)
     if (edits.some(([start, end]) => collides(start, end))) {
       skipped.push({ name: inline.name, reason: 'overlapping', start: inline.span.start, end: inline.span.end })
       continue
     }
     const attributes = inline.attributes
-      .map((attribute) => ` ${attribute.text ?? `${attribute.name}=${classValue ?? '""'}`}`)
+      .map((attribute) => ` ${attribute.text ?? `${attribute.name}=${root?.value ?? '""'}`}`)
       .join('')
     magic.overwrite(inline.openingName.start, inline.openingName.end, `${inline.tag}${attributes}`)
     if (inline.closingName) magic.overwrite(inline.closingName.start, inline.closingName.end, inline.tag)
     for (const span of inline.removed) magic.remove(span.start, span.end)
+    const { template } = inline
+    if (template) {
+      const write = (parts: readonly FoldTemplatePart[]) =>
+        parts.map((part) => part.text ?? held[part.class!]!.value).join('')
+      const before = write(template.before)
+      const after = write(template.after)
+      if (!inline.closingName) {
+        magic.overwrite(template.close.start, template.close.end, `>${before}${after}</${inline.tag}>`)
+      } else {
+        // Each beside a tag no edit replaces: after the opening tag's `>`, and before the closing tag's `</`.
+        if (before) magic.appendLeft(template.open, before)
+        if (after) magic.prependRight(template.close.start, after)
+      }
+    }
     for (const [start, end] of edits) applied.add(start, end)
     for (const dependency of inline.dependencies) foreignDependencies.add(dependency)
-    if (candidate) {
-      for (const dependency of candidate.foreign ?? []) foreignDependencies.add(dependency)
-      applyInsert(candidate.insert)
-      for (const table of candidate.tables ?? []) readTables.add(table)
-      // Its atoms are joined with a class the build cannot see. @see FoldResult.joinedClassNames
-      if (candidate.runtimeArguments) joinSpans.push(inline.openingName)
+    // The class of the element written out is reported where its name was, given one or not, and
+    // those its template writes at their spans past the end of the module.
+    for (const [index, written] of [root, ...held].entries()) {
+      if (index > 0 && !written) continue
+      const candidate = written?.candidate
+      const at = index === 0 ? inline.openingName : written!.call.span
+      if (candidate) {
+        for (const dependency of candidate.foreign ?? []) foreignDependencies.add(dependency)
+        applyInsert(candidate.insert)
+        for (const table of candidate.tables ?? []) readTables.add(table)
+        // Its atoms are joined with a class the build cannot see. @see FoldResult.joinedClassNames
+        if (candidate.runtimeArguments) joinSpans.push(at)
+      }
+      folded.push({
+        name: inline.name,
+        kind: 'class',
+        className: candidate?.className ?? '',
+        classNames: (candidate?.classNames ?? []).filter(Boolean),
+        ...(candidate?.literalClassNames?.length && { literalClassNames: candidate.literalClassNames }),
+        start: at.start,
+        end: at.end,
+      })
     }
-    folded.push({
-      name: inline.name,
-      kind: 'class',
-      className: candidate?.className ?? '',
-      classNames: (candidate?.classNames ?? []).filter(Boolean),
-      ...(candidate?.literalClassNames?.length && { literalClassNames: candidate.literalClassNames }),
-      start: inline.openingName.start,
-      end: inline.openingName.end,
-    })
   }
   if (callsInlineCx) insertedNames.add(`cx as ${inlineCx}`)
 

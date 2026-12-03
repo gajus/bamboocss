@@ -12,9 +12,10 @@ import {
   writeFileSync,
 } from 'node:fs'
 import type { AddressInfo } from 'node:net'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, posix } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { logger } from '@bamboocss/logger'
 import { esc } from '@bamboocss/shared'
 import bamboocss from '@bamboocss/vite'
@@ -240,6 +241,106 @@ export const Page = () => <main><GhostButton>Save</GhostButton></main>
             .map((selector) => selector.trim()),
         ).toContain(`.${esc(className!)}`)
       }
+    }, 120_000)
+
+    test('what a component writes around its children renders as the component did', async () => {
+      writeFileSync(
+        wrappers,
+        `import { css, cx } from '../styled-system/css'
+export const Tab = ({ isActive, disabled, children }) => (
+  <li role="presentation" className={css({ display: 'block', margin: '[15.15px]' })}>
+    <button type="button" disabled={disabled} aria-selected={isActive} tabIndex={isActive ? 0 : -1} className={cx(css({ borderStyle: 'none' }), isActive ? css({ color: 'red' }) : css({ color: 'blue' }))}>
+      {children}
+    </button>
+  </li>
+)
+export const Icon = () => (
+  <svg width="16" viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M8 0l2 6z" fill="currentColor" />
+  </svg>
+)
+export const Labelled = ({ label, children }) => (
+  <label className={css({ display: 'block' })}>
+    {label}:
+    {children}
+    <b>!</b>
+  </label>
+)
+export const Summary = ({ unit, children }) => (
+  <p className={css({ margin: '0' })}>
+    Total:
+    {children}
+    {unit ?? 'units'}{' '}
+    {/* a comment between two texts */}
+    left
+  </p>
+)
+`,
+      )
+      writeFileSync(
+        entry,
+        `import 'virtual:bamboo.css'
+import { css, cx } from '../styled-system/css'
+import { Icon, Labelled, Summary, Tab } from './__inline-wrappers'
+function handleKeyDown() {}
+const Tabs = ({ children }) => <ul role="tablist" onKeyDown={handleKeyDown} className={css({ display: 'flex' })}>{children}</ul>
+const LABELS = ['Overview', 'Specs', 'Q&A']
+export const Page = ({ i, active, even }) => (
+  <main>
+    <Tabs>
+      {Array.from({ length: 3 }, (_, t) => (
+        <Tab key={t} isActive={t === active} disabled={t === 2 && even}>
+          {LABELS[t]}
+        </Tab>
+      ))}
+    </Tabs>
+    <Icon />
+    <Labelled label="Name">{i}</Labelled>
+    <Labelled label="Empty" />
+    <Summary>
+      {i}
+    </Summary>
+    <Summary unit="kg">
+      many
+    </Summary>
+  </main>
+)
+`,
+      )
+      const sandboxRequire = createRequire(join(cwd, 'package.json'))
+      const { renderToString } = sandboxRequire('react-dom/server') as typeof import('react-dom/server')
+      const { createElement } = sandboxRequire('react') as typeof import('react')
+      const render = async (options: Parameters<typeof bamboocss>[0]) => {
+        const { js, css } = await bundle(options)
+        // A data: URL resolves no bare specifier: React is the sandbox's, as react-dom's is.
+        const linked = js.replace(
+          /(from\s*|import\s*)(["'])(react(?:\/[\w-]+)?)\2/g,
+          (_, keyword, quote, specifier) =>
+            `${keyword}${quote}${pathToFileURL(sandboxRequire.resolve(specifier)).href}${quote}`,
+        )
+        const { Page } = (await import(`data:text/javascript;base64,${Buffer.from(linked).toString('base64')}`)) as {
+          Page: (props: { i: number; active: number; even: boolean }) => unknown
+        }
+        const pages = [0, 1, 2, 3].map((i) =>
+          renderToString(createElement(Page as never, { i, active: i % 3, even: i % 2 === 0 })),
+        )
+        return { js, css, pages }
+      }
+      const written = await render({})
+      const kept = await render({ inlineComponents: false })
+      // Written out: nothing renders a component, and every class has its rules.
+      expect(written.js).not.toMatch(/\b(Tabs|Tab|Icon|Labelled|Summary)\b/)
+      expect(kept.js).toMatch(/\bLabelled\b/)
+      const selects = (token: string) => new RegExp(`\\.${esc(token).replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\s*[,{]`)
+      for (const markup of written.pages) {
+        for (const [, names] of markup.matchAll(/class="([^"]*)"/g)) {
+          for (const token of names!.split(' ').filter(Boolean)) expect(written.css).toMatch(selects(token))
+        }
+      }
+      // The same markup, text nodes and all, but for the class names.
+      const unclassed = (markup: string) => markup.replaceAll(/ class="[^"]*"/g, '')
+      expect(written.pages.map(unclassed)).toEqual(kept.pages.map(unclassed))
+      expect(kept.pages[1]).toContain('Total:<!-- -->1<!-- -->units<!-- --> <!-- -->left')
     }, 120_000)
 
     test('kept where turned off, and where Vue’s JSX plugin is in the build', async () => {

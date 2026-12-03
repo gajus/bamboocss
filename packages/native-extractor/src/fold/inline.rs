@@ -1,0 +1,2185 @@
+//! Components the fold writes out where they are used. See `FoldInline`.
+//!
+//! A component is written out when it is a function of its props returning one element whose
+//! attributes are literals, props and a class composed as `cx()` composes one: styles the build
+//! knows exactly, literal classes, props, and conditions over props and literals. Its children are
+//! none, or the `children` prop. Anything else, a hook, a call, a statement before the `return`, a
+//! read of something the element's module does not have, keeps the component a component.
+//!
+//! The element is then that component's element, with each prop it reads replaced by what the
+//! element passes for it, down through every component it renders, to an intrinsic one: one
+//! element, its class one `cx()` over what each level gave it, which the fold composes as it
+//! composes one written so. `cx(a, cx(b, c))` is `cx(a, b, c)`, which is what makes that sound.
+
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+use oxc_allocator::Allocator;
+use oxc_ast::{
+    AstKind,
+    ast::{
+        ArrowFunctionBody, ArrowFunctionExpression, AssignmentExpression, AwaitExpression,
+        BinaryOperator, BindingPattern, CallExpression, Class, Declaration,
+        ExportDefaultDeclarationKind, Expression, FormalParameters, Function, FunctionBody,
+        IdentifierReference, ImportDeclarationSpecifier, ImportExpression, JSXAttribute,
+        JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild, JSXElement,
+        JSXElementName, JSXFragment, LogicalOperator, NewExpression, Program, Statement,
+        TaggedTemplateExpression, UnaryExpression, UnaryOperator, UpdateExpression,
+        VariableDeclaration, VariableDeclarationKind, YieldExpression,
+    },
+};
+use oxc_ast_visit::{Visit, walk};
+use oxc_semantic::{Scoping, SemanticBuilder};
+use oxc_span::{GetSpan, Span};
+use oxc_syntax::{
+    node::NodeId,
+    scope::{ScopeFlags, ScopeId},
+    symbol::SymbolId,
+};
+
+use super::{
+    BambooBinding, CxConditions, CxScope, FoldEntrypoints, ModuleFacts, ModuleStyle,
+    argument_values, classify_callee, collect_bamboo_bindings,
+    condition::{plain_read, runs_nothing},
+    cx_argument, cx_expression, cx_leaf,
+    exact::{Exactness, unwrap},
+    forget_conditions, imported_recipe_bindings, is_raw_callee, module_export_name, named_styles,
+    shadowed_at, style_definitions,
+};
+use crate::cache::SharedCache;
+use crate::evaluator::{FileEvaluator, ProjectEvaluator, normalize_path};
+use crate::fold::model::{
+    FoldCall, FoldCondition, FoldCxArgument, FoldImportedStyle, FoldInline, FoldInlineAttribute,
+    FoldSpan,
+};
+use crate::offsets::Utf16;
+
+/// The name a module's anonymous default export is kept under.
+const DEFAULT: &str = "*default*";
+
+/// Components nest no deeper than this, which a component rendering itself would.
+const DEPTH: u32 = 16;
+
+/// A primitive, as a component writes one or an element passes one.
+#[derive(Clone, PartialEq)]
+enum Lit {
+    Str(String),
+    Num(f64),
+    Bool(bool),
+    Null,
+    Undefined,
+}
+
+impl Lit {
+    fn truthy(&self) -> bool {
+        match self {
+            Lit::Str(value) => !value.is_empty(),
+            Lit::Num(value) => *value != 0.0 && !value.is_nan(),
+            Lit::Bool(value) => *value,
+            Lit::Null | Lit::Undefined => false,
+        }
+    }
+
+    fn nullish(&self) -> bool {
+        matches!(self, Lit::Null | Lit::Undefined)
+    }
+
+    /// `===`: `0 === -0`, and no `NaN` is ever written here.
+    fn strictly_equals(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Lit::Str(a), Lit::Str(b)) => a == b,
+            (Lit::Num(a), Lit::Num(b)) => a == b,
+            (Lit::Bool(a), Lit::Bool(b)) => a == b,
+            (Lit::Null, Lit::Null) | (Lit::Undefined, Lit::Undefined) => true,
+            _ => false,
+        }
+    }
+
+    /// As `FoldCondition::literal` writes it, so a condition the element asks and one the
+    /// component asks compare their literals as text alike.
+    fn key(&self) -> String {
+        match self {
+            Lit::Str(value) => serde_json::Value::from(value.as_str()).to_string(),
+            Lit::Num(value) => crate::evaluator::js_number_string(*value),
+            Lit::Bool(value) => value.to_string(),
+            Lit::Null => "null".into(),
+            Lit::Undefined => "undefined".into(),
+        }
+    }
+
+    /// As code, `undefined` as `void 0`, which no binding at the element can shadow.
+    fn source(&self) -> String {
+        match self {
+            Lit::Undefined => "void 0".into(),
+            Lit::Num(value) if *value < 0.0 => format!("({})", self.key()),
+            _ => self.key(),
+        }
+    }
+}
+
+/// A primitive written as one: a string with no lone surrogate, a finite number, negated or not,
+/// `true`, `false`, `null`, and the global `undefined`.
+fn literal_of(expression: &Expression<'_>, scoping: &Scoping) -> Option<Lit> {
+    match unwrap(expression) {
+        Expression::StringLiteral(literal) if !literal.lone_surrogates => {
+            Some(Lit::Str(literal.value.to_string()))
+        }
+        Expression::TemplateLiteral(template)
+            if template.expressions.is_empty()
+                && template.quasis.iter().all(|quasi| !quasi.lone_surrogates) =>
+        {
+            template
+                .single_quasi()
+                .map(|value| Lit::Str(value.to_string()))
+        }
+        Expression::NumericLiteral(literal) if literal.value.is_finite() => {
+            Some(Lit::Num(literal.value))
+        }
+        Expression::UnaryExpression(unary) if unary.operator == UnaryOperator::UnaryNegation => {
+            match unwrap(&unary.argument) {
+                Expression::NumericLiteral(literal) if literal.value.is_finite() => {
+                    Some(Lit::Num(-literal.value))
+                }
+                _ => None,
+            }
+        }
+        Expression::BooleanLiteral(literal) => Some(Lit::Bool(literal.value)),
+        Expression::NullLiteral(_) => Some(Lit::Null),
+        Expression::Identifier(identifier)
+            if identifier.name == "undefined"
+                && identifier.reference_id.get().is_some_and(|reference| {
+                    scoping.get_reference(reference).symbol_id().is_none()
+                }) =>
+        {
+            Some(Lit::Undefined)
+        }
+        _ => None,
+    }
+}
+
+fn resolve(scoping: &Scoping, identifier: &IdentifierReference<'_>) -> Option<SymbolId> {
+    identifier
+        .reference_id
+        .get()
+        .and_then(|reference| scoping.get_reference(reference).symbol_id())
+}
+
+/// A condition over literals and `L`s, with nothing to run but the reads it makes: a prop's name
+/// in a component, what the element passes for it once written out.
+#[derive(Clone)]
+enum Test<L> {
+    Lit(Lit),
+    Leaf(L),
+    Not(Box<Test<L>>),
+    /// `===`, or `!==` where `true`.
+    Equal(Box<Test<L>>, Box<Test<L>>, bool),
+    Logical(LogicalOperator, Box<Test<L>>, Box<Test<L>>),
+    Choice(Box<Test<L>>, Box<Test<L>>, Box<Test<L>>),
+}
+
+impl<L> Test<L> {
+    /// The same condition, every answer the literals in it give decided.
+    fn simplified(self) -> Self {
+        match self {
+            Test::Not(value) => match value.simplified() {
+                Test::Lit(value) => Test::Lit(Lit::Bool(!value.truthy())),
+                value => Test::Not(Box::new(value)),
+            },
+            Test::Equal(left, right, negated) => match (left.simplified(), right.simplified()) {
+                (Test::Lit(left), Test::Lit(right)) => {
+                    Test::Lit(Lit::Bool(left.strictly_equals(&right) != negated))
+                }
+                (left, right) => Test::Equal(Box::new(left), Box::new(right), negated),
+            },
+            Test::Logical(operator, left, right) => {
+                let left = left.simplified();
+                match (&left, operator) {
+                    (Test::Lit(value), LogicalOperator::And) if value.truthy() => {
+                        right.simplified()
+                    }
+                    (Test::Lit(value), LogicalOperator::Or) if !value.truthy() => {
+                        right.simplified()
+                    }
+                    (Test::Lit(value), LogicalOperator::Coalesce) if value.nullish() => {
+                        right.simplified()
+                    }
+                    (Test::Lit(_), _) => left,
+                    _ => Test::Logical(operator, Box::new(left), Box::new(right.simplified())),
+                }
+            }
+            Test::Choice(test, consequent, alternate) => match test.simplified() {
+                Test::Lit(value) if value.truthy() => consequent.simplified(),
+                Test::Lit(_) => alternate.simplified(),
+                test => Test::Choice(
+                    Box::new(test),
+                    Box::new(consequent.simplified()),
+                    Box::new(alternate.simplified()),
+                ),
+            },
+            other => other,
+        }
+    }
+}
+
+/// How a component takes its props.
+enum Shape {
+    /// It takes none.
+    None,
+    /// `(props)`, read as `props.key`.
+    Object,
+    /// `({ key, other = 'a', ...rest })`: each key it names, with its default.
+    Destructured {
+        keys: Vec<(String, Option<Lit>)>,
+        rest: bool,
+    },
+}
+
+enum Tag {
+    Intrinsic(String),
+    /// A binding of the module declaring the component: another component, or one it does not
+    /// write out.
+    Named(String),
+}
+
+enum Value {
+    Lit(Lit),
+    /// A string the JSX writes with an entity in it, `"a &amp; b"`: copied as it is written.
+    Text(String),
+    Prop(String),
+}
+
+enum Attribute {
+    Value {
+        name: String,
+        value: Value,
+    },
+    /// `className={cx(base, className)}`: what the class composes.
+    Class {
+        name: String,
+        parts: Vec<Part>,
+    },
+    /// `{...rest}`, every prop the component does not name.
+    Rest,
+}
+
+/// One argument of a class as `cx()` reads it, in the module declaring the component.
+enum Part {
+    /// An exact style, with the modules it was read from besides the one declaring it.
+    Style(Arc<ModuleStyle>, Arc<[String]>),
+    Literal(String),
+    Prop(String),
+    When(Test<String>, Vec<Part>),
+    Choose(Test<String>, Vec<Part>, Vec<Part>),
+}
+
+/// A component the fold can write out where it is used. See the module.
+pub(super) struct Component {
+    shape: Shape,
+    tag: Tag,
+    attributes: Vec<Attribute>,
+    /// The element renders the `children` prop where its children are.
+    children: bool,
+    /// The element, in the module declaring the component.
+    root: Span,
+}
+
+/// What a component's parameter binds: the destructured names, by symbol, or the props object.
+#[derive(Default)]
+struct Props {
+    keys: HashMap<SymbolId, String>,
+    object: Option<SymbolId>,
+    rest: Option<SymbolId>,
+}
+
+impl Props {
+    /// The prop `expression` reads, if it is a read of one: `size`, or `props.size`.
+    fn prop(&self, expression: &Expression<'_>, scoping: &Scoping) -> Option<String> {
+        match unwrap(expression) {
+            Expression::Identifier(identifier) => {
+                self.keys.get(&resolve(scoping, identifier)?).cloned()
+            }
+            Expression::StaticMemberExpression(member) if !member.optional => {
+                let Expression::Identifier(object) = unwrap(&member.object) else {
+                    return None;
+                };
+                (resolve(scoping, object)? == self.object?)
+                    .then(|| member.property.name.to_string())
+            }
+            _ => None,
+        }
+    }
+}
+
+/// An exact style, with the modules it was read from besides the one declaring it.
+type StyleRead = (Arc<ModuleStyle>, Arc<[String]>);
+
+/// A component declared at module scope, by its name there.
+pub(super) struct Declared {
+    pub name: String,
+    pub symbol: Option<SymbolId>,
+    pub component: Arc<Component>,
+}
+
+/// Reads the components a module declares.
+pub(super) struct Reader<'r, 'a, 'p, 's, 'e> {
+    pub facts: &'r ModuleFacts<'a>,
+    pub bindings: &'r HashMap<SymbolId, BambooBinding>,
+    pub entrypoints: &'r FoldEntrypoints<'e>,
+    pub evaluator: &'r mut FileEvaluator<'a, 'p, 's>,
+    /// Module-scope style bindings: the call, its kind and its callee.
+    pub styles: HashMap<SymbolId, (&'a CallExpression<'a>, String, String)>,
+    /// Imported style bindings, with the modules each was read from.
+    pub imported: HashMap<SymbolId, StyleRead>,
+    pub evaluated: HashMap<SymbolId, Option<StyleRead>>,
+}
+
+impl<'a> Reader<'_, 'a, '_, '_, '_> {
+    pub(super) fn components(&mut self) -> Vec<Declared> {
+        let program = self.facts.program;
+        let mut declared = Vec::new();
+        for statement in &program.body {
+            match statement {
+                Statement::VariableDeclaration(declaration) => {
+                    self.constants(declaration, &mut declared);
+                }
+                Statement::FunctionDeclaration(function) => {
+                    self.declaration(function, &mut declared);
+                }
+                Statement::ExportDeclaration(export) => match &export.declaration {
+                    Declaration::VariableDeclaration(declaration) => {
+                        self.constants(declaration, &mut declared);
+                    }
+                    Declaration::FunctionDeclaration(function) => {
+                        self.declaration(function, &mut declared);
+                    }
+                    _ => {}
+                },
+                Statement::ExportDefaultDeclaration(export) => match &export.declaration {
+                    ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
+                        if function.id.is_some() {
+                            self.declaration(function, &mut declared);
+                        } else if let Some(component) = self.function(function) {
+                            declared.push(Declared {
+                                name: DEFAULT.into(),
+                                symbol: None,
+                                component: Arc::new(component),
+                            });
+                        }
+                    }
+                    kind => {
+                        if let Some(expression) = kind.as_expression()
+                            && let Some(component) = self.expression(expression)
+                        {
+                            declared.push(Declared {
+                                name: DEFAULT.into(),
+                                symbol: None,
+                                component: Arc::new(component),
+                            });
+                        }
+                    }
+                },
+                _ => {}
+            }
+        }
+        declared
+    }
+
+    fn constants(&mut self, declaration: &'a VariableDeclaration<'a>, out: &mut Vec<Declared>) {
+        if declaration.kind != VariableDeclarationKind::Const || declaration.declare {
+            return;
+        }
+        for declarator in &declaration.declarations {
+            let BindingPattern::BindingIdentifier(id) = &declarator.id else {
+                continue;
+            };
+            let (Some(init), Some(symbol)) = (&declarator.init, id.symbol_id.get()) else {
+                continue;
+            };
+            if !component_name(&id.name) || !self.unwritten(symbol) {
+                continue;
+            }
+            if let Some(component) = self.expression(init) {
+                out.push(Declared {
+                    name: id.name.to_string(),
+                    symbol: Some(symbol),
+                    component: Arc::new(component),
+                });
+            }
+        }
+    }
+
+    fn declaration(&mut self, function: &'a Function<'a>, out: &mut Vec<Declared>) {
+        let Some(id) = &function.id else { return };
+        let Some(symbol) = id.symbol_id.get() else {
+            return;
+        };
+        if !component_name(&id.name) || !self.unwritten(symbol) {
+            return;
+        }
+        if let Some(component) = self.function(function) {
+            out.push(Declared {
+                name: id.name.to_string(),
+                symbol: Some(symbol),
+                component: Arc::new(component),
+            });
+        }
+    }
+
+    /// Nothing writes the binding after its declaration, nor gives the component the
+    /// `defaultProps` an element would be rendered with.
+    fn unwritten(&self, symbol: SymbolId) -> bool {
+        let semantic = self.facts.semantic;
+        let scoping = semantic.scoping();
+        !scoping.symbol_is_mutated(symbol)
+            && !scoping.get_resolved_references(symbol).any(|reference| {
+                matches!(
+                    semantic.nodes().parent_kind(reference.node_id()),
+                    AstKind::StaticMemberExpression(member) if member.property.name == "defaultProps"
+                )
+            })
+    }
+
+    fn expression(&mut self, expression: &'a Expression<'a>) -> Option<Component> {
+        match unwrap(expression) {
+            Expression::ArrowFunctionExpression(arrow) => self.arrow(arrow),
+            Expression::FunctionExpression(function) => self.function(function),
+            _ => None,
+        }
+    }
+
+    fn arrow(&mut self, arrow: &'a ArrowFunctionExpression<'a>) -> Option<Component> {
+        if arrow.r#async {
+            return None;
+        }
+        let root = match &arrow.body {
+            ArrowFunctionBody::FunctionBody(body) => returned(body)?,
+            body => element_of(body.as_expression()?)?,
+        };
+        self.template(&arrow.params, root)
+    }
+
+    fn function(&mut self, function: &'a Function<'a>) -> Option<Component> {
+        if function.r#async || function.generator || function.this_param.is_some() {
+            return None;
+        }
+        self.template(&function.params, returned(function.body.as_ref()?)?)
+    }
+
+    fn template(
+        &mut self,
+        params: &'a FormalParameters<'a>,
+        root: &'a JSXElement<'a>,
+    ) -> Option<Component> {
+        let scoping = self.facts.semantic.scoping();
+        if params.rest.is_some() || params.items.len() > 1 {
+            return None;
+        }
+        let mut props = Props::default();
+        let shape = match params.items.first() {
+            None => Shape::None,
+            Some(parameter) => {
+                if parameter.initializer.is_some() || !parameter.decorators.is_empty() {
+                    return None;
+                }
+                match &parameter.pattern {
+                    BindingPattern::BindingIdentifier(id) => {
+                        props.object = Some(id.symbol_id.get()?);
+                        Shape::Object
+                    }
+                    BindingPattern::ObjectPattern(pattern) => {
+                        let mut keys = Vec::new();
+                        for property in &pattern.properties {
+                            if property.computed {
+                                return None;
+                            }
+                            let key = property.key.static_name()?.into_owned();
+                            let (id, default) = match &property.value {
+                                BindingPattern::BindingIdentifier(id) => (id, None),
+                                BindingPattern::AssignmentPattern(assignment) => {
+                                    let BindingPattern::BindingIdentifier(id) = &assignment.left
+                                    else {
+                                        return None;
+                                    };
+                                    let default = literal_of(&assignment.right, scoping)?;
+                                    (id, (default != Lit::Undefined).then_some(default))
+                                }
+                                _ => return None,
+                            };
+                            props.keys.insert(id.symbol_id.get()?, key.clone());
+                            keys.push((key, default));
+                        }
+                        if let Some(rest) = &pattern.rest {
+                            let BindingPattern::BindingIdentifier(id) = &rest.argument else {
+                                return None;
+                            };
+                            props.rest = Some(id.symbol_id.get()?);
+                        }
+                        Shape::Destructured {
+                            keys,
+                            rest: pattern.rest.is_some(),
+                        }
+                    }
+                    _ => return None,
+                }
+            }
+        };
+        let opening = &root.opening_element;
+        if opening.type_arguments.is_some() {
+            return None;
+        }
+        let tag = match &opening.name {
+            JSXElementName::Identifier(identifier) => Tag::Intrinsic(identifier.name.to_string()),
+            JSXElementName::IdentifierReference(reference) => {
+                // A binding of the module: one bound in the function is the caller's to choose.
+                let symbol = resolve(scoping, reference)?;
+                if scoping.symbol_scope_id(symbol) != scoping.root_scope_id() {
+                    return None;
+                }
+                Tag::Named(reference.name.to_string())
+            }
+            _ => return None,
+        };
+        let mut attributes = Vec::new();
+        for item in &opening.attributes {
+            attributes.push(self.attribute(item, &props)?);
+        }
+        let children = children_of(root, &props, scoping)?;
+        Some(Component {
+            shape,
+            tag,
+            attributes,
+            children,
+            root: root.span,
+        })
+    }
+
+    fn attribute(&mut self, item: &'a JSXAttributeItem<'a>, props: &Props) -> Option<Attribute> {
+        let scoping = self.facts.semantic.scoping();
+        let attribute = match item {
+            JSXAttributeItem::SpreadAttribute(spread) => {
+                let Expression::Identifier(identifier) = unwrap(&spread.argument) else {
+                    return None;
+                };
+                return (resolve(scoping, identifier)? == props.rest?).then_some(Attribute::Rest);
+            }
+            JSXAttributeItem::Attribute(attribute) => attribute,
+        };
+        let JSXAttributeName::Identifier(name) = &attribute.name else {
+            return None;
+        };
+        let name = name.name.to_string();
+        if matches!(name.as_str(), "key" | "ref" | "children") {
+            return None;
+        }
+        let value = match &attribute.value {
+            None => Value::Lit(Lit::Bool(true)),
+            Some(JSXAttributeValue::StringLiteral(literal)) => {
+                if literal.value.contains('&') || literal.lone_surrogates {
+                    Value::Text(literal.span.source_text(self.facts.source).to_string())
+                } else {
+                    Value::Lit(Lit::Str(literal.value.to_string()))
+                }
+            }
+            Some(JSXAttributeValue::ExpressionContainer(container)) => {
+                let expression = container.expression.as_expression()?;
+                if let Some(key) = props.prop(expression, scoping) {
+                    Value::Prop(key)
+                } else if let Some(value) = literal_of(expression, scoping) {
+                    Value::Lit(value)
+                } else if matches!(name.as_str(), "className" | "class") {
+                    let parts = self.class(expression, props)?;
+                    return Some(Attribute::Class { name, parts });
+                } else {
+                    return None;
+                }
+            }
+            Some(_) => return None,
+        };
+        Some(Attribute::Value { name, value })
+    }
+
+    /// A class, as the arguments of the `cx()` composing it, or as the one argument it is.
+    fn class(&mut self, expression: &'a Expression<'a>, props: &Props) -> Option<Vec<Part>> {
+        match unwrap(expression) {
+            Expression::CallExpression(call) if self.composes(call) => self.arguments(call, props),
+            _ => self.part(expression, props),
+        }
+    }
+
+    fn arguments(&mut self, call: &'a CallExpression<'a>, props: &Props) -> Option<Vec<Part>> {
+        let mut parts = Vec::new();
+        for argument in &call.arguments {
+            parts.extend(self.part(argument.as_expression()?, props)?);
+        }
+        Some(parts)
+    }
+
+    /// `cx(…)`, through an import of the css entrypoint.
+    fn composes(&self, call: &CallExpression<'_>) -> bool {
+        let scoping = self.facts.semantic.scoping();
+        !is_raw_callee(&call.callee)
+            && classify_callee(&call.callee, scoping, self.bindings, self.entrypoints)
+                .is_some_and(|(kind, _, property)| kind == "cx" && property.is_none())
+    }
+
+    fn part(&mut self, expression: &'a Expression<'a>, props: &Props) -> Option<Vec<Part>> {
+        let scoping = self.facts.semantic.scoping();
+        if let Some(key) = props.prop(expression, scoping) {
+            return Some(vec![Part::Prop(key)]);
+        }
+        if let Some(value) = literal_of(expression, scoping) {
+            // `cx` takes a string and skips everything else.
+            return Some(match value {
+                Lit::Str(value) if !value.is_empty() => vec![Part::Literal(value)],
+                _ => Vec::new(),
+            });
+        }
+        match unwrap(expression) {
+            Expression::Identifier(identifier) => {
+                let (style, read) = self.style(resolve(scoping, identifier)?)?;
+                Some(vec![Part::Style(style, read)])
+            }
+            Expression::LogicalExpression(logical) if logical.operator == LogicalOperator::And => {
+                let test = test_of(&logical.left, props, scoping)?;
+                Some(vec![Part::When(test, self.part(&logical.right, props)?)])
+            }
+            Expression::ConditionalExpression(conditional) => {
+                let test = test_of(&conditional.test, props, scoping)?;
+                Some(vec![Part::Choose(
+                    test,
+                    self.part(&conditional.consequent, props)?,
+                    self.part(&conditional.alternate, props)?,
+                )])
+            }
+            Expression::ArrayExpression(array) => {
+                let mut parts = Vec::new();
+                for element in &array.elements {
+                    if element.is_elision() {
+                        continue;
+                    }
+                    parts.extend(self.part(element.as_expression()?, props)?);
+                }
+                Some(parts)
+            }
+            Expression::CallExpression(call) if self.composes(call) => self.arguments(call, props),
+            Expression::CallExpression(call) => {
+                if is_raw_callee(&call.callee) {
+                    return None;
+                }
+                let (kind, callee, property) =
+                    classify_callee(&call.callee, scoping, self.bindings, self.entrypoints)?;
+                if property.is_some() || !((kind == "css" && callee == "css") || kind == "pattern")
+                {
+                    return None;
+                }
+                let style = self.evaluate(call, kind, callee)?;
+                Some(vec![Part::Style(style, Arc::from(Vec::new()))])
+            }
+            _ => None,
+        }
+    }
+
+    /// The style a module-scope binding holds, here or imported, where the build knows it exactly.
+    fn style(&mut self, symbol: SymbolId) -> Option<StyleRead> {
+        if let Some(found) = self.evaluated.get(&symbol) {
+            return found.clone();
+        }
+        let found = match self.styles.get(&symbol).cloned() {
+            Some((call, kind, callee)) => self
+                .evaluate(call, kind, callee)
+                .map(|style| (style, Arc::from(Vec::new()))),
+            None => self.imported.get(&symbol).cloned(),
+        };
+        self.evaluated.insert(symbol, found.clone());
+        found
+    }
+
+    /// A style call, judged as the module's own fold judges it: every argument exact, and a
+    /// nullish one only where `css()` drops it.
+    fn evaluate(
+        &mut self,
+        call: &'a CallExpression<'a>,
+        kind: String,
+        callee: String,
+    ) -> Option<Arc<ModuleStyle>> {
+        let (data, _, _) = argument_values(self.evaluator, call);
+        let drops_nullish = kind == "css" && call.arguments.len() == 1;
+        let exact = call.arguments.iter().all(|argument| {
+            argument.as_expression().is_some_and(|expression| {
+                Exactness {
+                    evaluator: &mut *self.evaluator,
+                    drops_nullish,
+                }
+                .check(expression)
+            })
+        });
+        exact.then(|| Arc::new(ModuleStyle { kind, callee, data }))
+    }
+}
+
+/// React and Solid read a capitalized name as a component; anything else is an intrinsic tag.
+fn component_name(name: &str) -> bool {
+    name.starts_with(|first: char| !first.is_ascii_lowercase())
+}
+
+fn returned<'a>(body: &'a FunctionBody<'a>) -> Option<&'a JSXElement<'a>> {
+    if !body.directives.is_empty() {
+        return None;
+    }
+    let [Statement::ReturnStatement(statement)] = body.statements.as_slice() else {
+        return None;
+    };
+    element_of(statement.argument.as_ref()?)
+}
+
+fn element_of<'a>(expression: &'a Expression<'a>) -> Option<&'a JSXElement<'a>> {
+    match unwrap(expression) {
+        Expression::JSXElement(element) => Some(element),
+        _ => None,
+    }
+}
+
+/// Text JSX drops: whitespace holding a line break.
+fn blank(text: &str) -> bool {
+    text.contains('\n') && text.chars().all(char::is_whitespace)
+}
+
+/// Whether the element renders the `children` prop, its only child; `None` where it renders
+/// anything else.
+fn children_of(root: &JSXElement<'_>, props: &Props, scoping: &Scoping) -> Option<bool> {
+    let mut renders = false;
+    for child in &root.children {
+        match child {
+            JSXChild::Text(text) if blank(&text.value) => {}
+            JSXChild::ExpressionContainer(container) => {
+                // `{/* … */}` renders nothing.
+                let Some(expression) = container.expression.as_expression() else {
+                    continue;
+                };
+                if renders || props.prop(expression, scoping).as_deref() != Some("children") {
+                    return None;
+                }
+                renders = true;
+            }
+            _ => return None,
+        }
+    }
+    Some(renders)
+}
+
+fn test_of(expression: &Expression<'_>, props: &Props, scoping: &Scoping) -> Option<Test<String>> {
+    if let Some(key) = props.prop(expression, scoping) {
+        return Some(Test::Leaf(key));
+    }
+    if let Some(value) = literal_of(expression, scoping) {
+        return Some(Test::Lit(value));
+    }
+    let test = |expression| test_of(expression, props, scoping).map(Box::new);
+    Some(match unwrap(expression) {
+        Expression::UnaryExpression(unary) if unary.operator == UnaryOperator::LogicalNot => {
+            Test::Not(test(&unary.argument)?)
+        }
+        Expression::BinaryExpression(binary)
+            if matches!(
+                binary.operator,
+                BinaryOperator::StrictEquality | BinaryOperator::StrictInequality
+            ) =>
+        {
+            Test::Equal(
+                test(&binary.left)?,
+                test(&binary.right)?,
+                binary.operator == BinaryOperator::StrictInequality,
+            )
+        }
+        Expression::LogicalExpression(logical) => Test::Logical(
+            logical.operator,
+            test(&logical.left)?,
+            test(&logical.right)?,
+        ),
+        Expression::ConditionalExpression(conditional) => Test::Choice(
+            test(&conditional.test)?,
+            test(&conditional.consequent)?,
+            test(&conditional.alternate)?,
+        ),
+        _ => return None,
+    })
+}
+
+/// A module's components, and how its names reach other modules.
+pub(super) struct Module {
+    /// As the project resolves from it.
+    file: String,
+    components: HashMap<String, Arc<Component>>,
+    /// Local name → specifier and the name imported, `default` for a default import.
+    imports: HashMap<String, (String, String)>,
+    /// Export name → the local name it exports.
+    exports: HashMap<String, String>,
+    /// Export name → specifier and the name there, for `export { a as b } from`.
+    forwarded: HashMap<String, (String, String)>,
+    stars: Vec<String>,
+    /// Modules the components' styles were read from.
+    reads: Vec<String>,
+    /// The module whose elements are written out, where a component it does not write out can
+    /// still be named.
+    consumer: bool,
+}
+
+/// Import and export names of `program`, as `Module` holds them.
+type Table = (
+    HashMap<String, (String, String)>,
+    HashMap<String, String>,
+    HashMap<String, (String, String)>,
+    Vec<String>,
+);
+
+fn table(program: &Program<'_>) -> Table {
+    let mut imports = HashMap::new();
+    let mut exports = HashMap::new();
+    let mut forwarded = HashMap::new();
+    let mut stars = Vec::new();
+    for statement in &program.body {
+        match statement {
+            Statement::ImportDeclaration(declaration) if !declaration.import_kind.is_type() => {
+                let source = declaration.source.value.to_string();
+                for specifier in declaration.specifiers.iter().flatten() {
+                    match specifier {
+                        ImportDeclarationSpecifier::ImportSpecifier(named)
+                            if !named.import_kind.is_type() =>
+                        {
+                            imports.insert(
+                                named.local.name.to_string(),
+                                (source.clone(), named.imported.name().to_string()),
+                            );
+                        }
+                        ImportDeclarationSpecifier::ImportDefaultSpecifier(default) => {
+                            imports.insert(
+                                default.local.name.to_string(),
+                                (source.clone(), "default".into()),
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Statement::ExportDeclaration(export)
+                if !crate::evaluator::erased(&export.declaration) =>
+            {
+                match &export.declaration {
+                    Declaration::VariableDeclaration(declaration) => {
+                        for declarator in &declaration.declarations {
+                            for id in declarator.id.get_binding_identifiers() {
+                                exports.insert(id.name.to_string(), id.name.to_string());
+                            }
+                        }
+                    }
+                    Declaration::FunctionDeclaration(function) => {
+                        if let Some(id) = &function.id {
+                            exports.insert(id.name.to_string(), id.name.to_string());
+                        }
+                    }
+                    Declaration::ClassDeclaration(class) => {
+                        if let Some(id) = &class.id {
+                            exports.insert(id.name.to_string(), id.name.to_string());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Statement::ExportNamedDeclaration(export) if !export.export_kind.is_type() => {
+                for specifier in &export.specifiers {
+                    if !specifier.export_kind.is_type() {
+                        exports.insert(
+                            module_export_name(&specifier.exported),
+                            module_export_name(&specifier.local),
+                        );
+                    }
+                }
+            }
+            Statement::ExportFromDeclaration(export) if !export.export_kind.is_type() => {
+                for specifier in &export.specifiers {
+                    if !specifier.export_kind.is_type() {
+                        forwarded.insert(
+                            module_export_name(&specifier.exported),
+                            (
+                                export.source.value.to_string(),
+                                module_export_name(&specifier.local),
+                            ),
+                        );
+                    }
+                }
+            }
+            Statement::ExportAllDeclaration(export)
+                if export.exported.is_none() && !export.export_kind.is_type() =>
+            {
+                stars.push(export.source.value.to_string());
+            }
+            Statement::ExportAllDeclaration(export) if !export.export_kind.is_type() => {
+                // `export * as ns`: a name, but no component.
+                if let Some(exported) = &export.exported {
+                    exports.insert(module_export_name(exported), String::new());
+                }
+            }
+            Statement::ExportDefaultDeclaration(export) => {
+                let local = match &export.declaration {
+                    ExportDefaultDeclarationKind::FunctionDeclaration(function) => function
+                        .id
+                        .as_ref()
+                        .map_or_else(|| DEFAULT.to_string(), |id| id.name.to_string()),
+                    ExportDefaultDeclarationKind::ClassDeclaration(class) => class
+                        .id
+                        .as_ref()
+                        .map_or_else(|| DEFAULT.to_string(), |id| id.name.to_string()),
+                    kind => match kind.as_expression().map(unwrap) {
+                        Some(Expression::Identifier(identifier)) => identifier.name.to_string(),
+                        _ => DEFAULT.to_string(),
+                    },
+                };
+                exports.insert("default".into(), local);
+            }
+            _ => {}
+        }
+    }
+    (imports, exports, forwarded, stars)
+}
+
+/// One module's components, keyed by project fingerprint and path, with the files they read.
+type ModuleEntry = (Option<Arc<Module>>, Vec<(String, Option<u64>)>);
+static MODULE_COMPONENTS_CACHE: SharedCache<(u64, String), ModuleEntry> = SharedCache::new();
+
+pub(super) fn poison_caches() {
+    MODULE_COMPONENTS_CACHE.poison();
+}
+
+pub(super) fn cache_hits() -> u64 {
+    MODULE_COMPONENTS_CACHE.hits()
+}
+
+fn module(
+    project: &ProjectEvaluator<'_>,
+    file: &str,
+    entrypoints: &FoldEntrypoints<'_>,
+    memo: &mut HashMap<String, Option<Arc<Module>>>,
+) -> Option<Arc<Module>> {
+    let key = normalize_path(file);
+    if let Some(found) = memo.get(&key) {
+        return found.clone();
+    }
+    // Across native calls: every module importing a component reads its module, and the module
+    // the component renders, again.
+    let global = (project.fingerprint(), key.clone());
+    if let Some((found, witnesses)) = MODULE_COMPONENTS_CACHE.get(&global)
+        && project.witnesses_hold(&witnesses)
+    {
+        project.rewitness(&witnesses);
+        memo.insert(key, found.clone());
+        return found;
+    }
+    let (found, witnesses) =
+        project.witnessed(|| module_uncached(project, file, entrypoints).map(Arc::new));
+    MODULE_COMPONENTS_CACHE.insert(global, (found.clone(), witnesses));
+    memo.insert(key, found.clone());
+    found
+}
+
+fn module_uncached(
+    project: &ProjectEvaluator<'_>,
+    file: &str,
+    entrypoints: &FoldEntrypoints<'_>,
+) -> Option<Module> {
+    let text = project.module_text(file)?;
+    let allocator = Allocator::default();
+    let parsed = crate::evaluator::parse_source(&allocator, &text, file);
+    if parsed.panicked || !parsed.diagnostics.is_empty() {
+        return None;
+    }
+    let semantic = SemanticBuilder::new_compiler()
+        .with_build_nodes(true)
+        .build(&parsed.program)
+        .semantic;
+    let facts = ModuleFacts {
+        source: &text,
+        semantic: &semantic,
+        program: &parsed.program,
+    };
+    let (imports, exports, forwarded, stars) = table(&parsed.program);
+    let bindings = collect_bamboo_bindings(&parsed.program, entrypoints);
+    let (components, reads) = project.capture(|| {
+        let scoping = semantic.scoping();
+        let root = scoping.root_scope_id();
+        let (_, imported_styles) =
+            imported_recipe_bindings(project, file, &parsed.program, entrypoints);
+        let mut evaluator = FileEvaluator::new(file, project, &semantic, &parsed.program);
+        let styles = style_definitions(&facts, &bindings, entrypoints)
+            .into_iter()
+            .filter_map(|definition| {
+                scoping
+                    .get_binding(root, definition.name.as_str().into())
+                    .map(|symbol| {
+                        (
+                            symbol,
+                            (definition.call, definition.kind, definition.callee),
+                        )
+                    })
+            })
+            .collect();
+        let imported = imported_styles
+            .into_iter()
+            .filter_map(|style| {
+                scoping
+                    .get_binding(root, style.local.as_str().into())
+                    .map(|symbol| (symbol, (style.style, Arc::from(style.dependencies))))
+            })
+            .collect();
+        let mut reader = Reader {
+            facts: &facts,
+            bindings: &bindings,
+            entrypoints,
+            evaluator: &mut evaluator,
+            styles,
+            imported,
+            evaluated: HashMap::new(),
+        };
+        reader
+            .components()
+            .into_iter()
+            .map(|declared| (declared.name, declared.component))
+            .collect::<HashMap<_, _>>()
+    });
+    Some(Module {
+        file: file.to_string(),
+        components,
+        imports,
+        exports,
+        forwarded,
+        stars,
+        reads,
+        consumer: false,
+    })
+}
+
+/// The consumer's own module, for resolving what its components render.
+pub(super) fn consumer(file: &str, program: &Program<'_>, declared: &[Declared]) -> Arc<Module> {
+    let (imports, ..) = table(program);
+    Arc::new(Module {
+        file: file.to_string(),
+        components: declared
+            .iter()
+            .map(|declared| (declared.name.clone(), declared.component.clone()))
+            .collect(),
+        imports,
+        exports: HashMap::new(),
+        forwarded: HashMap::new(),
+        stars: Vec::new(),
+        reads: Vec::new(),
+        consumer: true,
+    })
+}
+
+/// What a name a module binds renders as.
+enum Target {
+    /// A component the fold writes out, the module declaring it, and the modules reaching it read.
+    Component(Arc<Component>, Arc<Module>, Vec<String>),
+    /// A binding the module declares that is no such component.
+    Opaque,
+}
+
+/// What an element passes a component, or a component the one it renders.
+#[derive(Clone)]
+enum Flow {
+    /// What the element writes for an attribute, by index.
+    Site(usize),
+    Lit(Lit),
+    /// An attribute a component writes as text, `"a &amp; b"`.
+    Text(String),
+    /// A class, composed so far.
+    Class(Vec<Item>),
+    /// What the element holds between its tags.
+    Children,
+    /// What the element writes for an attribute where it is not `undefined`, and a default where
+    /// it is, as destructuring gives it.
+    Defaulted(usize, Lit),
+}
+
+/// What the written-out element reads of what its element writes.
+#[derive(Clone)]
+enum Read {
+    Site(usize),
+    Defaulted(usize, Lit),
+}
+
+/// One argument of the written-out class.
+#[derive(Clone)]
+enum Item {
+    Style(Arc<ModuleStyle>, Arc<[String]>),
+    Literal(String),
+    Site(usize),
+    When(Test<Read>, Vec<Item>),
+    Choose(Test<Read>, Vec<Item>, Vec<Item>),
+}
+
+/// An attribute of the element, as written.
+struct Site<'a> {
+    name: String,
+    /// The attribute with the whitespace before it, which goes with it where it is removed.
+    removal: Span,
+    /// The value as written, `{…}` or `"…"`, empty for a shorthand.
+    value: String,
+    expression: Option<&'a Expression<'a>>,
+    /// The value, where it is written as one.
+    lit: Option<Lit>,
+    /// A string the JSX writes with an entity in it, which means what it does only in JSX.
+    entity: bool,
+    /// What evaluating it can do. See `Effects`.
+    inert: bool,
+    calls: bool,
+    bamboo: bool,
+    jsx: bool,
+    /// What it reads, where it is a read alone: `size`, `props.size`.
+    plain: Option<String>,
+}
+
+impl Site<'_> {
+    fn text(&self, source: &str) -> String {
+        self.expression
+            .map(|expression| expression.span().source_text(source).to_string())
+            .unwrap_or_default()
+    }
+}
+
+/// What evaluating an expression the element writes can do, outside any function it creates.
+struct Effects<'v> {
+    utf16: &'v Utf16,
+    /// Calls of Bamboo's, by span, which the fold compiles or leaves as pure as they are.
+    bamboo_calls: &'v HashSet<(u32, u32)>,
+    /// Anything else that runs code: a call, `new`, a tagged template, a write, `await`, `yield`,
+    /// `delete`, a class.
+    calls: bool,
+    bamboo: bool,
+    jsx: bool,
+}
+
+impl<'a> Visit<'a> for Effects<'_> {
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        let span = self.utf16.span(call.span);
+        if self.bamboo_calls.contains(&(span.start, span.end)) {
+            self.bamboo = true;
+        } else {
+            self.calls = true;
+        }
+        walk::walk_call_expression(self, call);
+    }
+
+    fn visit_new_expression(&mut self, it: &NewExpression<'a>) {
+        self.calls = true;
+        walk::walk_new_expression(self, it);
+    }
+
+    fn visit_tagged_template_expression(&mut self, it: &TaggedTemplateExpression<'a>) {
+        self.calls = true;
+        walk::walk_tagged_template_expression(self, it);
+    }
+
+    fn visit_update_expression(&mut self, it: &UpdateExpression<'a>) {
+        self.calls = true;
+        walk::walk_update_expression(self, it);
+    }
+
+    fn visit_assignment_expression(&mut self, it: &AssignmentExpression<'a>) {
+        self.calls = true;
+        walk::walk_assignment_expression(self, it);
+    }
+
+    fn visit_await_expression(&mut self, it: &AwaitExpression<'a>) {
+        self.calls = true;
+        walk::walk_await_expression(self, it);
+    }
+
+    fn visit_yield_expression(&mut self, it: &YieldExpression<'a>) {
+        self.calls = true;
+        walk::walk_yield_expression(self, it);
+    }
+
+    fn visit_import_expression(&mut self, it: &ImportExpression<'a>) {
+        self.calls = true;
+        walk::walk_import_expression(self, it);
+    }
+
+    fn visit_unary_expression(&mut self, it: &UnaryExpression<'a>) {
+        if it.operator == UnaryOperator::Delete {
+            self.calls = true;
+        }
+        walk::walk_unary_expression(self, it);
+    }
+
+    fn visit_class(&mut self, _: &Class<'a>) {
+        self.calls = true;
+    }
+
+    // A function is created, not run.
+    fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {}
+
+    fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
+
+    fn visit_jsx_element(&mut self, _: &JSXElement<'a>) {
+        self.jsx = true;
+    }
+
+    fn visit_jsx_fragment(&mut self, _: &JSXFragment<'a>) {
+        self.jsx = true;
+    }
+}
+
+/// What a component writes out to, once every component it renders is.
+struct Written {
+    tag: String,
+    intrinsic: bool,
+    attributes: Vec<(String, Flow)>,
+    /// It renders what the element holds between its tags.
+    children: bool,
+}
+
+/// Writes out the elements of one module.
+pub(super) struct Inliner<'i, 'a, 'p> {
+    pub project: &'i ProjectEvaluator<'p>,
+    pub entrypoints: &'i FoldEntrypoints<'i>,
+    pub facts: &'i ModuleFacts<'a>,
+    pub utf16: &'i Utf16,
+    pub scope: &'i CxScope<'i>,
+    pub bindings: &'i HashMap<SymbolId, BambooBinding>,
+    /// Bamboo's calls in the module, by span.
+    pub bamboo_calls: &'i HashSet<(u32, u32)>,
+    pub helper_names: &'i [&'i str],
+    pub module: Arc<Module>,
+    /// The module's own components, by symbol.
+    pub local: HashMap<SymbolId, Arc<Component>>,
+    pub memo: HashMap<String, Option<Arc<Module>>>,
+    /// The next span past the end of the module, for what an element's class is composed of.
+    pub next: u32,
+    /// The styles those compositions name, as imported styles.
+    pub styles: Vec<FoldImportedStyle>,
+    /// The name each style is given among `styles`, by the style, which the entry holds so that no
+    /// other takes its address.
+    pub style_names: HashMap<usize, (Arc<ModuleStyle>, String)>,
+    /// Imported styles an element's own `cx()` names, composed into its component's class.
+    pub named: HashSet<String>,
+}
+
+impl<'a> Inliner<'_, 'a, '_> {
+    /// Every element of the module whose component is written out, outermost first.
+    pub(super) fn inlines(&mut self) -> Vec<FoldInline> {
+        let semantic = self.facts.semantic;
+        // An element some component of the module returns is that component, which an element of
+        // it is written out to wherever it is used.
+        let roots: HashSet<(u32, u32)> = self
+            .module
+            .components
+            .values()
+            .map(|component| (component.root.start, component.root.end))
+            .collect();
+        // Elements written out to an intrinsic one, which holds their children where they are.
+        let mut opened: HashSet<(u32, u32)> = HashSet::new();
+        let mut inlines = Vec::new();
+        for node in semantic.nodes().iter() {
+            let AstKind::JSXElement(element) = node.kind() else {
+                continue;
+            };
+            if roots.contains(&(element.span.start, element.span.end))
+                || !self.unexamined(node.id(), &opened)
+            {
+                continue;
+            }
+            if let Some((inline, intrinsic)) = self.inline(element, node.scope_id()) {
+                if intrinsic {
+                    opened.insert((element.span.start, element.span.end));
+                }
+                inlines.push(inline);
+            }
+        }
+        inlines
+    }
+
+    /// Whether no component is handed the element to look at: a component given it as a child
+    /// can read its `type`, as `child.type === Tab` does, or clone it with props of its own,
+    /// as a `Slot` does, and either sees the element rather than the component once it is written
+    /// out. So the nearest element around it is an intrinsic one, or a component written out to
+    /// one, and it is no attribute's value.
+    fn unexamined(&self, node: NodeId, opened: &HashSet<(u32, u32)>) -> bool {
+        for kind in self.facts.semantic.nodes().ancestor_kinds(node) {
+            match kind {
+                AstKind::JSXAttribute(_) | AstKind::JSXSpreadAttribute(_) => return false,
+                AstKind::JSXElement(parent) => {
+                    return match &parent.opening_element.name {
+                        JSXElementName::Identifier(_) => true,
+                        _ => opened.contains(&(parent.span.start, parent.span.end)),
+                    };
+                }
+                _ => {}
+            }
+        }
+        true
+    }
+
+    fn synthetic(&mut self) -> FoldSpan {
+        let start = self.next;
+        self.next += 2;
+        FoldSpan {
+            start,
+            end: start + 1,
+        }
+    }
+
+    /// The element written out, and whether it is written out to an intrinsic element.
+    fn inline(
+        &mut self,
+        element: &'a JSXElement<'a>,
+        scope: ScopeId,
+    ) -> Option<(FoldInline, bool)> {
+        let opening = &element.opening_element;
+        let JSXElementName::IdentifierReference(reference) = &opening.name else {
+            return None;
+        };
+        if opening.type_arguments.is_some() {
+            return None;
+        }
+        let scoping = self.facts.semantic.scoping();
+        let symbol = resolve(scoping, reference)?;
+        let (component, module, mut dependencies) = match self.local.get(&symbol) {
+            Some(component) => (component.clone(), self.module.clone(), Vec::new()),
+            None => {
+                // An import, named where nothing shadows it.
+                if scoping.get_binding(scoping.root_scope_id(), reference.name.as_str().into())
+                    != Some(symbol)
+                    || !self.module.imports.contains_key(reference.name.as_str())
+                {
+                    return None;
+                }
+                let module = self.module.clone();
+                match self.target(&module, reference.name.as_str())? {
+                    Target::Component(component, module, dependencies) => {
+                        (component, module, dependencies)
+                    }
+                    Target::Opaque => return None,
+                }
+            }
+        };
+
+        let mut sites = Vec::new();
+        let mut incoming = Vec::new();
+        for item in &opening.attributes {
+            let JSXAttributeItem::Attribute(attribute) = item else {
+                return None;
+            };
+            let JSXAttributeName::Identifier(name) = &attribute.name else {
+                return None;
+            };
+            let name = name.name.as_str();
+            // React's and Solid's, not the component's.
+            if name == "key" {
+                continue;
+            }
+            if name == "ref"
+                || name == "children"
+                || sites.iter().any(|site: &Site| site.name == name)
+            {
+                return None;
+            }
+            incoming.push((name.to_string(), Flow::Site(sites.len())));
+            sites.push(self.site(attribute, name)?);
+        }
+        let holds = element.children.iter().any(|child| match child {
+            JSXChild::Text(text) => !blank(&text.value),
+            JSXChild::ExpressionContainer(container) => {
+                container.expression.as_expression().is_some()
+            }
+            _ => true,
+        });
+        if holds {
+            incoming.push(("children".into(), Flow::Children));
+        }
+
+        let written = self.expand(&component, &module, incoming, &sites, 0, &mut dependencies)?;
+        if holds && !written.children {
+            return None;
+        }
+        if !written.intrinsic {
+            // A component of the module, named at the element as the module names it.
+            let name = written.tag.as_str();
+            let bound = scoping.get_binding(scoping.root_scope_id(), name.into());
+            if bound.is_none() || scoping.find_binding(scope, name.into()) != bound {
+                return None;
+            }
+        }
+
+        let mut copies = vec![0u32; sites.len()];
+        // Every copy of the attribute is an argument of the class, which the fold composes or
+        // copies itself.
+        let mut classed = vec![true; sites.len()];
+        let mut kept = vec![false; sites.len()];
+        let mut attributes = Vec::new();
+        let mut class = None;
+        for (name, flow) in written.attributes {
+            match flow {
+                Flow::Site(index) if sites[index].name == name => kept[index] = true,
+                Flow::Site(index) => {
+                    copies[index] += 1;
+                    classed[index] = false;
+                    let site = &sites[index];
+                    attributes.push(FoldInlineAttribute {
+                        text: Some(if site.value.is_empty() {
+                            name.clone()
+                        } else {
+                            format!("{name}={}", site.value)
+                        }),
+                        name,
+                    });
+                }
+                // An intrinsic element is given no attribute for `undefined`; a component is given
+                // the prop, which it can tell from one it is not given.
+                Flow::Lit(Lit::Undefined) if written.intrinsic => {}
+                Flow::Lit(value) => attributes.push(FoldInlineAttribute {
+                    text: Some(literal_attribute(&name, &value)),
+                    name,
+                }),
+                Flow::Text(text) => attributes.push(FoldInlineAttribute {
+                    text: Some(format!("{name}={text}")),
+                    name,
+                }),
+                Flow::Defaulted(index, default) => {
+                    copies[index] += 2;
+                    classed[index] = false;
+                    let value = sites[index].text(self.facts.source);
+                    attributes.push(FoldInlineAttribute {
+                        text: Some(format!(
+                            "{name}={{({value}) === void 0 ? {} : ({value})}}",
+                            default.source()
+                        )),
+                        name,
+                    });
+                }
+                Flow::Class(items) => {
+                    if class.is_some() {
+                        return None;
+                    }
+                    class = Some((name.clone(), items));
+                    attributes.push(FoldInlineAttribute { name, text: None });
+                }
+                Flow::Children => return None,
+            }
+        }
+
+        let mut sink = false;
+        let class = match class {
+            None => None,
+            Some((name, items)) => {
+                sink = written.intrinsic && matches!(name.as_str(), "className" | "class");
+                for item in &items {
+                    if let Item::Style(_, read) = item {
+                        dependencies.extend(read.iter().cloned());
+                    }
+                }
+                Some(self.class_call(&items, scope, &sites, &mut copies, &mut classed)?)
+            }
+        };
+
+        // What the element passes is evaluated where the written-out element reads it: copied
+        // where it reads it twice, only where it reads and runs nothing; moved or dropped, only
+        // where it runs nothing but Bamboo's own calls, which a class composes.
+        for (index, site) in sites.iter().enumerate() {
+            let safe = match (kept[index], copies[index]) {
+                (true, 0) => true,
+                (false, 0) => !site.calls && !site.jsx,
+                (false, 1) if classed[index] => !site.calls && !site.jsx,
+                (false, 1) => !site.calls && !site.jsx && !site.bamboo,
+                _ => site.inert && !site.bamboo,
+            };
+            if !safe {
+                return None;
+            }
+        }
+
+        let removed = sites
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !kept[*index])
+            .map(|(_, site)| self.utf16.span(site.removal))
+            .collect();
+        let consumer = normalize_path(&self.module.file);
+        dependencies.retain(|dependency| *dependency != consumer);
+        dependencies.sort();
+        dependencies.dedup();
+        let intrinsic = written.intrinsic;
+        let inline = FoldInline {
+            name: reference.name.to_string(),
+            span: self.utf16.span(element.span),
+            opening_name: self.utf16.span(reference.span),
+            closing_name: element
+                .closing_element
+                .as_ref()
+                .map(|closing| self.utf16.span(closing.name.span())),
+            tag: written.tag,
+            attributes,
+            removed,
+            class,
+            sink,
+            dependencies,
+        };
+        Some((inline, intrinsic))
+    }
+
+    fn site(&self, attribute: &'a JSXAttribute<'a>, name: &str) -> Option<Site<'a>> {
+        let source = self.facts.source;
+        let scoping = self.facts.semantic.scoping();
+        let mut start = attribute.span.start as usize;
+        while start > 0 && source.as_bytes()[start - 1].is_ascii_whitespace() {
+            start -= 1;
+        }
+        let mut site = Site {
+            name: name.to_string(),
+            removal: Span::new(start as u32, attribute.span.end),
+            value: String::new(),
+            expression: None,
+            lit: None,
+            entity: false,
+            inert: true,
+            calls: false,
+            bamboo: false,
+            jsx: false,
+            plain: None,
+        };
+        match &attribute.value {
+            None => site.lit = Some(Lit::Bool(true)),
+            Some(JSXAttributeValue::StringLiteral(literal)) => {
+                site.value = literal.span.source_text(source).to_string();
+                if literal.value.contains('&') || literal.lone_surrogates {
+                    site.entity = true;
+                } else {
+                    site.lit = Some(Lit::Str(literal.value.to_string()));
+                }
+            }
+            Some(JSXAttributeValue::ExpressionContainer(container)) => {
+                let expression = container.expression.as_expression()?;
+                site.value = container.span.source_text(source).to_string();
+                site.expression = Some(expression);
+                site.lit = literal_of(expression, scoping);
+                site.inert = runs_nothing(expression);
+                site.plain = plain_read(expression);
+                let mut effects = Effects {
+                    utf16: self.utf16,
+                    bamboo_calls: self.bamboo_calls,
+                    calls: false,
+                    bamboo: false,
+                    jsx: false,
+                };
+                effects.visit_expression(expression);
+                site.calls = effects.calls;
+                site.jsx = effects.jsx;
+                site.bamboo = effects.bamboo || self.scope.holds_guarded_read(expression.span());
+            }
+            Some(_) => return None,
+        }
+        Some(site)
+    }
+
+    /// What a name `module` binds renders as.
+    fn target(&mut self, module: &Arc<Module>, local: &str) -> Option<Target> {
+        if let Some(component) = module.components.get(local) {
+            return Some(Target::Component(
+                component.clone(),
+                module.clone(),
+                Vec::new(),
+            ));
+        }
+        let Some((specifier, imported)) = module.imports.get(local) else {
+            return Some(Target::Opaque);
+        };
+        if self.entrypoints.is_bamboo(specifier) {
+            return None;
+        }
+        // One the fold cannot read is a component it does not write out, which the module importing
+        // it can still name.
+        let Some(target) = self.project.resolve_specifier(&module.file, specifier) else {
+            return Some(Target::Opaque);
+        };
+        let normalized = normalize_path(&target);
+        // A package's components are its own to render: reading them would parse its build.
+        if normalized.contains("/node_modules/") {
+            return Some(Target::Opaque);
+        }
+        let Some((declaring, name, mut dependencies)) =
+            self.find(&target, imported, &mut HashSet::new(), vec![normalized])
+        else {
+            return Some(Target::Opaque);
+        };
+        let Some(component) = declaring.components.get(&name).cloned() else {
+            return Some(Target::Opaque);
+        };
+        dependencies.push(normalize_path(&declaring.file));
+        dependencies.extend(declaring.reads.iter().cloned());
+        Some(Target::Component(component, declaring, dependencies))
+    }
+
+    /// The module declaring what `file` exports as `name`, the name there, and the modules a
+    /// route to it crossed.
+    fn find(
+        &mut self,
+        file: &str,
+        name: &str,
+        seen: &mut HashSet<(String, String)>,
+        through: Vec<String>,
+    ) -> Option<(Arc<Module>, String, Vec<String>)> {
+        if !seen.insert((normalize_path(file), name.to_string())) {
+            return None;
+        }
+        let found = module(self.project, file, self.entrypoints, &mut self.memo)?;
+        let follow = |inliner: &mut Self,
+                      specifier: &str,
+                      imported: &str,
+                      seen: &mut HashSet<(String, String)>,
+                      mut through: Vec<String>| {
+            let target = inliner.project.resolve_specifier(file, specifier)?;
+            let normalized = normalize_path(&target);
+            if normalized.contains("/node_modules/") || inliner.entrypoints.is_bamboo(specifier) {
+                return None;
+            }
+            through.push(normalized);
+            inliner.find(&target, imported, seen, through)
+        };
+        if let Some(local) = found.exports.get(name) {
+            if found.components.contains_key(local) {
+                return Some((found.clone(), local.clone(), through));
+            }
+            let (specifier, imported) = found.imports.get(local)?.clone();
+            return follow(self, &specifier, &imported, seen, through);
+        }
+        if let Some((specifier, imported)) = found.forwarded.get(name).cloned() {
+            return follow(self, &specifier, &imported, seen, through);
+        }
+        if name == "default" {
+            return None;
+        }
+        let mut hit = None;
+        for star in found.stars.clone() {
+            if let Some(next) = follow(self, &star, name, seen, through.clone()) {
+                if hit.is_some() {
+                    return None;
+                }
+                hit = Some(next);
+            }
+        }
+        hit
+    }
+
+    /// The props a component is handed, as it reads them, and what it writes out to.
+    fn expand(
+        &mut self,
+        component: &Component,
+        module: &Arc<Module>,
+        incoming: Vec<(String, Flow)>,
+        sites: &[Site<'a>],
+        depth: u32,
+        dependencies: &mut Vec<String>,
+    ) -> Option<Written> {
+        if depth > DEPTH {
+            return None;
+        }
+        let bound = |key: &str| bound(component, &incoming, key, sites);
+        let mut attributes: Vec<(String, Flow)> = Vec::new();
+        for attribute in &component.attributes {
+            match attribute {
+                Attribute::Value { name, value } => attributes.push((
+                    name.clone(),
+                    match value {
+                        Value::Lit(value) => Flow::Lit(value.clone()),
+                        Value::Text(text) => Flow::Text(text.clone()),
+                        Value::Prop(key) => bound(key),
+                    },
+                )),
+                Attribute::Class { name, parts } => {
+                    attributes.push((name.clone(), Flow::Class(items(parts, &bound, sites)?)));
+                }
+                Attribute::Rest => {
+                    let Shape::Destructured { keys, rest: true } = &component.shape else {
+                        return None;
+                    };
+                    for (name, flow) in &incoming {
+                        if !keys.iter().any(|(key, _)| key == name) {
+                            attributes.push((name.clone(), flow.clone()));
+                        }
+                    }
+                }
+            }
+        }
+        // The last of a name is the one the element is given.
+        let mut deduplicated: Vec<(String, Flow)> = Vec::new();
+        for (name, flow) in attributes {
+            deduplicated.retain(|(other, _)| *other != name);
+            deduplicated.push((name, flow));
+        }
+        let mut children = false;
+        if component.children {
+            match bound("children") {
+                Flow::Children => children = true,
+                Flow::Lit(Lit::Undefined) => {}
+                _ => return None,
+            }
+        }
+        let mut attributes = Vec::new();
+        for (name, flow) in deduplicated {
+            if name == "children" {
+                match flow {
+                    Flow::Children => children = true,
+                    Flow::Lit(Lit::Undefined) => {}
+                    _ => return None,
+                }
+                continue;
+            }
+            attributes.push((name, flow));
+        }
+        match &component.tag {
+            Tag::Intrinsic(tag) => Some(Written {
+                tag: tag.clone(),
+                intrinsic: true,
+                attributes,
+                children,
+            }),
+            Tag::Named(local) => match self.target(module, local)? {
+                Target::Component(nested, declaring, read) => {
+                    dependencies.extend(read);
+                    if children {
+                        attributes.push(("children".into(), Flow::Children));
+                    }
+                    self.expand(
+                        &nested,
+                        &declaring,
+                        attributes,
+                        sites,
+                        depth + 1,
+                        dependencies,
+                    )
+                }
+                // One the element's own module binds, which the element can name.
+                Target::Opaque if module.consumer => Some(Written {
+                    tag: local.clone(),
+                    intrinsic: false,
+                    attributes,
+                    children,
+                }),
+                Target::Opaque => None,
+            },
+        }
+    }
+
+    /// The class, as a `cx()` call the fold composes, at a span past the end of the module.
+    fn class_call(
+        &mut self,
+        items: &[Item],
+        scope: ScopeId,
+        sites: &[Site<'a>],
+        copies: &mut [u32],
+        classed: &mut [bool],
+    ) -> Option<FoldCall> {
+        let mut conditions = CxConditions::default();
+        let mut arguments = Vec::new();
+        for item in items {
+            arguments.extend(self.argument(item, sites, &mut conditions, copies, classed)?);
+        }
+        let conditions = conditions.decisive();
+        if conditions.is_none() {
+            forget_conditions(&mut arguments);
+        }
+        named_styles(&arguments, &mut self.named);
+        let scoping = self.facts.semantic.scoping();
+        Some(FoldCall {
+            name: "cx".into(),
+            kind: "cx".into(),
+            span: self.synthetic(),
+            slot: None,
+            slot_end: None,
+            shadowed_helpers: shadowed_at(scoping, scope, self.helper_names),
+            raw: false,
+            not_imported: false,
+            callee_property: None,
+            data: Vec::new(),
+            exact: false,
+            style_choice: None,
+            refusal: None,
+            unknown: None,
+            argument_count: arguments.len() as u32,
+            trailing_arguments_inert: true,
+            selection: None,
+            origin: None,
+            binding: None,
+            cx_arguments: arguments,
+            conditions,
+            value: None,
+            guarded: false,
+            statement_start: false,
+        })
+    }
+
+    fn argument(
+        &mut self,
+        item: &Item,
+        sites: &[Site<'a>],
+        conditions: &mut CxConditions,
+        copies: &mut [u32],
+        classed: &mut [bool],
+    ) -> Option<Vec<FoldCxArgument>> {
+        Some(match item {
+            Item::Style(style, _) => {
+                // Once for the module, however many elements compose it: every element of one
+                // component holds the style that component's module read.
+                let key = Arc::as_ptr(style) as usize;
+                let local = match self.style_names.get(&key) {
+                    Some((_, local)) => local.clone(),
+                    None => {
+                        let local = format!("#inline{}", self.styles.len());
+                        self.styles.push(FoldImportedStyle {
+                            local: local.clone(),
+                            file_path: String::new(),
+                            name: String::new(),
+                            kind: style.kind.clone(),
+                            callee: style.callee.clone(),
+                            data: style.data.clone(),
+                            dependencies: Vec::new(),
+                        });
+                        self.style_names.insert(key, (style.clone(), local.clone()));
+                        local
+                    }
+                };
+                let span = self.synthetic();
+                vec![FoldCxArgument {
+                    binding: Some(local),
+                    written: Some(span),
+                    ..cx_leaf(span, "binding")
+                }]
+            }
+            Item::Literal(value) => {
+                let span = self.synthetic();
+                vec![FoldCxArgument {
+                    value: Some(value.clone()),
+                    written: Some(span),
+                    ..cx_leaf(span, "string")
+                }]
+            }
+            Item::Site(index) => {
+                copies[*index] += 1;
+                let expression = sites[*index].expression?;
+                // The element's own `cx()`, whose arguments compose with the component's.
+                if let Expression::CallExpression(call) = unwrap(expression)
+                    && self.composes(call)
+                {
+                    call.arguments
+                        .iter()
+                        .map(|argument| cx_argument(argument, self.scope, conditions))
+                        .collect()
+                } else {
+                    vec![FoldCxArgument {
+                        written: Some(self.utf16.span(expression.span())),
+                        reads_bamboo: self.scope.holds_guarded_read(expression.span()),
+                        ..cx_expression(expression, self.scope, conditions)
+                    }]
+                }
+            }
+            Item::When(test, value) => {
+                let (text, condition) = self.condition(test, sites, copies, classed);
+                let condition = conditions.record(condition);
+                let value = self.value(value, sites, conditions, copies, classed)?;
+                let span = self.synthetic();
+                let test = self.synthetic();
+                vec![FoldCxArgument {
+                    test: Some(test),
+                    test_text: Some(text),
+                    condition,
+                    elements: Some(vec![value]),
+                    written: Some(span),
+                    ..cx_leaf(span, "when")
+                }]
+            }
+            Item::Choose(test, consequent, alternate) => {
+                let (text, condition) = self.condition(test, sites, copies, classed);
+                let condition = conditions.record(condition);
+                let consequent = self.value(consequent, sites, conditions, copies, classed)?;
+                let alternate = self.value(alternate, sites, conditions, copies, classed)?;
+                let span = self.synthetic();
+                let test = self.synthetic();
+                vec![FoldCxArgument {
+                    test: Some(test),
+                    test_text: Some(text),
+                    condition,
+                    elements: Some(vec![consequent, alternate]),
+                    written: Some(span),
+                    ..cx_leaf(span, "choose")
+                }]
+            }
+        })
+    }
+
+    /// An answer of a condition: its one argument, or an array of them.
+    fn value(
+        &mut self,
+        items: &[Item],
+        sites: &[Site<'a>],
+        conditions: &mut CxConditions,
+        copies: &mut [u32],
+        classed: &mut [bool],
+    ) -> Option<FoldCxArgument> {
+        let mut arguments = Vec::new();
+        for item in items {
+            arguments.extend(self.argument(item, sites, conditions, copies, classed)?);
+        }
+        let span = self.synthetic();
+        Some(match arguments.len() {
+            0 => cx_leaf(span, "ignored"),
+            1 => arguments.pop()?,
+            _ => FoldCxArgument {
+                elements: Some(arguments),
+                ..cx_leaf(span, "array")
+            },
+        })
+    }
+
+    /// A condition as the element asks it, and what it asks, each read of what the element
+    /// passes counted as a copy of it.
+    fn condition(
+        &self,
+        test: &Test<Read>,
+        sites: &[Site<'a>],
+        copies: &mut [u32],
+        classed: &mut [bool],
+    ) -> (String, FoldCondition) {
+        let source = self.facts.source;
+        let mut inert = true;
+        let text = render(test, &mut |read| {
+            let (index, text) = match read {
+                Read::Site(index) => (*index, format!("({})", sites[*index].text(source))),
+                Read::Defaulted(index, default) => {
+                    let value = sites[*index].text(source);
+                    copies[*index] += 1;
+                    (
+                        *index,
+                        format!("(({value}) === void 0 ? {} : ({value}))", default.source()),
+                    )
+                }
+            };
+            copies[index] += 1;
+            classed[index] = false;
+            inert &= sites[index].inert;
+            text
+        });
+        let mut negated = false;
+        let mut asked = test;
+        while let Test::Not(value) = asked {
+            negated = !negated;
+            asked = value;
+        }
+        let subject = |test: &Test<Read>| match test {
+            Test::Leaf(Read::Site(index)) => sites[*index].plain.clone(),
+            _ => None,
+        };
+        let condition = match asked {
+            Test::Equal(left, right, inequality) => {
+                let pair = match (&**left, &**right) {
+                    (Test::Lit(value), other) | (other, Test::Lit(value)) => {
+                        subject(other).map(|subject| (subject, value))
+                    }
+                    _ => None,
+                };
+                match pair {
+                    Some((subject, value)) => FoldCondition {
+                        inert,
+                        subject: Some(subject),
+                        literal: Some(value.key()),
+                        literal_truthy: Some(value.truthy()),
+                        negated: negated != *inequality,
+                    },
+                    None => FoldCondition {
+                        inert,
+                        subject: None,
+                        literal: None,
+                        literal_truthy: None,
+                        negated,
+                    },
+                }
+            }
+            other => FoldCondition {
+                inert,
+                subject: subject(other),
+                literal: None,
+                literal_truthy: None,
+                negated,
+            },
+        };
+        (text, condition)
+    }
+
+    fn composes(&self, call: &CallExpression<'_>) -> bool {
+        let scoping = self.facts.semantic.scoping();
+        !is_raw_callee(&call.callee)
+            && classify_callee(&call.callee, scoping, self.bindings, self.entrypoints)
+                .is_some_and(|(kind, _, property)| kind == "cx" && property.is_none())
+    }
+}
+
+/// What `component` reads for `key`, given `incoming`: what is passed, or its default where
+/// that is `undefined`, as destructuring gives it.
+fn bound(
+    component: &Component,
+    incoming: &[(String, Flow)],
+    key: &str,
+    sites: &[Site<'_>],
+) -> Flow {
+    let flow = incoming
+        .iter()
+        .rev()
+        .find(|(name, _)| name == key)
+        .map(|(_, flow)| flow.clone());
+    let default = match &component.shape {
+        Shape::Destructured { keys, .. } => keys
+            .iter()
+            .find(|(name, _)| name == key)
+            .and_then(|(_, default)| default.clone()),
+        Shape::None | Shape::Object => None,
+    };
+    match (flow, default) {
+        (None, Some(default)) | (Some(Flow::Lit(Lit::Undefined)), Some(default)) => {
+            Flow::Lit(default)
+        }
+        (None, None) => Flow::Lit(Lit::Undefined),
+        (Some(Flow::Site(index)), Some(default)) => match &sites[index].lit {
+            Some(Lit::Undefined) => Flow::Lit(default),
+            Some(_) => Flow::Site(index),
+            None if sites[index].entity => Flow::Site(index),
+            None => Flow::Defaulted(index, default),
+        },
+        (Some(flow), _) => flow,
+    }
+}
+
+/// A component's class parts, with what each prop is bound to in their place.
+fn items(parts: &[Part], bound: &dyn Fn(&str) -> Flow, sites: &[Site<'_>]) -> Option<Vec<Item>> {
+    let mut out = Vec::new();
+    for part in parts {
+        match part {
+            Part::Style(style, read) => out.push(Item::Style(style.clone(), read.clone())),
+            Part::Literal(value) => out.push(Item::Literal(value.clone())),
+            Part::Prop(key) => match bound(key) {
+                Flow::Site(index) => match &sites[index].lit {
+                    Some(Lit::Str(value)) if !value.is_empty() => {
+                        out.push(Item::Literal(value.clone()));
+                    }
+                    Some(_) => {}
+                    None if sites[index].entity => return None,
+                    None => out.push(Item::Site(index)),
+                },
+                Flow::Class(items) => out.extend(items),
+                Flow::Lit(Lit::Str(value)) if !value.is_empty() => out.push(Item::Literal(value)),
+                Flow::Lit(_) => {}
+                Flow::Text(_) | Flow::Children | Flow::Defaulted(..) => return None,
+            },
+            Part::When(test, value) => {
+                let value = items(value, bound, sites)?;
+                match substitute(test, bound, sites)?.simplified() {
+                    Test::Lit(answer) => {
+                        if answer.truthy() {
+                            out.extend(value);
+                        }
+                    }
+                    test if !value.is_empty() => out.push(Item::When(test, value)),
+                    _ => {}
+                }
+            }
+            Part::Choose(test, consequent, alternate) => {
+                let consequent = items(consequent, bound, sites)?;
+                let alternate = items(alternate, bound, sites)?;
+                match substitute(test, bound, sites)?.simplified() {
+                    Test::Lit(answer) => out.extend(if answer.truthy() {
+                        consequent
+                    } else {
+                        alternate
+                    }),
+                    test => out.push(Item::Choose(test, consequent, alternate)),
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+fn substitute(
+    test: &Test<String>,
+    bound: &dyn Fn(&str) -> Flow,
+    sites: &[Site<'_>],
+) -> Option<Test<Read>> {
+    let inner = |test: &Test<String>| substitute(test, bound, sites).map(Box::new);
+    Some(match test {
+        Test::Lit(value) => Test::Lit(value.clone()),
+        Test::Leaf(key) => match bound(key) {
+            Flow::Lit(value) => Test::Lit(value),
+            Flow::Site(index) => match &sites[index].lit {
+                Some(value) => Test::Lit(value.clone()),
+                None if sites[index].entity => return None,
+                None => Test::Leaf(Read::Site(index)),
+            },
+            Flow::Defaulted(index, default) => Test::Leaf(Read::Defaulted(index, default)),
+            Flow::Text(_) | Flow::Class(_) | Flow::Children => return None,
+        },
+        Test::Not(value) => Test::Not(inner(value)?),
+        Test::Equal(left, right, negated) => Test::Equal(inner(left)?, inner(right)?, *negated),
+        Test::Logical(operator, left, right) => {
+            Test::Logical(*operator, inner(left)?, inner(right)?)
+        }
+        Test::Choice(test, consequent, alternate) => {
+            Test::Choice(inner(test)?, inner(consequent)?, inner(alternate)?)
+        }
+    })
+}
+
+/// A condition as code, every operand parenthesized.
+fn render(test: &Test<Read>, leaf: &mut dyn FnMut(&Read) -> String) -> String {
+    match test {
+        Test::Lit(value) => value.source(),
+        Test::Leaf(read) => leaf(read),
+        Test::Not(value) => format!("!({})", render(value, leaf)),
+        Test::Equal(left, right, negated) => {
+            let left = render(left, leaf);
+            let right = render(right, leaf);
+            format!(
+                "({left}) {} ({right})",
+                if *negated { "!==" } else { "===" }
+            )
+        }
+        Test::Logical(operator, left, right) => {
+            let left = render(left, leaf);
+            let right = render(right, leaf);
+            format!("({left}) {} ({right})", operator.as_str())
+        }
+        Test::Choice(test, consequent, alternate) => {
+            let test = render(test, leaf);
+            let consequent = render(consequent, leaf);
+            let alternate = render(alternate, leaf);
+            format!("({test}) ? ({consequent}) : ({alternate})")
+        }
+    }
+}
+
+/// An attribute written with a literal value: a string as JSX writes one where nothing in it means
+/// something else there, and as a JavaScript string where it does.
+fn literal_attribute(name: &str, value: &Lit) -> String {
+    match value {
+        Lit::Bool(true) => name.to_string(),
+        Lit::Str(text)
+            if !text.chars().any(|character| {
+                matches!(
+                    character,
+                    '"' | '&' | '\\' | '{' | '}' | '<' | '>' | '\n' | '\r'
+                )
+            }) =>
+        {
+            format!("{name}=\"{text}\"")
+        }
+        _ => format!("{name}={{{}}}", value.source()),
+    }
+}

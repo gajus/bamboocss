@@ -58,7 +58,7 @@ pub(super) fn condition(test: &Expression<'_>, scoping: &Scoping) -> FoldConditi
 /// `active`, `props.size` or `this.props.size`: a read with nothing to run, keyed by what it reads.
 /// Two conditions of one call reading one name read one binding, and one `this`, since they are
 /// written in one scope: a condition holding a function is not one the decision reasons with.
-fn plain_read(expression: &Expression<'_>) -> Option<String> {
+pub(super) fn plain_read(expression: &Expression<'_>) -> Option<String> {
     match unwrap(expression) {
         Expression::Identifier(identifier) => Some(identifier.name.to_string()),
         Expression::ThisExpression(_) => Some("this".into()),
@@ -128,7 +128,7 @@ fn literal(expression: &Expression<'_>, scoping: &Scoping) -> Option<(String, bo
 /// a method of an object it is handed — `<` its `valueOf`, a template its `toString` — and a call or
 /// an assignment can do anything. A getter is taken for a read, as a plain read written twice is
 /// asked once.
-fn runs_nothing(expression: &Expression<'_>) -> bool {
+pub(super) fn runs_nothing(expression: &Expression<'_>) -> bool {
     match unwrap(expression) {
         Expression::Identifier(_)
         | Expression::ThisExpression(_)

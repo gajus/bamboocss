@@ -5,6 +5,7 @@ import type {
   FoldCall,
   FoldCondition,
   FoldCxArgument,
+  FoldInline,
   FoldRefusal,
   FoldSpan,
   FoldUnknown,
@@ -228,6 +229,52 @@ export const SURVIVES_TO_RUNTIME = new Set<SkipReason>([
  * `virtual:bamboo/compiled`, which is no bamboo module, as are the helpers a compiled call reaches.
  */
 const PERMITTED_BINDINGS = new Set(['cx'])
+
+/**
+ * Ranges of the source no two of which overlap, held in order, so whether a range overlaps or lies
+ * within one is a binary search. The rewrite asked it of a list, once per edit, which a module of
+ * elements written out made quadratic: each is four or five edits, and a page writes out hundreds.
+ * Overlap is `start < to && from < end`, as it was.
+ */
+class DisjointRanges {
+  private readonly starts: number[] = []
+  private readonly ends: number[] = []
+
+  /** How many ranges start before `offset`. */
+  private before(offset: number) {
+    let low = 0
+    let high = this.starts.length
+    while (low < high) {
+      const middle = (low + high) >>> 1
+      if (this.starts[middle]! < offset) low = middle + 1
+      else high = middle
+    }
+    return low
+  }
+
+  /**
+   * Whether `[start, end)` overlaps a range held. Held in order and apart, the ranges end in order
+   * too, so of those starting before `end` the last is the one that could reach past `start`.
+   */
+  overlaps(start: number, end: number) {
+    const index = this.before(end)
+    return index > 0 && this.ends[index - 1]! > start
+  }
+
+  /** Whether one range held runs from at or before `start` to at or after `end`. */
+  covers(start: number, end: number) {
+    const index = this.before(start + 1)
+    return index > 0 && this.ends[index - 1]! >= end
+  }
+
+  /** Holds `[start, end)`, which overlaps none held. One empty range sorts before another starting where it does. */
+  add(start: number, end: number) {
+    let index = this.before(start)
+    while (index < this.starts.length && this.starts[index] === start && this.ends[index]! <= end) index++
+    this.starts.splice(index, 0, start)
+    this.ends.splice(index, 0, end)
+  }
+}
 
 const LEADING_RELATIVE = /^(?:\.\.?\/)+/
 const TRAILING_SLASH = /\/$/
@@ -1424,8 +1471,18 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     return { spans, atoms }
   }
 
-  for (const call of analysis.calls) {
-    if (call.kind !== 'cx' || call.notImported) continue
+  /**
+   * A `cx()` call composed: the candidate writing it, or nothing where it is left as written.
+   *
+   * `inline` for the class of an element whose component is written out (`FoldInline`): a call at a
+   * span past the end of the module, whose conditions are the texts the analysis gives with it, and
+   * whose runtime join calls the `cx` named, which the module imports for it.
+   */
+  const compileCx = (
+    call: FoldCall,
+    inline?: { callee: string; tests: ReadonlyMap<string, string> },
+  ): Candidate | undefined => {
+    const emitted: Candidate[] = []
 
     /** What each condition the arguments hold asks, by the index each argument names. */
     const conditions = call.conditions === undefined ? [] : (JSON.parse(call.conditions) as FoldCondition[])
@@ -1552,9 +1609,10 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       tests.length = marks[4]
       opaque.push({ index, arg })
     }
-    if (holdsFailure) continue
+    if (holdsFailure) return emitted[0]
 
-    const testSource = (span: FoldSpan) => code.slice(span.start, span.end)
+    const testSource = (span: FoldSpan) =>
+      inline?.tests.get(`${span.start}:${span.end}`) ?? code.slice(span.start, span.end)
 
     /**
      * The call in segments, where it splits into more than one: its constant classes and each group's
@@ -1704,21 +1762,24 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       const partial =
         dynamic.length === 0 &&
         composesBamboo &&
-        // One style composed with nothing is the class it already was.
-        (tests.length > 0 || flattenCxItems(items).length > 1) &&
+        // One style composed with nothing is the class it already was, unless composing it is what
+        // writes a component out.
+        (inline !== undefined || tests.length > 0 || flattenCxItems(items).length > 1) &&
         written.every(Boolean) &&
         runsOnlyReads
       // Joined at runtime with what it cannot read, so registered with `cx`.
       const composed = partial ? compose(true) : 'over'
       if (composed !== 'over') {
-        if (!composed) continue
+        if (!composed) return emitted[0]
         const position = testing[0]?.index ?? read[0]!.index
         const runtime = new Set(opaque.map(({ index }) => index))
         const args = written.flatMap((span, index) => {
-          if (runtime.has(index)) return [code.slice(span!.start, span!.end)]
-          return index === position ? [composed.written] : []
+          if (!runtime.has(index)) return index === position ? [composed.written] : []
+          // What an element passes is an expression of its own, which may be a sequence.
+          const text = code.slice(span!.start, span!.end)
+          return [inline ? `(${text})` : text]
         })
-        candidates.push({
+        emitted.push({
           call,
           name: 'cx',
           // The arguments only: the call stays, spelled as it was — an alias, a namespace member or
@@ -1737,7 +1798,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         for (const pair of composed.together ?? []) runtimeJoins.push({ spans: [], atoms: new Set(pair.split(' ')) })
         // The composed atoms are written into the call, beside the classes it still joins.
         joinSpans.push(call.span)
-        continue
+        return emitted[0]
       }
     }
 
@@ -1806,7 +1867,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         const reads = bindingReads(call.cxArguments)
         runtimeJoins.push({ spans: [call.span, ...reads.spans], atoms: reads.atoms })
       }
-      continue
+      return emitted[0]
     }
 
     // Conditions: one complete composition per combination of answers, chosen by a ternary that
@@ -1821,10 +1882,10 @@ export const foldSource = (options: FoldOptions): FoldResult => {
           const reads = bindingReads(call.cxArguments)
           runtimeJoins.push({ spans: [call.span, ...reads.spans], atoms: reads.atoms })
         }
-        continue
+        return emitted[0]
       }
-      if (!composed) continue
-      candidates.push({
+      if (!composed) return emitted[0]
+      emitted.push({
         call,
         name: 'cx',
         start: call.span.start,
@@ -1840,13 +1901,13 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         foreign: matched.flatMap((candidate) => candidate.foreign ?? []),
       })
       for (const pair of composed.together ?? []) runtimeJoins.push({ spans: [], atoms: new Set(pair.split(' ')) })
-      continue
+      return emitted[0]
     }
 
     if (dynamic.length === 1 && matched.length > 0) {
       const dynamicCandidate = dynamic[0]!
       const compiled = compileLookup()
-      if (!compiled) continue
+      if (!compiled) return emitted[0]
       const tables: string[] = []
       const helper = lookupHelper(compiled, dynamicCandidate)
       // Written with compounds, registered with `cx` unless the lookup is the whole of what the call
@@ -1876,12 +1937,13 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       }
 
       dynamicCandidate.subsumed = true
-      candidates.push({
+      emitted.push({
         call,
         name: 'cx',
         start: call.span.start,
         end: call.span.end,
-        replacement: arguments_.length === 1 ? arguments_[0] : `${cxCallee}(${arguments_.join(', ')})`,
+        replacement:
+          arguments_.length === 1 ? arguments_[0] : `${inline?.callee ?? cxCallee}(${arguments_.join(', ')})`,
         className: '',
         classNames: [
           ...(alone ? alone.classNames : compiled.classNames),
@@ -1892,17 +1954,17 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         tables,
         foreign: styleParts.flatMap((part) => part.candidate.foreign ?? []),
       })
-      continue
+      return emitted[0]
     }
 
     if (matched.length === 0) {
-      if (constantCandidates.length === 0) continue
+      if (constantCandidates.length === 0) return emitted[0]
       const className = parts
         .filter((part): part is { kind: 'class'; value: string; candidate?: Candidate } => part.kind === 'class')
         .map((part) => part.value)
         .filter(Boolean)
         .join(' ')
-      candidates.push({
+      emitted.push({
         call,
         name: 'cx',
         start: call.span.start,
@@ -1912,7 +1974,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         classNames: className.split(' ').filter(Boolean),
         literalClassNames: literalClasses(),
       })
-      continue
+      return emitted[0]
     }
 
     let merged: Dict
@@ -1923,7 +1985,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     } catch (error) {
       if (!(error instanceof UnwritableStyleError)) throw error
       reportComposing({ name: 'cx', start: call.span.start, end: call.span.end }, matched, error)
-      continue
+      return emitted[0]
     }
     const classParts: string[] = []
     let wroteCompiled = false
@@ -1938,7 +2000,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       }
     }
 
-    candidates.push({
+    emitted.push({
       call,
       name: 'cx',
       start: call.span.start,
@@ -1950,7 +2012,78 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       styleSet: merged,
       foreign: matched.flatMap((candidate) => candidate.foreign ?? []),
     })
+    return emitted[0]
   }
+
+  for (const call of analysis.calls) {
+    if (call.kind !== 'cx' || call.notImported) continue
+    const candidate = compileCx(call)
+    if (candidate) candidates.push(candidate)
+  }
+
+  /**
+   * Elements whose component is written out where they are used (`FoldInline`), each with the
+   * candidate its class composes to and the attribute value written for it: absent for an element
+   * given no class. Composed as a `cx()` written so is; one whose class is not, or that would copy
+   * something it cannot, keeps its component.
+   */
+  const inlined: Array<{ inline: FoldInline; candidate?: Candidate; classValue?: string }> = []
+  /** The `cx` a class written out calls for what it cannot read, under a name the module never spells. */
+  const inlineCx = analysis.inlines.length > 0 ? unspelledName(code, '__bambooInlineCx') : ''
+  let callsInlineCx = false
+  // Only where an import can be added after: the runtime `cx`, and the compounds registered with it.
+  for (const inline of analysis.imports.length > 0 ? analysis.inlines : []) {
+    const call = inline.class
+    if (!call) {
+      inlined.push({ inline })
+      continue
+    }
+    // `cx()` of nothing.
+    if (call.cxArguments.length === 0) {
+      inlined.push({ inline, classValue: '""' })
+      continue
+    }
+    const key = `${call.span.start}:${call.span.end}`
+    if (inline.sink && options.compoundClasses) sinks.set(key, { kind: 'element', cxReads: [] })
+    const tests = new Map<string, string>()
+    const collectTests = (args: readonly FoldCxArgument[]) => {
+      for (const arg of args) {
+        if (arg.test && arg.testText !== undefined) tests.set(`${arg.test.start}:${arg.test.end}`, arg.testText)
+        if (arg.elements) collectTests(arg.elements)
+      }
+    }
+    collectTests(call.cxArguments)
+    // What composing it leaves behind, undone where the element keeps its component after all.
+    const marks = { skipped: skipped.length, runtimeJoins: runtimeJoins.length, joinSpans: joinSpans.length }
+    const joinedBefore = new Set(joinedBindings)
+    const failedBefore = new Set(candidates.filter((candidate) => candidate.failed))
+    const subsumedBefore = new Set(candidates.filter((candidate) => candidate.subsumed))
+    const candidate = compileCx(call, { callee: inlineCx, tests })
+    // What it joins at runtime is copied from what the element writes; a span past the end of the
+    // module is a condition of the component's around a class it cannot read, which nothing writes.
+    if (!candidate?.replacement || candidate.runtimeArguments?.some((span) => span.end > code.length)) {
+      skipped.length = marks.skipped
+      runtimeJoins.length = marks.runtimeJoins
+      joinSpans.length = marks.joinSpans
+      joinedBindings.clear()
+      for (const name of joinedBefore) joinedBindings.add(name)
+      for (const other of candidates) {
+        if (other.failed && !failedBefore.has(other)) other.failed = false
+        if (other.subsumed && !subsumedBefore.has(other)) other.subsumed = false
+      }
+      sinks.delete(key)
+      continue
+    }
+    const value = candidate.runtimeArguments ? `${inlineCx}(${candidate.replacement})` : candidate.replacement
+    if (value.includes(inlineCx)) callsInlineCx = true
+    inlined.push({ inline, candidate, classValue: `{${value}}` })
+  }
+  /** What writing an element out edits: its names, and the attributes it no longer writes. */
+  const inlineEdits = (inline: FoldInline): Array<[number, number]> => [
+    [inline.openingName.start, inline.openingName.end],
+    ...(inline.closingName ? [[inline.closingName.start, inline.closingName.end] as [number, number]] : []),
+    ...inline.removed.map((span): [number, number] => [span.start, span.end]),
+  ]
 
   // Runtime maps are allocated only after semantic `cx()` has had a chance to merge every
   // leaf. This prevents the uncomposed intermediate atoms from entering the stylesheet.
@@ -2002,7 +2135,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   }
 
   /** Ranges the rewrite actually replaced. */
-  const applied: Array<[number, number]> = []
+  const applied = new DisjointRanges()
 
   /**
    * A `token.value()` no literal stands in for goes with whatever compiled around it, as a resolved
@@ -2010,13 +2143,14 @@ export const foldSource = (options: FoldOptions): FoldResult => {
    */
   const settleUnwritableTokens = () => {
     for (const { name, start, end } of unwritableTokens) {
-      const covered = applied.some(([from, to]) => start < to && from < end)
+      const covered = applied.overlaps(start, end)
       skipped.push({ name, reason: covered ? 'overlapping' : 'unresolved-token', start, end })
     }
   }
 
   if (
     candidates.length === 0 &&
+    inlined.length === 0 &&
     recipeDefinitions.length === 0 &&
     analysis.vueExposures.length === 0 &&
     cxImports.length === 0 &&
@@ -2049,7 +2183,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     for (const name of insert?.names ?? []) insertedNames.add(name)
   }
 
-  const collides = (start: number, end: number) => applied.some(([from, to]) => start < to && from < end)
+  const collides = (start: number, end: number) => applied.overlaps(start, end)
   /**
    * A call written inside a recipe config the loop below erases: `token()` or `keyframes()` in a
    * `cva` base. The stylesheet read its value out of the config, so it goes with the declaration.
@@ -2066,12 +2200,19 @@ export const foldSource = (options: FoldOptions): FoldResult => {
    */
   const writtenCx: Candidate[] = []
   if (options.compoundClasses) {
-    const planned: Array<[number, number]> = []
+    // A call in an attribute an element written out no longer writes is not written. The elements
+    // are planned as the rewrite applies them, each that no element before it overlaps.
+    const planned = new DisjointRanges()
+    for (const { inline } of inlined) {
+      const edits = inlineEdits(inline)
+      if (edits.some(([start, end]) => planned.overlaps(start, end))) continue
+      for (const [start, end] of edits) planned.add(start, end)
+    }
     for (const candidate of candidates) {
       if (candidate.subsumed || candidate.failed) continue
       const { start, end } = candidate
-      if (planned.some(([from, to]) => start < to && from < end) || withinDefinition(start, end)) continue
-      planned.push([start, end])
+      if (planned.overlaps(start, end) || withinDefinition(start, end)) continue
+      planned.add(start, end)
       if (candidate.call.kind === 'cx') writtenCx.push(candidate)
     }
   }
@@ -2101,6 +2242,40 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     })
   }
 
+  // Elements written out first: a call in an attribute one no longer writes overlaps it, and goes.
+  for (const { inline, candidate, classValue } of inlined) {
+    const edits = inlineEdits(inline)
+    if (edits.some(([start, end]) => collides(start, end))) {
+      skipped.push({ name: inline.name, reason: 'overlapping', start: inline.span.start, end: inline.span.end })
+      continue
+    }
+    const attributes = inline.attributes
+      .map((attribute) => ` ${attribute.text ?? `${attribute.name}=${classValue ?? '""'}`}`)
+      .join('')
+    magic.overwrite(inline.openingName.start, inline.openingName.end, `${inline.tag}${attributes}`)
+    if (inline.closingName) magic.overwrite(inline.closingName.start, inline.closingName.end, inline.tag)
+    for (const span of inline.removed) magic.remove(span.start, span.end)
+    for (const [start, end] of edits) applied.add(start, end)
+    for (const dependency of inline.dependencies) foreignDependencies.add(dependency)
+    if (candidate) {
+      for (const dependency of candidate.foreign ?? []) foreignDependencies.add(dependency)
+      applyInsert(candidate.insert)
+      for (const table of candidate.tables ?? []) readTables.add(table)
+      // Its atoms are joined with a class the build cannot see. @see FoldResult.joinedClassNames
+      if (candidate.runtimeArguments) joinSpans.push(inline.openingName)
+    }
+    folded.push({
+      name: inline.name,
+      kind: 'class',
+      className: candidate?.className ?? '',
+      classNames: (candidate?.classNames ?? []).filter(Boolean),
+      ...(candidate?.literalClassNames?.length && { literalClassNames: candidate.literalClassNames }),
+      start: inline.openingName.start,
+      end: inline.openingName.end,
+    })
+  }
+  if (callsInlineCx) insertedNames.add(`cx as ${inlineCx}`)
+
   for (const candidate of candidates) {
     if (candidate.subsumed || candidate.failed) continue
     const { name, start, end } = candidate
@@ -2121,7 +2296,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
             ? 'undefined'
             : JSON.stringify(candidate.value)
       magic.overwrite(start, end, source)
-      applied.push([start, end])
+      applied.add(start, end)
       folded.push({
         name,
         kind: 'value',
@@ -2138,7 +2313,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       magic.overwrite(start, end, candidate.replacement)
       applyInsert(candidate.insert)
       for (const table of candidate.tables ?? []) readTables.add(table)
-      applied.push([start, end])
+      applied.add(start, end)
       folded.push({
         name,
         kind: candidate.outputKind ?? 'class',
@@ -2192,7 +2367,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       continue
     }
     magic.overwrite(start, end, replacement)
-    applied.push([start, end])
+    applied.add(start, end)
     folded.push({ name, kind: 'class', className, classNames: [...classNames], start, end })
   }
 
@@ -2240,7 +2415,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     const keys = Object.keys(entry.config.variants ?? {})
     magic.overwrite(start, end, `${helper.name}(${split.argumentText}, ${JSON.stringify(keys)})`)
     applyInsert(helper.insert)
-    applied.push([start, end])
+    applied.add(start, end)
   }
 
   // Erase every successfully extracted recipe declaration. Calls and supported metadata
@@ -2258,7 +2433,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       continue
     }
     magic.overwrite(start, end, 'undefined')
-    applied.push([start, end])
+    applied.add(start, end)
     folded.push({ name, kind: 'definition', className: '', classNames: [], start, end })
   }
 
@@ -2270,10 +2445,10 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   // the import, so it is emptied as an erased recipe declaration is. One left uncompiled keeps
   // it, and the getter's read is then reported as the binding it is.
   for (const exposure of analysis.vueExposures) {
-    const compiled = exposure.reads.every((read) => applied.some(([from, to]) => read.start >= from && read.end <= to))
+    const compiled = exposure.reads.every((read) => applied.covers(read.start, read.end))
     if (!compiled || collides(exposure.span.start, exposure.span.end)) continue
     magic.overwrite(exposure.span.start, exposure.span.end, exposure.replacement)
-    applied.push([exposure.span.start, exposure.span.end])
+    applied.add(exposure.span.start, exposure.span.end)
   }
 
   // `cx`, rebound to the plugin's (see `cxImports`). The original specifier is renamed rather than
@@ -2332,7 +2507,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       if (references.length === 0) continue
       const declined = declinedRanges()
       if (references.some((reference) => inside(declined, reference.span.start))) continue
-      const survivor = references.find((reference) => !inside(applied, reference.span.start))
+      const survivor = references.find((reference) => !applied.covers(reference.span.start, reference.span.start + 1))
       if (!survivor) continue
       skipped.push({ name: binding, reason: 'runtime-binding', start: survivor.span.start, end: survivor.span.end })
     }
@@ -2388,7 +2563,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       for (const reference of analysis.references) {
         if (reference.name !== local) continue
         const { start, end } = reference.span
-        if (inside(applied, start) || inside(declined, start) || inside(exportRanges, start)) continue
+        if (applied.covers(start, start + 1) || inside(declined, start) || inside(exportRanges, start)) continue
         survivors.push({ name: imported, reason: 'runtime-binding', start, end })
         break
       }

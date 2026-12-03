@@ -1,0 +1,31 @@
+---
+'@bamboocss/node': minor
+'@bamboocss/vite': minor
+---
+
+Write a component that only styles an element out where it is used, in production builds.
+`<GhostButton>{i}</GhostButton>`, whose component renders `<Button className={cx(ghost, className)}>`, whose component
+renders `<button className={cx(base, className)}>`, compiles to `<button className="…">{i}</button>`: one element, one
+compound class composed from every level, and no component left to call when it renders.
+
+A component is written out when it is a function of its props returning one element whose attributes are literals and
+props, whose class is composed as `cx()` composes one — styles the build knows exactly, literal classes, props and
+conditions over them — and whose children are none or the `children` prop. That holds in the module and across modules,
+through re-exports and default exports, for React's `className` and for Solid's `class` and `props.x`. A condition over
+a prop is decided where the element passes a literal and asked where it passes an expression, and a class the build
+cannot read is joined by `cx` at runtime. Anything else keeps the component: a hook or any other call, a statement
+before the `return`, `ref`, a spread of the element's props, or a component reached through `node_modules`, a workspace
+package's link there included. So does an element handed to another component as a child or a prop, which that component
+can tell apart by `child.type` or clone with props of its own, unless that component is written out too. The module
+rendering one depends on every module it was read from, so editing a component rebuilds what wrote it out.
+
+On the css-in-js benchmark's lane, server rendering of `compose-6` went from 1.46 to 3.73 million renders a second, of
+`compose-3` up 79% and of `button-variants-nested` up 68%, and of `compose-1`, `button-variants` and `btn-variant` up
+16% to 22%; the HTML of `button-variants-nested` went from 55 KB to 37 KB and of `compose-3` and `compose-6` from 46 KB
+to 37 KB. Every case's screenshot is pixel-identical with it and without it, and to the plain-CSS lane's, and its SSR,
+hydration, update and mount pass the benchmark's browser checks. A build pays about 18 µs per element written out,
+between the native analysis and the fold.
+
+The dev server keeps every component, and so does a build with Vue's JSX plugin, whose components pass the attributes
+they do not declare on to their root element. Set `inlineComponents: false` in the Vite plugin options to keep them in
+builds too.

@@ -116,6 +116,32 @@ export interface BambooVitePluginOptions {
    * @default true
    */
   compoundClasses?: boolean
+  /**
+   * Write a component that only styles an element out where it is used, in production builds:
+   * `<Button className={className}>` becomes the `<button>` it renders, with one class composed from
+   * the styles of every component down to it and the class it is given.
+   *
+   * A component is written out when it is a function of its props returning one element whose
+   * attributes are literals and props, whose class is composed as `cx()` composes one — styles the
+   * build knows exactly, literal classes, props, and conditions over them — and whose children are
+   * none or the `children` prop. Nested ones are written out the same way, across modules, down to an
+   * intrinsic element. Anything else keeps the component: a hook or any other call, a statement
+   * before the `return`, `ref`, a spread of the element's props, or a component imported from a
+   * package: one reached through `node_modules`, a workspace package's link there included. A tsconfig
+   * `paths` entry naming a workspace package's source makes its components the project's own.
+   *
+   * An element handed to another component as a child or a prop keeps its component too, since that
+   * component can tell them apart: by `child.type`, or by cloning it with props of its own. Data that
+   * carries an element to such a component any other way — built in a callback and passed in a
+   * variable — is not followed: turn this off where a component reads its children's `type`.
+   *
+   * The dev server keeps every component, and so does a build with Vue's JSX plugin in it: a Vue
+   * component's root element takes the `class` and attributes the component does not declare, which
+   * writing it out would lose.
+   *
+   * @default true
+   */
+  inlineComponents?: boolean
 }
 
 const DEFAULT_EXTENSIONS = /\.(?:[cm]?[jt]sx?|tsrx)$/
@@ -650,6 +676,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     pruneCss = true,
     splitCss = true,
     compoundClasses = true,
+    inlineComponents = true,
   } = options
   /** What a refusal's location is shown relative to. */
   const root = resolve(cwd ?? process.cwd())
@@ -2445,6 +2472,13 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
   let resolveTsPathImpl: (typeof import('./fold-module'))['resolveTsPathPattern'] | undefined
   let styleCompiler: StaticStyleSetCompiler | undefined
   let command: 'build' | 'serve' = 'build'
+  /**
+   * Vue's JSX is in the build. A Vue component's root element takes the `class` and attributes the
+   * component does not declare, and a component's children reach it as slots rather than as a
+   * `children` prop, so one written out where it is used would not render what it rendered.
+   * @see BambooVitePluginOptions.inlineComponents
+   */
+  let vueJsx = false
   let defaultEmitAssets = true
   let defaultConsumer: 'client' | 'server' = 'client'
   /** A build that watches, whose environments rebuild while their siblings' outputs stay live. */
@@ -2521,7 +2555,12 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     // over compiled. Held as an overlay under its synthetic path so a module importing a recipe
     // from the component resolves the same text this pass folds.
     if (parsePath.includes('.__bamboo__.')) ctx.project.overlaySource(parsePath, code)
-    const [analysis] = ctx.compileModules([{ filename: parsePath, source: code }], { references: reportSurvivors })
+    // A build writes components out where they are used; the dev server keeps them, as it keeps atoms.
+    // @see BambooVitePluginOptions.inlineComponents
+    const [analysis] = ctx.compileModules([{ filename: parsePath, source: code }], {
+      references: reportSurvivors,
+      inline: inlineComponents && command === 'build' && !vueJsx,
+    })
     if (!analysis) throw new Error(`bamboo: no analysis for ${parsePath}`)
     if (analysis.errors.length && analysis.calls.length === 0 && analysis.imports.length === 0) {
       throw new Error(`bamboo: could not parse ${parsePath}:\n${analysis.errors.join('\n')}`)
@@ -2729,6 +2768,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
 
     configResolved(config) {
       command = config.command
+      vueJsx = (config.plugins ?? []).some((plugin) => plugin?.name === 'vite:vue-jsx')
       // Before any hook can reach `ensureGeneration`. `Builder.setup` reads it as `dev`, and
       // that is the one input a later setter could not correct: the context would already be
       // built, and the class names in the bundle already named from it.

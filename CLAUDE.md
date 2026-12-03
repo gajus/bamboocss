@@ -133,15 +133,32 @@ has to keep reaching it through that analysis, not around it. The dev server, an
 atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each compounded string against its atoms with the
 cascade oracle, and the runtime merge against merging the atoms.
 
+**A build writes out a component that only styles an element where it is used** (`inlineComponents`). The native
+analysis reads each JSX element's component, in the module or across imports, re-exports and default exports
+(`packages/native-extractor/src/fold/inline.rs`), and returns `FoldAnalysis.inlines`: the tag and attributes to write,
+the spans to remove, and the element's class as a synthetic `cx()` call. Its styles are `importedStyles` entries named
+`#inline{n}` and its spans lie past the module's end, so nothing reads them as source; `fold.ts` composes it with
+`compileCx` as it does any `cx()`, and leaves the element as written where that fails. What an element passes is copied
+only where reading it runs nothing (the `Effects` visitor), and its class goes unregistered only where the tag written
+is intrinsic (`FoldInline.sink`), the one way a compound reaches an element other than through `sink.rs`. An element
+handed to a component as a child or a prop keeps its component, which can read `child.type` or clone it, unless that
+component is written out too. The module rendering one depends on every module it was read from
+(`FoldInline.dependencies`). The dev server keeps every component, so a mistake here reaches builds only:
+`packages/vite/__tests__/fold-inline.test.ts` checks the classes written against what the runtime `cx` composes from the
+components' styles.
+
 **Cross-file answers are cached across native calls.** Each transform builds a fresh `ProjectEvaluator`, so without it a
 module importing from a large barrel re-parsed the barrel's members every time. `evaluate_export`, the imported-recipe
-walk and `module_recipes` keep process-wide entries holding the result, the reads to replay into the caller's dependency
-ledgers, and a content hash of every file the evaluation looked at — including candidates that did not exist. An entry
-is used only while every one of those still hashes the same (`witness`, memoized by mtime and size). Anything new an
+walk, `module_recipes` and the component walk of `fold/inline.rs` keep process-wide entries holding the result, the
+reads to replay into the caller's dependency ledgers, and a content hash of every file the evaluation looked at —
+including candidates that did not exist. An entry is used only while every one of those still hashes the same
+(`witness`, memoized by mtime and size). A hit inside an evaluation that is itself being cached notes its witnesses as
+read there (`replay`, `rewitness`), or the outer entry outlives a change to a file only the hit read. Anything new an
 evaluation depends on has to go through `source()` or `record_read`, or the cache will not see it change.
 `packages/native-extractor/clippy.toml` makes reaching the file system anywhere else a clippy error, and each function
 that may reach it says how its reads are recorded, in an `#[expect(clippy::disallowed_methods)]`.
-`packages/native-extractor/__tests__/cross-call-cache.test.ts` fails if validation or replay is removed.
+`packages/native-extractor/__tests__/cross-call-cache.test.ts` fails if validation or replay is removed, and
+`packages/vite/__tests__/fold-inline.test.ts` if `rewitness` is.
 
 **A panic in Rust is an error in JavaScript, and the process lives on.** Every `#[napi]` export takes `catch_unwind`;
 one without it ends the dev server on a panic, and `packages/native-extractor/__tests__/panic.test.ts` fails. A panic

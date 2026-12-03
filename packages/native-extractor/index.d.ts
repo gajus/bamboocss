@@ -184,6 +184,49 @@ export interface FoldCxArgument {
   written?: FoldSpan
   /** For an argument of the call itself: it reads a Bamboo binding or a recipe, so it cannot be copied. */
   readsBamboo: boolean
+  /**
+   * For `when` and `choose` in the class of an inlined component (`FoldInline.class`): the condition
+   * as the element asks it, each prop the component's condition reads replaced by what the element
+   * passes for it. `test` is then a span past the end of the module, which names the condition and
+   * nothing the fold writes at.
+   */
+  testText?: string
+}
+
+/**
+ * An element whose component the fold writes out where it is used: `<Card className={x}>` becomes
+ * `<div className={…}>`, the class composed from what the component and the element give it. See
+ * `FoldInline` in `src/fold/model.rs`.
+ */
+export interface FoldInline {
+  /** The component, as the element names it. */
+  name: string
+  /** The element, from its `<` to the end of its closing tag. */
+  span: FoldSpan
+  /** The name in the opening tag, `Card` in `<Card`, and in the closing tag where it has one. */
+  openingName: FoldSpan
+  closingName?: FoldSpan
+  /** What the element becomes: an intrinsic tag, `div`, or a component the module binds. */
+  tag: string
+  /** What is written after the tag's name, in order. */
+  attributes: FoldInlineAttribute[]
+  /** Attributes the element writes and no longer does, each with the whitespace before it. */
+  removed: FoldSpan[]
+  /**
+   * The class, as a `cx()` over what the components and the element give it, which the fold composes
+   * as it composes one written so. Its span is past the end of the module.
+   */
+  class?: FoldCall
+  /** The class is the `className` or `class` of an intrinsic element, which only the element reads. */
+  sink: boolean
+  /** The modules the written-out element depends on besides this one. */
+  dependencies: string[]
+}
+
+export interface FoldInlineAttribute {
+  name: string
+  /** The attribute as written. Absent for the class, which is written `name={…}` with what `class` composes to. */
+  text?: string
 }
 
 export interface FoldStyleChoice {
@@ -452,6 +495,8 @@ export interface FoldAnalysis {
    * `cx()`.
    */
   sinks: string
+  /** Elements whose component the fold writes out, outermost first. Empty unless `inline` is set. */
+  inlines: FoldInline[]
   errors: string[]
 }
 
@@ -470,6 +515,8 @@ export interface NativeFoldOptions {
   references: boolean
   /** The class prefix a `keyframes()` name is written after. */
   classPrefix?: string
+  /** Write out the elements of components that only style an element. See `FoldInline`. */
+  inline?: boolean
 }
 
 export function compileModules(

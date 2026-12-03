@@ -203,16 +203,17 @@ export const title = css({ fontSize: 'lg', fontWeight: 'bold' })
 export const title = '_Ocpc8R:fs_lg _0vvNua:fw_bold'
 ```
 
-| option            | default | what it does                                                     |
-| ----------------- | ------- | ---------------------------------------------------------------- |
-| `maxRecipeStates` | `65536` | Bound build-time enumeration of recipe axes decided together.    |
-| `reportSummary`   | `true`  | Print a compiler coverage summary when a build finishes.         |
-| `reportSkipped`   | `false` | Report every call site the compiler rejected, and why, per file. |
-| `configPath`      | –       | Path to `bamboo.config.ts`, resolved the same way as the CLI.    |
-| `cwd`             | –       | Directory the config is resolved from.                           |
-| `pruneCss`        | `true`  | Remove rules for atoms no compiled module can emit. See below.   |
-| `splitCss`        | `true`  | Give each lazily loaded chunk a sheet of the atoms only it uses. |
-| `compoundClasses` | `true`  | Write one class for a class string only an element reads.        |
+| option             | default | what it does                                                        |
+| ------------------ | ------- | ------------------------------------------------------------------- |
+| `maxRecipeStates`  | `65536` | Bound build-time enumeration of recipe axes decided together.       |
+| `reportSummary`    | `true`  | Print a compiler coverage summary when a build finishes.            |
+| `reportSkipped`    | `false` | Report every call site the compiler rejected, and why, per file.    |
+| `configPath`       | –       | Path to `bamboo.config.ts`, resolved the same way as the CLI.       |
+| `cwd`              | –       | Directory the config is resolved from.                              |
+| `pruneCss`         | `true`  | Remove rules for atoms no compiled module can emit. See below.      |
+| `splitCss`         | `true`  | Give each lazily loaded chunk a sheet of the atoms only it uses.    |
+| `compoundClasses`  | `true`  | Write one class for a class string only an element reads.           |
+| `inlineComponents` | `true`  | Write a component that only styles an element out where it is used. |
 
 `pruneCss` drops every rule the source graph produced that nothing in the bundle can reach. It applies to builds only —
 the dev server never prunes. Turning it off ships the whole extracted stylesheet: larger, and never wrong _by pruning_.
@@ -330,6 +331,44 @@ The dev server writes atoms, which match the same rules, and so does a build wit
 given their rules by the pass that turns off. Set `compoundClasses: false` to write atoms in builds too. Vue, Svelte and
 Astro templates are compiled the same way; only a string written as a JSX element's `className` counts as read by an
 element alone.
+
+### Components written out where they are used
+
+A component that only styles the element it renders costs a render of its own wherever it is used, and a wrapper chain
+one per level. A production build writes such a component out where it is used: the element becomes the one the
+component renders, with one class composed from the styles of every component down to it and the class it is given.
+
+```tsx
+// you write
+const base = css({ display: 'inline-flex', padding: '2', borderRadius: 'md' })
+const ghost = css({ bg: 'transparent', color: 'blue.500' })
+
+export const Button = ({ className, children }) => <button className={cx(base, className)}>{children}</button>
+export const GhostButton = ({ className, children }) => <Button className={cx(ghost, className)}>{children}</Button>
+
+// and, in a page
+<GhostButton>Save</GhostButton>
+
+// the page in the bundle gets
+<button className="_kq2V9xa">Save</button>
+```
+
+A component is written out when it is a function of its props returning one element whose attributes are literals and
+props, whose class is composed as `cx()` composes one — styles the compiler knows, literal classes, props, and
+conditions over them — and whose children are none or the `children` prop. A condition over a prop is decided where the
+element passes a literal and asked where it passes an expression, and a class the compiler cannot read, passed in by the
+page, is joined with `cx()` where it is used. Components rendering such components are written out the same way, across
+modules, React's `className` and Solid's `class` alike. Anything else keeps its component: a hook or any other call, a
+statement before the `return`, `ref`, a spread of the element's props, or a component imported from a package, which is
+one reached through `node_modules`, a workspace package's link there included.
+
+An element handed to another component as a child or a prop keeps its component too, since that component can tell it
+apart: by `child.type`, or by cloning it with props of its own. One that reaches such a component another way, built in
+a callback and passed in a variable, is not followed, so set `inlineComponents: false` where a component reads its
+children's `type`.
+
+The dev server keeps every component, and so does a build with Vue's JSX plugin, whose components pass the `class` and
+attributes they do not declare on to their root element.
 
 ### Source maps in development
 

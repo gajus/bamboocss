@@ -254,6 +254,61 @@ pub struct FoldCxArgument {
     /// For an argument of the call itself: it reads a Bamboo binding or a recipe, so a copy of it
     /// would keep that read alive.
     pub reads_bamboo: bool,
+    /// For `when` and `choose` in the class of an inlined component (`FoldInline::class`): the
+    /// condition as the element asks it, each prop the component's condition reads replaced by what
+    /// the element passes for it. `test` is then a span past the end of the module, which names the
+    /// condition and nothing the fold writes at.
+    pub test_text: Option<String>,
+}
+
+/// An element whose component the fold writes out where it is used: `<Card className={x}>` becomes
+/// `<div className={…}>`, the class composed from what the component and the element give it.
+///
+/// The component is a function of its props returning one element, reading each prop where that
+/// element's attributes, class or children read it. Written out, the element is that element: each
+/// prop replaced by what the element passes, or by `undefined` (or the component's default) where
+/// it passes nothing, and the component's own styles composed with the class it is given, as a
+/// `cx()` composes them. Nested components are written out the same way, down to an intrinsic
+/// element. Render is pure (the Rules of React, and the getters Solid passes props as), so an
+/// expression the element passes may be evaluated where the component reads it rather than where
+/// it is written, or not at all where nothing reads it: only one that calls nothing but Bamboo's
+/// own functions, which a class composes, and creates no element. One the written-out element
+/// reads more than once is taken only where reading it runs nothing and reads no Bamboo binding.
+#[napi(object)]
+pub struct FoldInline {
+    /// The component, as the element names it.
+    pub name: String,
+    /// The element, from its `<` to the end of its closing tag.
+    pub span: FoldSpan,
+    /// The name in the opening tag, `Card` in `<Card`, and in the closing tag where it has one.
+    pub opening_name: FoldSpan,
+    pub closing_name: Option<FoldSpan>,
+    /// What the element becomes: an intrinsic tag, `div`, or a component the module binds.
+    pub tag: String,
+    /// What is written after the tag's name, in order: each attribute the components write rather
+    /// than one the element writes itself.
+    pub attributes: Vec<FoldInlineAttribute>,
+    /// Attributes the element writes and no longer does, each with the whitespace before it: one a
+    /// component reads rather than passes on, or that another overrides.
+    pub removed: Vec<FoldSpan>,
+    /// The class, as a `cx()` over what the components and the element give it, which the fold
+    /// composes as it composes one written so. Its span is past the end of the module. Absent where
+    /// the element is given no class to compose.
+    pub class: Option<FoldCall>,
+    /// The class is the `className` or `class` of an intrinsic element, which only the element
+    /// reads, as `FoldSink` says of a call written there.
+    pub sink: bool,
+    /// The modules the written-out element depends on besides this one: where each component is
+    /// declared, every module a route to it crossed, and whatever its styles were read from.
+    pub dependencies: Vec<String>,
+}
+
+#[napi(object)]
+pub struct FoldInlineAttribute {
+    pub name: String,
+    /// The attribute as written, `type="button"` or `aria-label={(label)}`. Absent for the class,
+    /// which is written `name={…}` with what `FoldInline::class` composes to.
+    pub text: Option<String>,
 }
 
 /// A named import of a module-scope `const` that another module initialises with an exact
@@ -398,6 +453,8 @@ pub struct FoldAnalysis {
     /// Style and `cx()` calls whose class string only an element reads, as a JSON array of
     /// `FoldSink`s, each `[start, end, kind, ...reads]`; empty where there are none.
     pub sinks: String,
+    /// Elements whose component the fold writes out, outermost first. Empty unless asked for.
+    pub inlines: Vec<FoldInline>,
     pub errors: Vec<String>,
 }
 

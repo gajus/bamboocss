@@ -1174,6 +1174,8 @@ pub struct NativeFoldOptions {
     pub references: bool,
     /// The class prefix a `keyframes()` name is written after.
     pub class_prefix: Option<String>,
+    /// Write out the elements of components that only style an element. See `FoldInline`.
+    pub inline: Option<bool>,
 }
 
 /// Per-module facts for the Vite compiler, for each of `sources`. See `fold/model.rs`.
@@ -1265,6 +1267,7 @@ pub fn compile_modules(
                 &source.source,
                 &fold_entrypoints,
                 options.references,
+                options.inline.unwrap_or(false),
             )
         })
         .collect())

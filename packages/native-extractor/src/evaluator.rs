@@ -876,6 +876,15 @@ impl<'a> ProjectEvaluator<'a> {
             .all(|(path, hash)| self.witness(path) == *hash)
     }
 
+    /// Note a cache hit's witnesses as read by whatever is being witnessed around it, as the
+    /// evaluation it stands for would have: an entry built on a hit depends on every file the
+    /// hit did, and would otherwise outlive a change to one only the hit read.
+    pub fn rewitness(&self, witnesses: &[(String, Option<u64>)]) {
+        for (path, _) in witnesses {
+            self.note_read(ReadKind::Source, path);
+        }
+    }
+
     /// Options an evaluation depends on besides the files it read.
     pub fn fingerprint(&self) -> u64 {
         *self.fingerprint.get_or_init(|| {

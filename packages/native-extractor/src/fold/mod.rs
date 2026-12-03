@@ -2,6 +2,7 @@
 
 mod condition;
 pub mod exact;
+mod inline;
 pub mod model;
 mod sink;
 mod style_choice;
@@ -690,6 +691,7 @@ pub(crate) fn analyze_module(
     source: &str,
     entrypoints: &FoldEntrypoints<'_>,
     capture_references: bool,
+    inline: bool,
 ) -> FoldAnalysis {
     let allocator = Allocator::default();
     let parsed = crate::evaluator::parse_source(&allocator, source, filename);
@@ -714,6 +716,7 @@ pub(crate) fn analyze_module(
         &facts,
         entrypoints,
         capture_references,
+        inline,
         errors,
     );
     let reads = project.end_file(filename);
@@ -738,6 +741,7 @@ fn empty_analysis(errors: Vec<String>) -> FoldAnalysis {
         dependencies: Vec::new(),
         vue_exposures: Vec::new(),
         sinks: String::new(),
+        inlines: Vec::new(),
         errors,
     }
 }
@@ -748,6 +752,7 @@ fn analyze_facts<'a>(
     facts: &ModuleFacts<'a>,
     entrypoints: &FoldEntrypoints<'_>,
     capture_references: bool,
+    inline: bool,
     errors: Vec<String>,
 ) -> FoldAnalysis {
     let semantic = facts.semantic;
@@ -1353,6 +1358,94 @@ fn analyze_facts<'a>(
         });
     }
 
+    // Elements whose component is written out where they are used, and the styles the classes
+    // composed there name. Only where asked: a production build.
+    let (inlines, inline_styles) = if inline {
+        let guarded_reads = guarded_reads.get_or_insert_with(read_spans);
+        let scope = CxScope {
+            utf16: &utf16,
+            scoping,
+            styles: &style_symbols,
+            imported_styles: &imported_style_symbols,
+            guarded_reads,
+        };
+        let root = scoping.root_scope_id();
+        let declared = {
+            let mut reader = inline::Reader {
+                facts,
+                bindings: &bindings,
+                entrypoints,
+                evaluator: &mut evaluator,
+                styles: style_definitions(facts, &bindings, entrypoints)
+                    .into_iter()
+                    .filter_map(|definition| {
+                        scoping
+                            .get_binding(root, definition.name.as_str().into())
+                            .map(|symbol| {
+                                (
+                                    symbol,
+                                    (definition.call, definition.kind, definition.callee),
+                                )
+                            })
+                    })
+                    .collect(),
+                imported: imported_styles
+                    .iter()
+                    .filter_map(|style| {
+                        scoping
+                            .get_binding(root, style.local.as_str().into())
+                            .map(|symbol| {
+                                (
+                                    symbol,
+                                    (style.style.clone(), Arc::from(style.dependencies.clone())),
+                                )
+                            })
+                    })
+                    .collect(),
+                evaluated: HashMap::new(),
+            };
+            reader.components()
+        };
+        let bamboo_calls: HashSet<(u32, u32)> = calls
+            .iter()
+            .filter(|call| !call.not_imported)
+            .map(|call| (call.span.start, call.span.end))
+            .collect();
+        let local = declared
+            .iter()
+            .filter_map(|declared| {
+                declared
+                    .symbol
+                    .map(|symbol| (symbol, declared.component.clone()))
+            })
+            .collect();
+        let module = inline::consumer(filename, facts.program, &declared);
+        let mut inliner = inline::Inliner {
+            project,
+            entrypoints,
+            facts,
+            utf16: &utf16,
+            scope: &scope,
+            bindings: &bindings,
+            bamboo_calls: &bamboo_calls,
+            helper_names: &helper_names,
+            module,
+            local,
+            memo: HashMap::new(),
+            next: utf16.at(facts.source.len() as u32) + 1,
+            styles: Vec::new(),
+            style_names: HashMap::new(),
+            named: HashSet::new(),
+        };
+        // What the walk reads to find a component is a probe; each element reports the modules it
+        // was written out from.
+        let (inlines, _) = project.capture(|| inliner.inlines());
+        cx_imported_styles.extend(inliner.named);
+        (inlines, inliner.styles)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+
     let module_scope_names = module_scope_names(scoping);
     let mut references = Vec::new();
     let mut runtime_shapes = Vec::new();
@@ -1564,8 +1657,10 @@ fn analyze_facts<'a>(
                 data: style.style.data.clone(),
                 dependencies: style.dependencies,
             })
+            .chain(inline_styles)
             .collect(),
         dependencies: Vec::new(),
+        inlines,
         errors,
     }
 }
@@ -1898,7 +1993,12 @@ struct CxConditions {
 impl CxConditions {
     /// What `test` asks, recorded: its index.
     fn ask(&mut self, test: &Expression<'_>, scoping: &Scoping) -> Option<u32> {
-        self.asked.push(condition::condition(test, scoping));
+        self.record(condition::condition(test, scoping))
+    }
+
+    /// A condition classified elsewhere, recorded: its index.
+    fn record(&mut self, condition: FoldCondition) -> Option<u32> {
+        self.asked.push(condition);
         Some(self.asked.len() as u32 - 1)
     }
 
@@ -1976,6 +2076,7 @@ fn cx_leaf(span: FoldSpan, kind: &str) -> FoldCxArgument {
         binding: None,
         written: None,
         reads_bamboo: false,
+        test_text: None,
     }
 }
 
@@ -2307,6 +2408,7 @@ fn module_recipes(
     if let Some((result, witnesses)) = stored
         && project.witnesses_hold(&witnesses)
     {
+        project.rewitness(&witnesses);
         cache.insert(key, result.clone());
         return result;
     }
@@ -2418,11 +2520,12 @@ static EXPORTED_RECIPES_CACHE: SharedCache<(u64, String), ExportedRecipesEntry> 
 pub(crate) fn poison_caches() {
     MODULE_RECIPES_CACHE.poison();
     EXPORTED_RECIPES_CACHE.poison();
+    inline::poison_caches();
 }
 
 /// For `__cacheHits` in `lib.rs`.
 pub(crate) fn cache_hits() -> u64 {
-    MODULE_RECIPES_CACHE.hits() + EXPORTED_RECIPES_CACHE.hits()
+    MODULE_RECIPES_CACHE.hits() + EXPORTED_RECIPES_CACHE.hits() + inline::cache_hits()
 }
 
 /// `exported_recipes` from a fresh walk, remembered across native calls while every file the
@@ -2442,6 +2545,7 @@ fn exported_recipes_cached(
     if let Some((result, witnesses)) = stored
         && project.witnesses_hold(&witnesses)
     {
+        project.rewitness(&witnesses);
         return result;
     }
     let (result, witnesses) = project

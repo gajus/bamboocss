@@ -413,6 +413,45 @@ export const hovered${index} = css({ _hover: { mixin: 'card' } })
 ).join('')}
 `
 
+/**
+ * Components that only style the element they render, in a module of their own, and a page rendering
+ * a dozen of each: what a production build writes out where they are used (`FoldInline`). Each
+ * element's component is read from the other module, and its class composed with the one the page
+ * passes, which is work the dev server does not do; `analyze only` and `compound classes` of the
+ * same page are the build without it.
+ */
+const WRAPPERS_MODULE = `
+import { css, cx } from 'styled-system/css'
+
+const base = css({ display: 'inline-flex', padding: '2', borderRadius: 'md' })
+const solid = css({ bg: 'blue.500', color: 'white' })
+const ghost = css({ bg: 'transparent', color: 'blue.500' })
+const wide = css({ width: 'full' })
+export const Button = ({ variant, full, className, children, ...rest }) => (
+  <button className={cx(base, variant === 'ghost' ? ghost : solid, full && wide, className)} {...rest}>{children}</button>
+)
+const card = css({ padding: '4', borderRadius: 'lg', bg: 'white' })
+export const Card = ({ className, children }) => <section className={cx(card, className)}>{children}</section>
+export const Title = ({ children }) => <h2 className={css({ fontSize: 'lg', fontWeight: 'bold' })}>{children}</h2>
+`
+
+const PAGE_MODULE = `
+import { css } from 'styled-system/css'
+import { Button, Card, Title } from './bench-wrappers'
+
+export const Page = ({ items, onPick }) => (
+  <main>
+    ${Array.from(
+      { length: 12 },
+      (_, index) => `<Card className={css({ margin: '${index % 4}' })}>
+      <Title>Item ${index}</Title>
+      <Button variant="${index % 2 ? 'ghost' : 'solid'}" full={items.length > ${index}} onClick={onPick} type="button">Pick</Button>
+    </Card>`,
+    ).join('\n    ')}
+  </main>
+)
+`
+
 const ctx = createContext()
 const runtimeCss = createRuntimeCss(ctx)
 const styleCompiler = createStaticStyleSetCompiler(ctx, runtimeCss)
@@ -431,6 +470,8 @@ const mixinCompiler = createStaticStyleSetCompiler(mixinCtx, createRuntimeCss(mi
 
 // Where `CX_IMPORTED_MODULE` finds its styles: an overlay, so nothing is written to disk.
 ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-cx-styles.ts'), CX_STYLES_MODULE)
+// And where `PAGE_MODULE` finds its components.
+ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-wrappers.tsx'), WRAPPERS_MODULE)
 
 let counter = 0
 /** A fresh path per iteration, so nothing is served from a per-file cache. */
@@ -440,6 +481,24 @@ const analyze = (code: string, filePath = nextPath()) =>
   ctx.compileModules([{ filename: filePath, source: code }], { references: true })[0]!
 
 const parseOnly = (code: string) => analyze(code)
+
+/** The analysis a production build asks for, writing out components that only style an element. */
+const analyzeInline = (code: string, filePath = nextPath()) =>
+  ctx.compileModules([{ filename: filePath, source: code }], { references: true, inline: true })[0]!
+
+/** The fold of a production build: compound classes, and components written out where they are used. */
+const parseAndFoldInline = (code: string) => {
+  const filePath = nextPath()
+  return foldSource({
+    ctx,
+    code,
+    analysis: analyzeInline(code, filePath),
+    filePath,
+    styleCompiler,
+    reportSurvivors: true,
+    compoundClasses: true,
+  })
+}
 
 const parseAndFold = (code: string) => {
   const filePath = nextPath()
@@ -648,6 +707,22 @@ describe('per-module transform cost', () => {
 
   bench('analyze + fold (mixin module)', () => {
     parseAndFoldMixins(MIXIN_MODULE)
+  })
+
+  bench('analyze only (page of wrappers)', () => {
+    parseOnly(PAGE_MODULE)
+  })
+
+  bench('analyze, components written out (page of wrappers)', () => {
+    analyzeInline(PAGE_MODULE)
+  })
+
+  bench('analyze + fold, compound classes (page of wrappers)', () => {
+    parseAndFoldCompound(PAGE_MODULE)
+  })
+
+  bench('analyze + fold, components written out (page of wrappers)', () => {
+    parseAndFoldInline(PAGE_MODULE)
   })
 
   for (const { file, code } of SANDBOX_FILES) {

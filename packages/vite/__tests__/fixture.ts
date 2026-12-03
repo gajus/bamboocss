@@ -71,10 +71,11 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
     reportSurvivors: boolean,
     maxRecipeStates?: number,
     compoundClasses?: boolean,
+    inline?: boolean,
   ) => {
     const path = pathOf(filePath)
     extract(path, code)
-    const [analysis] = ctx.compileModules([{ filename: path, source: code }], { references: reportSurvivors })
+    const [analysis] = ctx.compileModules([{ filename: path, source: code }], { references: reportSurvivors, inline })
     return foldSource({
       ctx,
       code,
@@ -96,6 +97,13 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
   /** Fold as a production build does, writing a compound class where only an element reads a string. */
   const foldCompound = (code: string, filePath = FILE_PATH): FoldResult =>
     compile(code, filePath, false, undefined, true)
+
+  /**
+   * Fold as a production build does, writing out the components that only style an element where
+   * they are used, with compound classes unless `compoundClasses` is `false`.
+   */
+  const foldInline = (code: string, filePath = FILE_PATH, { compoundClasses = true, reportSurvivors = false } = {}) =>
+    compile(code, filePath, reportSurvivors, undefined, compoundClasses, true)
 
   /** Fold recipes to globally shared utility atoms, as the strict production compiler does. */
   const foldStyleSets = (code: string, filePath = FILE_PATH, maxRecipeStates?: number): FoldResult =>
@@ -135,6 +143,7 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
     fold,
     foldStrict,
     foldCompound,
+    foldInline,
     foldStyleSets,
     foldWithCache,
     addFiles,

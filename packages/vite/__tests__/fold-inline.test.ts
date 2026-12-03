@@ -1,0 +1,414 @@
+import { describe, expect, test } from 'vitest'
+import { parseCompoundEntry } from '../src/compound-class'
+import type { FoldResult } from '../src/fold'
+import { compiledRuntime, createFoldFixture } from './fixture'
+
+/**
+ * Components written out where they are used, in a production build: an element whose component
+ * only styles the element it renders becomes that element, its class composed from every component
+ * down to it and what the element gives it. @see FoldInline in native-extractor/src/fold/model.rs
+ */
+
+const head = `import { css, cx } from 'styled-system/css'\n`
+
+const compoundsOf = (result: FoldResult) =>
+  new Map(
+    (result.compounds ?? []).map((entry) => {
+      const { name, atoms } = parseCompoundEntry(entry)
+      return [name, atoms] as const
+    }),
+  )
+
+/** The atoms a class string stands for, compounds expanded, sorted. */
+const atomsOf = (className: string, compounds: ReadonlyMap<string, readonly string[]>) =>
+  className
+    .split(' ')
+    .filter(Boolean)
+    .flatMap((name) => compounds.get(name) ?? [name])
+    .sort()
+
+/** Each `className={…}` or `class={…}` expression the module writes, in order. */
+const classExpressions = (code: string) => {
+  const expressions: string[] = []
+  for (const match of code.matchAll(/\bclass(?:Name)?=\{/g)) {
+    let depth = 1
+    let index = match.index + match[0].length
+    const start = index
+    while (depth > 0) {
+      const character = code[index++]
+      if (character === '{') depth++
+      else if (character === '}') depth--
+    }
+    expressions.push(code.slice(start, index - 1))
+  }
+  return expressions
+}
+
+/** A class expression the fold wrote, run against `params` with what compiled code is served. */
+const evaluateClass = (expression: string, params: string[]) =>
+  new Function('__bambooInlineCx', 'cxJoin', 'cvaMap', `return (${params.join(', ')}) => (${expression})`)(
+    compiledRuntime.cx,
+    compiledRuntime.cxJoin,
+    compiledRuntime.cvaMap,
+  ) as (...args: unknown[]) => string
+
+/** The atoms a module-scope style compiles to, as the dev server writes them. */
+const styleAtoms = (fixture: ReturnType<typeof createFoldFixture>, styles: Record<string, string>) => {
+  const source = Object.entries(styles)
+    .map(([name, style]) => `export const ${name} = css(${style})`)
+    .join('\n')
+  const { code } = fixture.fold(`${head}${source}`, 'app/src/oracle-styles.ts')
+  return Object.fromEntries(
+    Object.keys(styles).map((name) => [name, new RegExp(`const ${name} = "([^"]*)"`).exec(code)![1]!]),
+  )
+}
+
+describe('a component written out where it is used', () => {
+  test('a chain of them in one module, to the element the last renders, its class one compound', () => {
+    const fixture = createFoldFixture()
+    const result = fixture.foldInline(`${head}
+const L0 = ({ className, children }) => <button className={cx(css({ color: 'red', padding: '1' }), className)}>{children}</button>
+const L1 = ({ className, children }) => <L0 className={cx(css({ margin: '1' }), className)}>{children}</L0>
+const L2 = ({ className, children }) => <L1 className={cx(css({ gap: '2', color: 'blue' }), className)}>{children}</L1>
+export default (i) => <L2>{i}</L2>
+`)
+    const compounds = compoundsOf(result)
+    const written = /export default \(i\) => <button className=\{"([^"]+)"\}>\{i\}<\/button>/.exec(result.code)
+    expect(written).not.toBeNull()
+    // The class each component gives the one it renders comes after its own, and wins: blue.
+    expect(atomsOf(written![1]!, compounds)).toEqual(
+      atomsOf(
+        compiledRuntime.cx('_Btm_AK:c_red _DJEIKl:p_1', '_0OoTQY:m_1', '_uetrIO:gap_2 _Btm_AK:c_blue'),
+        compounds,
+      ),
+    )
+    // Only the element reads it, so nothing registers it with `cx`.
+    expect(result.mergeable ?? []).not.toContain(written![1])
+    expect(result.folded.some((entry) => entry.name === 'L2' && entry.classNames.includes(written![1]!))).toBe(true)
+  })
+
+  test('Solid: `class`, and props read off the props object', () => {
+    const fixture = createFoldFixture()
+    const result = fixture.foldInline(`${head}
+const L0 = (props) => <button class={cx(css({ color: 'red', padding: '1' }), props.class)} type={props.type}>{props.children}</button>
+const L1 = (props) => <L0 class={cx(css({ margin: '1' }), props.class)} type="button">{props.children}</L0>
+export const A = (i) => <div><L1>{i()}</L1></div>
+`)
+    // In the order the element the last renders writes them.
+    expect(result.code).toMatch(/<div><button class=\{"[^"]+"\} type="button">\{i\(\)\}<\/button><\/div>/)
+  })
+
+  test('across modules: named, default, through a barrel and renamed, its modules the dependencies', () => {
+    const fixture = createFoldFixture()
+    fixture.addFiles({
+      'app/src/inline-across/button.tsx': `${head}const base = css({ color: 'red', padding: '2' })
+export default function Button({ className, children }) { return <button className={cx(base, className)}>{children}</button> }
+`,
+      'app/src/inline-across/ghost.tsx': `${head}import Button from './button'
+import { ghostStyle } from './styles'
+export const GhostButton = ({ className, children }) => <Button className={cx(ghostStyle, className)}>{children}</Button>
+`,
+      'app/src/inline-across/styles.ts': `${head}export const ghostStyle = css({ bg: 'transparent', borderWidth: '1px' })\n`,
+      'app/src/inline-across/index.ts': `export * from './ghost'\nexport { GhostButton as Ghost } from './ghost'\n`,
+    })
+    const result = fixture.foldInline(
+      `import { Ghost, GhostButton } from './inline-across'
+export const A = ({ items }) => <ul>{items.map((i) => <li key={i}><Ghost>{i}</Ghost><GhostButton>{i}</GhostButton></li>)}</ul>
+`,
+      'app/src/inline-across-app.tsx',
+    )
+    const [first, second] = classExpressions(result.code)
+    expect(first).toBe(second)
+    expect(result.code).toContain(
+      `<li key={i}><button className={${first}}>{i}</button><button className={${first}}>{i}</button></li>`,
+    )
+    const compounds = compoundsOf(result)
+    expect(atomsOf(JSON.parse(first!), compounds)).toEqual(
+      ['_Btm_AK:c_red', '_DJEIKl:p_2', '_WSEF0_:bd-w_1px', '_w1ddk4:bg_transparent'].sort(),
+    )
+    const dependencies = result.dependencies.map((path) => path.replaceAll('\\', '/').replace(/^.*\/app\/src\//, ''))
+    expect(dependencies.sort()).toEqual(
+      [
+        'inline-across/button.tsx',
+        'inline-across/ghost.tsx',
+        'inline-across/index.ts',
+        'inline-across/styles.ts',
+      ].sort(),
+    )
+  })
+
+  test('a change to a component another module renders is read by the next fold of that module', () => {
+    const fixture = createFoldFixture()
+    const app = `import { Card } from './card'\nexport const A = () => <main><Card /></main>\n`
+    fixture.addFiles({
+      'app/src/inline-change/card.tsx': `${head}export const Card = () => <div className={css({ color: 'red', padding: '1' })} />\n`,
+    })
+    const before = fixture.foldInline(app, 'app/src/inline-change/app.tsx')
+    fixture.addFiles({
+      'app/src/inline-change/card.tsx': `${head}export const Card = () => <section className={css({ color: 'blue', padding: '1' })} />\n`,
+    })
+    const after = fixture.foldInline(app, 'app/src/inline-change/app.tsx')
+    expect(before.code).toContain('<main><div className=')
+    expect(after.code).toContain('<main><section className=')
+    expect(atomsOf(JSON.parse(classExpressions(after.code)[0]!), compoundsOf(after))).toContain('_Btm_AK:c_blue')
+  })
+
+  test('a change to a value a style imports, once another module has read that style', () => {
+    const fixture = createFoldFixture()
+    fixture.addFiles({
+      'app/src/inline-nested-hit/palette.ts': `export const tint = 'red'\n`,
+      'app/src/inline-nested-hit/styles.ts': `${head}import { tint } from './palette'
+export const tone = css({ color: tint, padding: '1' })
+`,
+      'app/src/inline-nested-hit/card.tsx': `${head}import { tone } from './styles'
+export const Card = ({ className }) => <div className={cx(tone, className)} />
+`,
+    })
+    // Read first by a module of its own, so the component's module finds the style already evaluated.
+    // Only that evaluation read the palette, and the component's module has to note it as read too.
+    fixture.foldInline(
+      `${head}import { tone } from './styles'\nexport const A = () => <p className={cx(tone)} />\n`,
+      'app/src/inline-nested-hit/reader.tsx',
+    )
+    const app = `import { Card } from './card'\nexport const A = () => <main><Card /></main>\n`
+    const before = fixture.foldInline(app, 'app/src/inline-nested-hit/app.tsx')
+    fixture.addFiles({ 'app/src/inline-nested-hit/palette.ts': `export const tint = 'blue'\n` })
+    const after = fixture.foldInline(app, 'app/src/inline-nested-hit/app.tsx')
+    expect(atomsOf(JSON.parse(classExpressions(before.code)[0]!), compoundsOf(before))).toContain('_Btm_AK:c_red')
+    expect(atomsOf(JSON.parse(classExpressions(after.code)[0]!), compoundsOf(after))).toContain('_Btm_AK:c_blue')
+    expect(after.dependencies.some((path) => path.replaceAll('\\', '/').endsWith('inline-nested-hit/palette.ts'))).toBe(
+      true,
+    )
+  })
+
+  test('the dev server keeps every component', () => {
+    const fixture = createFoldFixture()
+    const source = `${head}
+const Card = ({ children }) => <div className={css({ color: 'red', padding: '1' })}>{children}</div>
+export const A = () => <main><Card>x</Card></main>
+`
+    expect(fixture.fold(source).code).toContain('<main><Card>x</Card></main>')
+    expect(fixture.foldCompound(source).code).toContain('<main><Card>x</Card></main>')
+    expect(fixture.foldInline(source).code).toMatch(/<main><div className=\{"[^"]+"\}>x<\/div><\/main>/)
+  })
+
+  test('without compound classes, the atoms', () => {
+    const fixture = createFoldFixture()
+    const { code, compounds } = fixture.foldInline(
+      `${head}
+const Card = ({ children }) => <div className={css({ color: 'red', padding: '1' })}>{children}</div>
+export const A = () => <main><Card>x</Card></main>
+`,
+      undefined,
+      { compoundClasses: false },
+    )
+    expect(compounds).toBeUndefined()
+    expect(code).toContain('<main><div className={"_Btm_AK:c_red _DJEIKl:p_1"}>x</div></main>')
+  })
+})
+
+describe('what the element gives the component', () => {
+  test('conditions over props, decided where it passes literals and asked where it passes expressions', () => {
+    const fixture = createFoldFixture()
+    const result = fixture.foldInline(`${head}
+const base = css({ color: 'red', padding: '2' })
+const inactive = css({ opacity: '0.5' })
+const secondary = css({ bg: 'blue', color: 'white' })
+const ghost = css({ bg: 'transparent' })
+const fullWidth = css({ width: 'full' })
+const Button = ({ $active, $fullWidth, $variant, children }) => (
+  <button className={cx(base, !$active && inactive, $variant === 'secondary' && secondary, $variant === 'ghost' && ghost, $fullWidth && fullWidth)}>{children}</button>
+)
+export const A = ({ i, variant }) => <div><Button $active={i % 4 !== 0} $fullWidth={i % 3 === 0} $variant={variant}>{i}</Button></div>
+export const B = () => <div><Button $active $variant="ghost">x</Button></div>
+`)
+    const compounds = compoundsOf(result)
+    const [, asked, decided] = classExpressions(result.code)
+    // `Button` keeps its own class, which is the first expression; `A`'s and `B`'s follow.
+    expect(result.code).toMatch(/export const A = \(\{ i, variant \}\) => <div><button className=\{/)
+    expect(decided).toMatch(/^"[^"]+"$/)
+    const atoms = styleAtoms(fixture, {
+      base: `{ color: 'red', padding: '2' }`,
+      inactive: `{ opacity: '0.5' }`,
+      secondary: `{ bg: 'blue', color: 'white' }`,
+      ghost: `{ bg: 'transparent' }`,
+      fullWidth: `{ width: 'full' }`,
+    })
+    const reference = (active: boolean, full: boolean, variant: unknown) =>
+      compiledRuntime.cx(
+        atoms.base,
+        !active && atoms.inactive,
+        variant === 'secondary' && atoms.secondary,
+        variant === 'ghost' && atoms.ghost,
+        full && atoms.fullWidth,
+      )
+    const written = evaluateClass(asked!, ['i', 'variant'])
+    for (const i of [0, 1, 3, 4, 6, 12]) {
+      for (const variant of ['secondary', 'ghost', 'primary', undefined]) {
+        expect(atomsOf(written(i, variant), compounds)).toEqual(
+          atomsOf(reference(i % 4 !== 0, i % 3 === 0, variant), compounds),
+        )
+      }
+    }
+    expect(atomsOf(JSON.parse(decided!), compounds)).toEqual(atomsOf(reference(true, false, 'ghost'), compounds))
+  })
+
+  test('a default, given where the element passes nothing, or undefined', () => {
+    const fixture = createFoldFixture()
+    const { code } = fixture.foldInline(`${head}
+const Box = ({ size = 'md', children }) => <div data-size={size} className={cx(css({ p: '1' }), size === 'lg' && css({ p: '4' }))}>{children}</div>
+export const A = ({ big }) => <main><Box>a</Box><Box size={undefined}>b</Box><Box size="lg">c</Box><Box size={big}>d</Box></main>
+`)
+    expect(code).toContain('<div data-size="md" className={"_DJEIKl:p_1"}>a</div>')
+    expect(code).toContain('<div data-size="md" className={"_DJEIKl:p_1"}>b</div>')
+    expect(code).toContain('<div data-size="lg" className={"_DJEIKl:p_4"}>c</div>')
+    expect(code).toContain('<div data-size={(big) === void 0 ? "md" : (big)} className={')
+    const expression = classExpressions(code).at(-1)!
+    const written = evaluateClass(expression, ['big'])
+    expect(written(undefined)).toBe('_DJEIKl:p_1')
+    expect(written('lg')).toBe('_DJEIKl:p_4')
+    expect(written('sm')).toBe('_DJEIKl:p_1')
+  })
+
+  test('a class: composed where it is a css() or cx() call, joined at runtime where the build cannot read it', () => {
+    const fixture = createFoldFixture()
+    const result = fixture.foldInline(`${head}
+const Pure = ({ className, children }) => <span className={cx(css({ color: 'red', padding: '1' }), className)}>{children}</span>
+export const A = ({ on, className }) => <p>
+  <Pure className={css({ color: 'blue' })}>a</Pure>
+  <Pure className={cx(css({ margin: '2' }), on && css({ color: 'green' }))}>b</Pure>
+  <Pure className={className}>c</Pure>
+</p>
+`)
+    const compounds = compoundsOf(result)
+    const [, composed, conditional, joined] = classExpressions(result.code)
+    expect(atomsOf(JSON.parse(composed!), compounds)).toEqual(['_Btm_AK:c_blue', '_DJEIKl:p_1'])
+    const answer = evaluateClass(conditional!, ['on'])
+    expect(atomsOf(answer(true), compounds)).toEqual(['_0OoTQY:m_2', '_Btm_AK:c_green', '_DJEIKl:p_1'])
+    expect(atomsOf(answer(false), compounds)).toEqual(['_0OoTQY:m_2', '_Btm_AK:c_red', '_DJEIKl:p_1'])
+    // Joined with a class the build cannot see, so registered with `cx`, which merges it as its atoms.
+    expect(joined).toMatch(/^__bambooInlineCx\("([^"]+)", \(className\)\)$/)
+    const [, compound] = /^__bambooInlineCx\("([^"]+)"/.exec(joined!)!
+    expect(result.mergeable).toContain(compound)
+    expect(result.code).toContain(`cx as __bambooInlineCx`)
+    compiledRuntime.cxCompound(
+      (result.compounds ?? []).filter((entry) => result.mergeable?.includes(entry.split(' ')[0]!)),
+    )
+    expect(evaluateClass(joined!, ['className'])('_Btm_AK:c_blue').split(' ').sort()).toEqual(
+      ['_Btm_AK:c_blue', '_DJEIKl:p_1'].sort(),
+    )
+    // Nothing in an attribute the element no longer writes is compiled on its own.
+    expect(
+      result.skipped.filter((entry) => entry.reason !== 'overlapping' && entry.reason !== 'opaque-composition'),
+    ).toEqual([])
+  })
+
+  test('attributes: the component’s written after the tag, the element’s passed on kept in place', () => {
+    const fixture = createFoldFixture()
+    const { code } = fixture.foldInline(`${head}
+const Field = ({ label, className, ...rest }) => <input type="text" aria-label={label} title="a &amp; b" className={cx(css({ p: '1' }), className)} {...rest} required />
+export const A = ({ name, value }) => <form><Field label="Name" name={name} value={value} required={false} type="email" key="k" /></form>
+`)
+    // `type` follows `{...rest}`, so the element's wins; `required` follows it, so the component's does.
+    expect(code).toContain(
+      '<form><input aria-label="Name" title="a &amp; b" className={"_DJEIKl:p_1"} required name={name} value={value} type="email" key="k" /></form>',
+    )
+  })
+
+  test('an expression read more than once is copied only where reading it runs nothing', () => {
+    const fixture = createFoldFixture()
+    const { code } = fixture.foldInline(`${head}
+const Box = ({ size, children }) => <div data-size={size} className={cx(css({ p: '1' }), size === 'lg' && css({ p: '4' }))}>{children}</div>
+export const A = ({ props, a, b }) => <main><Box size={props.size}>a</Box><Box size={a + b}>b</Box><Box size={pick()}>c</Box></main>
+`)
+    expect(code).toContain('<div data-size={props.size} className={')
+    expect(code).toContain('<Box size={a + b}>b</Box>')
+    expect(code).toContain('<Box size={pick()}>c</Box>')
+  })
+})
+
+describe('an element that keeps its component', () => {
+  const pure = `${head}
+const Pure = ({ className, children }) => <span className={cx(css({ color: 'red', padding: '1' }), className)}>{children}</span>
+`
+  test.each([
+    ['a component with a hook', `<Hooked>a</Hooked>`],
+    ['a spread of props', `<Pure {...props}>a</Pure>`],
+    ['ref', `<Pure ref={r}>a</Pure>`],
+    ['a class the element computes by a call', `<Pure className={f()}>a</Pure>`],
+    ['an element passed as a prop', `<Pure icon={<b />}>a</Pure>`],
+    ['children the component does not render', `<Plain>a</Plain>`],
+    ['type arguments', `<Pure<string>>a</Pure>`],
+    ['a component that is not a function of its props', `<Memo>a</Memo>`],
+    ['a component with defaultProps', `<Defaulted>a</Defaulted>`],
+    ['a component a class reads a prop of conditionally', `<Chip on={t} className={c}>a</Chip>`],
+  ])('%s', (_, element) => {
+    const fixture = createFoldFixture()
+    const { code } = fixture.foldInline(`${pure}import { useState, memo } from 'react'
+const Hooked = ({ children }) => { const [x] = useState(0); return <div className={css({ p: '1' })}>{children}</div> }
+const Plain = () => <i className={css({ color: 'red', p: '1' })} />
+const Memo = memo(({ children }) => <i className={css({ color: 'red', p: '1' })}>{children}</i>)
+const Defaulted = ({ children }) => <i className={css({ color: 'red', p: '1' })}>{children}</i>
+Defaulted.defaultProps = { title: 'x' }
+const Chip = ({ on, className, children }) => <i className={cx(css({ p: '1', m: '1' }), on && className)}>{children}</i>
+export const A = ({ props, r, f, t, c }) => <div>${element}</div>
+`)
+    expect(code).toContain(`<div>${element}</div>`)
+  })
+
+  test('handed to a component as a child, unless that component is written out to an intrinsic element', () => {
+    const fixture = createFoldFixture()
+    const { code } = fixture.foldInline(`${head}
+const Pure = ({ className, children }) => <span className={cx(css({ color: 'red', padding: '1' }), className)}>{children}</span>
+export const A = () => <div>
+  <Tabs><Pure>a</Pure></Tabs>
+  <Tabs>{[1].map((n) => <Pure key={n}>{n}</Pure>)}</Tabs>
+  <Pure>{[1].map((n) => <Pure key={n}>{n}</Pure>)}</Pure>
+</div>
+`)
+    expect(code).toContain('<Tabs><Pure>a</Pure></Tabs>')
+    expect(code).toContain('<Tabs>{[1].map((n) => <Pure key={n}>{n}</Pure>)}</Tabs>')
+    expect(code).toMatch(
+      /<span className=\{"[^"]+"\}>\{\[1\]\.map\(\(n\) => <span className=\{"[^"]+"\} key=\{n\}>\{n\}<\/span>\)\}<\/span>/,
+    )
+  })
+
+  test('a component a package renders is named where the module importing it can name it', () => {
+    const fixture = createFoldFixture()
+    const { code, mergeable } = fixture.foldInline(`${head}
+import { Link } from 'some-router'
+const NavLink = ({ className, children, to }) => <Link to={to} className={cx(css({ color: 'blue', p: '1' }), className)} replace={undefined}>{children}</Link>
+export const A = () => <nav><NavLink to="/a">home</NavLink></nav>
+`)
+    const [, written] = classExpressions(code)
+    expect(code).toContain(`<nav><Link className={${written}} replace={void 0} to="/a">home</Link></nav>`)
+    // `Link` may join it with `cx`.
+    expect(mergeable).toContain(JSON.parse(written!))
+  })
+
+  test('a component reached through node_modules, which its package renders', () => {
+    const fixture = createFoldFixture()
+    fixture.addFiles({
+      'app/src/inline-package/node_modules/ds/button.tsx': `${head}export const Button = ({ children }) => <button className={css({ color: 'red', padding: '1' })}>{children}</button>\n`,
+      'app/src/inline-package/button.tsx': `${head}export const Button = ({ children }) => <button className={css({ color: 'red', padding: '1' })}>{children}</button>\n`,
+    })
+    const { code } = fixture.foldInline(
+      `import { Button } from './node_modules/ds/button'
+import { Button as Own } from './button'
+export const A = () => <main><Button>a</Button><Own>b</Own></main>
+`,
+      'app/src/inline-package/app.tsx',
+    )
+    expect(code).toMatch(/<main><Button>a<\/Button><button className=\{"[^"]+"\}>b<\/button><\/main>/)
+  })
+
+  test('a component rendered where a binding of the same name shadows the module’s', () => {
+    const fixture = createFoldFixture()
+    const { code } = fixture.foldInline(`${head}
+import { Link } from 'some-router'
+const NavLink = ({ children }) => <Link className={css({ color: 'blue', p: '1' })}>{children}</Link>
+export const A = ({ Link }) => <nav><NavLink>home</NavLink></nav>
+`)
+    expect(code).toContain('<nav><NavLink>home</NavLink></nav>')
+  })
+})

@@ -467,6 +467,22 @@ describe('the stylesheet a compound is used with', () => {
     expect(result).toContain('._bbbbbb\\:2:hover,._cmpnd01:hover{margin:0}')
   })
 
+  test('writes the same sheet whatever order the modules writing its compounds finished in', () => {
+    const sheet = (order: string[]) => {
+      const session = createStaticCompilationSession()
+      for (const name of order) {
+        session.compoundAtoms.set(name, ['_aaaaaa:1', '_bbbbbb:2'])
+        session.usedClasses.add(name)
+      }
+      const css = `@layer utilities{._aaaaaa\\:1{color:red}._bbbbbb\\:2:hover{margin:0}}${SENTINEL}`
+      return pruneStaticCss(css, session, { prune: false })
+    }
+    const sorted = sheet(['_cmpnd01', '_cmpnd02', '_cmpnd03'])
+    expect(sorted).toContain('._aaaaaa\\:1,._cmpnd01,._cmpnd02,._cmpnd03{color:red}')
+    expect(sheet(['_cmpnd03', '_cmpnd01', '_cmpnd02'])).toBe(sorted)
+    expect(sheet(['_cmpnd02', '_cmpnd03', '_cmpnd01'])).toBe(sorted)
+  })
+
   test('drops an atom nothing names but the compound, and keeps one named on its own', () => {
     const session = createStaticCompilationSession()
     session.compoundAtoms.set('_cmpnd01', ['_aaaaaa:1', '_bbbbbb:2'])

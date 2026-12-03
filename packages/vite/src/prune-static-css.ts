@@ -39,7 +39,10 @@ const aliasCompoundClasses = (root: postcss.Root, session: StaticCompilationSess
   const given = new Set<string>()
   /** Escape-free atom → the compounds in use standing for it. */
   const byAtom = new Map<string, string[]>()
-  for (const [name, atoms] of session.compoundAtoms) {
+  // By name: the session holds them in the order modules finished compiling, which differs from
+  // one build to the next, and the selectors written follow this order.
+  const compounds = [...session.compoundAtoms].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  for (const [name, atoms] of compounds) {
     if (!used.has(name)) continue
     found.set(name, new Set())
     for (const atom of atoms) {

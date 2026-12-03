@@ -181,6 +181,20 @@ export const Card = ({ className }) => <div className={cx(tone, className)} />
     )
   })
 
+  test('wherever it reaches the page: what a component returns, through conditions, arrays, fragments and .map()', () => {
+    const fixture = createFoldFixture()
+    const { code } = fixture.foldInline(`${head}import { memo, forwardRef } from 'react'
+const Pure = ({ className, children }) => <span className={cx(css({ color: 'red', padding: '1' }), className)}>{children}</span>
+export const A = ({ on }) => (on ? <Pure>a</Pure> : null)
+export function B() { if (Math.random()) return <Pure>b</Pure>; return null }
+export const C = ({ items }) => <ul>{items?.map((i) => { return <li key={i}>{i > 1 && <><Pure>{i}</Pure></>}</li> })}</ul>
+export const D = memo(forwardRef(() => <Pure>d</Pure>))
+export const E = ({ items }) => items.map(function item(i) { return <Pure key={i}>{i}</Pure> })
+export default function () { return [<Pure key="f">f</Pure>] as const }
+`)
+    expect(code).not.toMatch(/<Pure[ >]/)
+  })
+
   test('the dev server keeps every component', () => {
     const fixture = createFoldFixture()
     const source = `${head}
@@ -371,6 +385,33 @@ export const A = () => <div>
     expect(code).toMatch(
       /<span className=\{"[^"]+"\}>\{\[1\]\.map\(\(n\) => <span className=\{"[^"]+"\} key=\{n\}>\{n\}<\/span>\)\}<\/span>/,
     )
+  })
+
+  test('handed on through a variable, a helper, a prop or a callback, to code that can look at it', () => {
+    const fixture = createFoldFixture()
+    const { code } = fixture.foldInline(
+      `${head}import { useMemo } from 'react'
+import { Tabs, List } from './tabs'
+const Pure = ({ className, children }) => <span className={cx(css({ color: 'red', padding: '1' }), className)}>{children}</span>
+const renderItem = () => <Pure>b</Pure>
+const Header = () => <Pure>c</Pure>
+export const A = () => { const items = [<Pure key="a">a</Pure>]; return <Tabs>{items}</Tabs> }
+export const B = () => <Tabs>{renderItem()}</Tabs>
+export const C = () => <Tabs>{Header()}</Tabs>
+export const D = () => <List render={(item) => <Pure>{item}</Pure>} />
+export const E = () => <Tabs>{() => <Pure>e</Pure>}</Tabs>
+export const F = () => <Tabs>{useMemo(() => <Pure>f</Pure>, [])}</Tabs>
+export const G = () => <Tabs>{(<Pure>g</Pure>) ? 1 : 2}</Tabs>
+`,
+      'app/src/inline-escape/app.tsx',
+    )
+    expect(code).toContain('const items = [<Pure key="a">a</Pure>]')
+    expect(code).toContain('const renderItem = () => <Pure>b</Pure>')
+    expect(code).toContain('const Header = () => <Pure>c</Pure>')
+    expect(code).toContain('<List render={(item) => <Pure>{item}</Pure>} />')
+    expect(code).toContain('<Tabs>{() => <Pure>e</Pure>}</Tabs>')
+    expect(code).toContain('useMemo(() => <Pure>f</Pure>, [])')
+    expect(code).toContain('(<Pure>g</Pure>) ? 1 : 2')
   })
 
   test('a component a package renders is named where the module importing it can name it', () => {

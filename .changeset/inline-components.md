@@ -15,9 +15,11 @@ through re-exports and default exports, for React's `className` and for Solid's 
 a prop is decided where the element passes a literal and asked where it passes an expression, and a class the build
 cannot read is joined by `cx` at runtime. Anything else keeps the component: a hook or any other call, a statement
 before the `return`, `ref`, a spread of the element's props, or a component reached through `node_modules`, a workspace
-package's link there included. So does an element handed to another component as a child or a prop, which that component
-can tell apart by `child.type` or clone with props of its own, unless that component is written out too. The module
-rendering one depends on every module it was read from, so editing a component rebuilds what wrote it out.
+package's link there included. An element is written out only where it reaches the page itself: a child of an intrinsic
+element, or of one written out to one, or what a component returns, through conditions, arrays, fragments and `.map()`
+callbacks. One handed to another component, as a child, a prop, a variable or what a helper returns, keeps its
+component, which that component can tell apart by `child.type` or clone with props of its own. The module rendering one
+depends on every module it was read from, so editing a component rebuilds what wrote it out.
 
 On the css-in-js benchmark's lane, server rendering of `compose-6` went from 1.46 to 3.73 million renders a second, of
 `compose-3` up 79% and of `button-variants-nested` up 68%, and of `compose-1`, `button-variants` and `btn-variant` up

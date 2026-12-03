@@ -1231,6 +1231,14 @@ impl<'a> Visit<'a> for Effects<'_> {
     }
 }
 
+/// Where what a function returns goes. See `Inliner::returned`.
+enum Returned {
+    /// It is a component's, rendered where the component is.
+    Rendered,
+    /// Into an array a `.map()` makes, where that call is.
+    Into(NodeId),
+}
+
 /// What a component writes out to, once every component it renders is.
 struct Written {
     tag: String,
@@ -1300,25 +1308,132 @@ impl<'a> Inliner<'_, 'a, '_> {
         inlines
     }
 
-    /// Whether no component is handed the element to look at: a component given it as a child
-    /// can read its `type`, as `child.type === Tab` does, or clone it with props of its own,
-    /// as a `Slot` does, and either sees the element rather than the component once it is written
-    /// out. So the nearest element around it is an intrinsic one, or a component written out to
-    /// one, and it is no attribute's value.
+    /// Whether no code is handed the element to look at. A component given an element can read its
+    /// `type`, as `child.type === Tab` does, or clone it with props of its own, as a `Slot` does,
+    /// and either sees the element rather than the component once it is written out. So the
+    /// element has to reach the page itself: it is a child of an intrinsic element, or of one
+    /// written out to an intrinsic element, or what a component returns, through parentheses,
+    /// conditions, arrays, fragments and the callback of a `.map()` on the way. Anything else hands
+    /// it to code the fold does not read: a variable, a prop, what a helper returns, a callback
+    /// another component calls.
     fn unexamined(&self, node: NodeId, opened: &HashSet<(u32, u32)>) -> bool {
-        for kind in self.facts.semantic.nodes().ancestor_kinds(node) {
-            match kind {
-                AstKind::JSXAttribute(_) | AstKind::JSXSpreadAttribute(_) => return false,
-                AstKind::JSXElement(parent) => {
-                    return match &parent.opening_element.name {
+        let nodes = self.facts.semantic.nodes();
+        let mut current = node;
+        loop {
+            let span = nodes.kind(current).span();
+            let parent = nodes.parent_id(current);
+            match nodes.kind(parent) {
+                AstKind::ParenthesizedExpression(_)
+                | AstKind::TSAsExpression(_)
+                | AstKind::TSSatisfiesExpression(_)
+                | AstKind::TSNonNullExpression(_)
+                | AstKind::ChainExpression(_)
+                | AstKind::LogicalExpression(_)
+                | AstKind::ArrayExpression(_)
+                | AstKind::JSXExpressionContainer(_)
+                | AstKind::JSXFragment(_) => current = parent,
+                AstKind::ConditionalExpression(conditional) => {
+                    if conditional.test.span().contains_inclusive(span) {
+                        return false;
+                    }
+                    current = parent;
+                }
+                AstKind::JSXElement(element) => {
+                    return match &element.opening_element.name {
                         JSXElementName::Identifier(_) => true,
-                        _ => opened.contains(&(parent.span.start, parent.span.end)),
+                        _ => opened.contains(&(element.span.start, element.span.end)),
                     };
                 }
-                _ => {}
+                // The body of `() => <Item />`.
+                AstKind::ArrowFunctionExpression(_) => match self.returned(parent) {
+                    Some(Returned::Rendered) => return true,
+                    Some(Returned::Into(next)) => current = next,
+                    None => return false,
+                },
+                AstKind::ReturnStatement(_) => {
+                    let function = nodes.ancestor_ids(parent).find(|id| {
+                        matches!(
+                            nodes.kind(*id),
+                            AstKind::Function(_) | AstKind::ArrowFunctionExpression(_)
+                        )
+                    });
+                    match function.and_then(|function| self.returned(function)) {
+                        Some(Returned::Rendered) => return true,
+                        Some(Returned::Into(next)) => current = next,
+                        None => return false,
+                    }
+                }
+                _ => return false,
             }
         }
-        true
+    }
+
+    /// Where what `function` returns goes: rendered, where it is a component, or into the array a
+    /// `.map()` it is the callback of makes.
+    fn returned(&self, function: NodeId) -> Option<Returned> {
+        let nodes = self.facts.semantic.nodes();
+        let span = nodes.kind(function).span();
+        if let AstKind::Function(declared) = nodes.kind(function)
+            && declared.is_declaration()
+            && let Some(id) = &declared.id
+        {
+            return (component_name(&id.name) && !self.called(id.symbol_id.get()?))
+                .then_some(Returned::Rendered);
+        }
+        let parent = nodes.parent_id(function);
+        match nodes.kind(parent) {
+            AstKind::CallExpression(call)
+                if call
+                    .arguments
+                    .first()
+                    .is_some_and(|argument| argument.span() == span) =>
+            {
+                let (name, member) = match unwrap(&call.callee) {
+                    Expression::StaticMemberExpression(member) => {
+                        (member.property.name.as_str(), true)
+                    }
+                    Expression::Identifier(identifier) => (identifier.name.as_str(), false),
+                    _ => return None,
+                };
+                match name {
+                    "map" | "flatMap" if member => Some(Returned::Into(parent)),
+                    // A component, rendered as the function it wraps is.
+                    "memo" | "forwardRef" => Some(Returned::Rendered),
+                    _ => None,
+                }
+            }
+            AstKind::VariableDeclarator(declarator) => match &declarator.id {
+                BindingPattern::BindingIdentifier(id)
+                    if declarator
+                        .init
+                        .as_ref()
+                        .is_some_and(|init| init.span() == span) =>
+                {
+                    (component_name(&id.name) && !self.called(id.symbol_id.get()?))
+                        .then_some(Returned::Rendered)
+                }
+                _ => None,
+            },
+            // `export default () => …`, as a route's page is written.
+            AstKind::ExportDefaultDeclaration(_) => Some(Returned::Rendered),
+            _ => None,
+        }
+    }
+
+    /// Whether the module calls the component itself, `Header()`, which hands what it returns to
+    /// wherever the call is rather than rendering it.
+    fn called(&self, symbol: SymbolId) -> bool {
+        let semantic = self.facts.semantic;
+        semantic
+            .scoping()
+            .get_resolved_references(symbol)
+            .any(|reference| {
+                let span = semantic.nodes().kind(reference.node_id()).span();
+                matches!(
+                    semantic.nodes().parent_kind(reference.node_id()),
+                    AstKind::CallExpression(call) if call.callee.span() == span
+                )
+            })
     }
 
     fn synthetic(&mut self) -> FoldSpan {

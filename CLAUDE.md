@@ -140,12 +140,13 @@ the spans to remove, and the element's class as a synthetic `cx()` call. Its sty
 `#inline{n}` and its spans lie past the module's end, so nothing reads them as source; `fold.ts` composes it with
 `compileCx` as it does any `cx()`, and leaves the element as written where that fails. What an element passes is copied
 only where reading it runs nothing (the `Effects` visitor), and its class goes unregistered only where the tag written
-is intrinsic (`FoldInline.sink`), the one way a compound reaches an element other than through `sink.rs`. An element
-handed to a component as a child or a prop keeps its component, which can read `child.type` or clone it, unless that
-component is written out too. The module rendering one depends on every module it was read from
-(`FoldInline.dependencies`). The dev server keeps every component, so a mistake here reaches builds only:
-`packages/vite/__tests__/fold-inline.test.ts` checks the classes written against what the runtime `cx` composes from the
-components' styles.
+is intrinsic (`FoldInline.sink`), the one way a compound reaches an element other than through `sink.rs`. An element is
+written out only where it reaches the page itself (`Inliner::unexamined`): a child of an intrinsic element or of one
+written out to one, or what a component returns, through conditions, arrays, fragments and `.map()` callbacks. Anything
+else — a child or prop of another component, a variable, a helper's return — hands it to code that can read `child.type`
+or clone it. The module rendering one depends on every module it was read from (`FoldInline.dependencies`). The dev
+server keeps every component, so a mistake here reaches builds only: `packages/vite/__tests__/fold-inline.test.ts`
+checks the classes written against what the runtime `cx` composes from the components' styles.
 
 **Cross-file answers are cached across native calls.** Each transform builds a fresh `ProjectEvaluator`, so without it a
 module importing from a large barrel re-parsed the barrel's members every time. `evaluate_export`, the imported-recipe

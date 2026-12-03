@@ -362,10 +362,10 @@ modules, React's `className` and Solid's `class` alike. Anything else keeps its 
 statement before the `return`, `ref`, a spread of the element's props, or a component imported from a package, which is
 one reached through `node_modules`, a workspace package's link there included.
 
-An element handed to another component as a child or a prop keeps its component too, since that component can tell it
-apart: by `child.type`, or by cloning it with props of its own. One that reaches such a component another way, built in
-a callback and passed in a variable, is not followed, so set `inlineComponents: false` where a component reads its
-children's `type`.
+An element is written out only where it reaches the page itself: as a child of an intrinsic element, or of one written
+out to one, or as what a component returns, through conditions, arrays, fragments and `.map()` callbacks. One handed to
+another component keeps its component, whether as a child, a prop, a variable or what a helper returns, since that
+component can tell it apart: by `child.type`, or by cloning it with props of its own.
 
 The dev server keeps every component, and so does a build with Vue's JSX plugin, whose components pass the `class` and
 attributes they do not declare on to their root element.

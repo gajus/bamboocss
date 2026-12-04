@@ -43,6 +43,22 @@ pub struct FoldEntrypoints<'e> {
     pub patterns: &'e [String],
     pub recipe_names: &'e HashSet<String>,
     pub pattern_names: &'e HashSet<String>,
+    /// Each recipe of the config's variant keys, by its name. See `inline::Reader::split`.
+    pub recipe_variants: &'e HashMap<String, Vec<String>>,
+    /// See `variants_hash`.
+    pub variants_hash: u64,
+}
+
+/// What a component read across calls depends on of the config besides the names its module
+/// imports, which the project's fingerprint holds: the variant keys each recipe of the config
+/// splits a component's props by.
+pub(crate) fn variants_hash(variants: &HashMap<String, Vec<String>>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut recipes: Vec<_> = variants.iter().collect();
+    recipes.sort();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    recipes.hash(&mut hasher);
+    hasher.finish()
 }
 
 impl FoldEntrypoints<'_> {

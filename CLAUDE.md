@@ -147,26 +147,30 @@ written out and kept. Its styles are `importedStyles` entries named `#inline{n}`
 end, so nothing reads them as source; `fold.ts` composes it with `compileCx` as it does any `cx()`, and leaves the
 element as written where that fails. A recipe its class calls is an `importedRecipes` entry named `#recipe{n}`
 (`configRecipe` naming one of the config), called by a synthetic `recipe` call in `FoldInline.recipes` whose selection
-copies what the element passes; `fold.ts` lowers it with `lowerRecipe` into `byRange` for that composition only. What an
-element passes is copied only where reading it runs nothing (the `Effects` visitor), and its class goes unregistered
-only where the tag written is intrinsic (`FoldInline.sink`), the one way a compound reaches an element other than
-through `sink.rs`. An element is written out only where it reaches the page itself (`Inliner::unexamined`): a child of
-an intrinsic element or of one written out to one, or what a component returns, through conditions, arrays, fragments
-and the callbacks of `.map()` and `Array.from()`. Anything else — a child or prop of another component, a variable, a
-helper's return — hands it to code that can read `child.type` or clone it. Solid's elements are DOM, which nothing reads
-that of: where its plugin compiles every module's JSX (`NativeFoldOptions.solid`, `Jsx::Solid`, which `plugin.ts` sets
-from the names of the build's plugins), an element is written out wherever it is, unless one written out before it
-removed the span holding it. A prop that calls anything is a getter there, run at each read, so it is copied wherever
-the component reads it (`Site::getter`), but for a Bamboo call, which the fold compiles where it is written and not in a
-copy. A component destructuring its props reads each once, untracked, so one the element passes anything Solid reads
-reactively is kept (`reactive`, in `expand`); that holds under `Jsx::Mixed` too, where Solid's plugin shares the build
-with React's and React's rules hold otherwise. `sandbox/solid-ts/__tests__/inline-components.test.ts` builds a page
-through Solid's compiler with components written out and kept, and compares what it renders on the server and how it
-updates in the browser as a signal changes. A component reached through a `node_modules` link is read where the link
-leads (`own_module`), so a workspace design system is the project's own and one installed there keeps its components.
-The module rendering one depends on every module it was read from (`FoldInline.dependencies`). The dev server keeps
-every component, so a mistake here reaches builds only: `packages/vite/__tests__/fold-inline.test.ts` checks the classes
-written against what the runtime `cx` composes from the components' styles.
+copies what the element passes; `fold.ts` lowers it with `lowerRecipe` into `byRange` for that composition only. A
+component splitting its props with `recipe.splitVariantProps(props)` before its `return` is read as one destructuring
+the recipe's variants and spreading the rest (`Shape::Split`). A recipe of the config splits by the keys
+`recipeVariants` converts once per context, and their hash is part of the component cache's key, since a config can
+change while a module's bytes do not. What an element passes is copied only where reading it runs nothing (the `Effects`
+visitor), and its class goes unregistered only where the tag written is intrinsic (`FoldInline.sink`), the one way a
+compound reaches an element other than through `sink.rs`. An element is written out only where it reaches the page
+itself (`Inliner::unexamined`): a child of an intrinsic element or of one written out to one, or what a component
+returns, through conditions, arrays, fragments and the callbacks of `.map()` and `Array.from()`. Anything else — a child
+or prop of another component, a variable, a helper's return — hands it to code that can read `child.type` or clone it.
+Solid's elements are DOM, which nothing reads that of: where its plugin compiles every module's JSX
+(`NativeFoldOptions.solid`, `Jsx::Solid`, which `plugin.ts` sets from the names of the build's plugins), an element is
+written out wherever it is, unless one written out before it removed the span holding it. A prop that calls anything is
+a getter there, run at each read, so it is copied wherever the component reads it (`Site::getter`), but for a Bamboo
+call, which the fold compiles where it is written and not in a copy. A component destructuring its props reads each
+once, untracked, so one the element passes anything Solid reads reactively is kept (`reactive`, in `expand`); that holds
+under `Jsx::Mixed` too, where Solid's plugin shares the build with React's and React's rules hold otherwise.
+`sandbox/solid-ts/__tests__/inline-components.test.ts` builds a page through Solid's compiler with components written
+out and kept, and compares what it renders on the server and how it updates in the browser as a signal changes. A
+component reached through a `node_modules` link is read where the link leads (`own_module`), so a workspace design
+system is the project's own and one installed there keeps its components. The module rendering one depends on every
+module it was read from (`FoldInline.dependencies`). The dev server keeps every component, so a mistake here reaches
+builds only: `packages/vite/__tests__/fold-inline.test.ts` checks the classes written against what the runtime `cx`
+composes from the components' styles.
 
 **Cross-file answers are cached across native calls.** Each transform builds a fresh `ProjectEvaluator`, so without it a
 module importing from a large barrel re-parsed the barrel's members every time. `evaluate_export`, the imported-recipe

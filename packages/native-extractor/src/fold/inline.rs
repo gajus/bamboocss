@@ -249,6 +249,9 @@ enum Shape {
         keys: Vec<(String, Option<Lit>)>,
         rest: bool,
     },
+    /// `(props)`, split by `recipe.splitVariantProps(props)` before the element: the recipe's
+    /// variant keys, which the rest it binds does not hold. See `Reader::split`.
+    Split { keys: Vec<String> },
 }
 
 enum Tag {
@@ -321,6 +324,18 @@ pub(super) struct Recipe {
     file_path: String,
     name: String,
     dependencies: Vec<String>,
+}
+
+impl Recipe {
+    /// The keys `splitVariantProps` splits by: those of the config's `variants`, as the module's
+    /// own fold reads them where it lowers the call to `splitProps`.
+    fn variant_keys(&self) -> Option<Vec<String>> {
+        match self.config.as_ref()?.get("variants") {
+            None | Some(serde_json::Value::Null) => Some(Vec::new()),
+            Some(serde_json::Value::Object(variants)) => Some(variants.keys().cloned().collect()),
+            Some(_) => None,
+        }
+    }
 }
 
 /// The `cva()` recipes a module binds at module scope, declared there or imported, by symbol: what
@@ -598,6 +613,20 @@ struct Props {
     rest: Option<SymbolId>,
     /// The ref a `forwardRef()` render function is given, which reads as the prop `ref`.
     forwarded: Option<SymbolId>,
+    /// `const [variants, rest] = recipe.splitVariantProps(props)` before the element.
+    split: Option<Split>,
+}
+
+/// What `const [variants, rest] = recipe.splitVariantProps(props)` binds, where `recipe` is a
+/// `cva()` recipe whose config the build knows, or a recipe of the config.
+struct Split {
+    /// The recipe, by its binding at module scope.
+    recipe: SymbolId,
+    /// What the recipe's variants are bound to, unless the pattern leaves them out.
+    variants: Option<SymbolId>,
+    /// The props but the variants, unless the pattern leaves them out.
+    rest: Option<SymbolId>,
+    keys: Vec<String>,
 }
 
 impl Props {
@@ -898,29 +927,27 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
         if arrow.r#async {
             return None;
         }
-        let root = match &arrow.body {
+        let (split, root) = match &arrow.body {
             ArrowFunctionBody::FunctionBody(body) => returned(body)?,
-            body => element_of(body.as_expression()?)?,
+            body => (None, element_of(body.as_expression()?)?),
         };
-        self.template(&arrow.params, root, forward_ref)
+        self.template(&arrow.params, split, root, forward_ref)
     }
 
     fn function(&mut self, function: &'a Function<'a>, forward_ref: bool) -> Option<Component> {
         if function.r#async || function.generator || function.this_param.is_some() {
             return None;
         }
-        self.template(
-            &function.params,
-            returned(function.body.as_ref()?)?,
-            forward_ref,
-        )
+        let (split, root) = returned(function.body.as_ref()?)?;
+        self.template(&function.params, split, root, forward_ref)
     }
 
     /// The component a function of `params` returning `root` is: one of its props, or, `forward_ref`,
-    /// of its props and the ref it is given.
+    /// of its props and the ref it is given. `split` is the one statement it runs before.
     fn template(
         &mut self,
         params: &'a FormalParameters<'a>,
+        split: Option<&'a VariableDeclaration<'a>>,
         root: &'a JSXElement<'a>,
         forward_ref: bool,
     ) -> Option<Component> {
@@ -989,6 +1016,16 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
                 }
             }
         };
+        let shape = match split {
+            None => shape,
+            Some(declaration) => {
+                let split = self.split(declaration, &props)?;
+                let keys = split.keys.clone();
+                props.rest = split.rest;
+                props.split = Some(split);
+                Shape::Split { keys }
+            }
+        };
         let opening = &root.opening_element;
         if opening.type_arguments.is_some() {
             return None;
@@ -1029,6 +1066,75 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
             template,
             forwards_ref,
             root: root.span,
+        })
+    }
+
+    /// `const [variants, rest] = recipe.splitVariantProps(props)`, splitting the props object by a
+    /// `cva()` recipe bound at module scope, here or imported, or by a recipe of the config. What it
+    /// binds is read as nothing else reads it: `rest` only spread on the element, and `variants`
+    /// only as the selection of the recipe that split them. See `picks`.
+    fn split(&self, declaration: &VariableDeclaration<'_>, props: &Props) -> Option<Split> {
+        let scoping = self.facts.semantic.scoping();
+        if declaration.kind != VariableDeclarationKind::Const || declaration.declare {
+            return None;
+        }
+        let [declarator] = declaration.declarations.as_slice() else {
+            return None;
+        };
+        let BindingPattern::ArrayPattern(pattern) = &declarator.id else {
+            return None;
+        };
+        if pattern.rest.is_some() || pattern.elements.len() > 2 {
+            return None;
+        }
+        let mut bound = [None, None];
+        for (slot, element) in bound.iter_mut().zip(&pattern.elements) {
+            match element {
+                None => {}
+                Some(BindingPattern::BindingIdentifier(id)) => *slot = Some(id.symbol_id.get()?),
+                Some(_) => return None,
+            }
+        }
+        let Expression::CallExpression(call) = unwrap(declarator.init.as_ref()?) else {
+            return None;
+        };
+        let Expression::StaticMemberExpression(member) = unwrap(&call.callee) else {
+            return None;
+        };
+        if call.optional || member.optional || member.property.name != "splitVariantProps" {
+            return None;
+        }
+        let [argument] = call.arguments.as_slice() else {
+            return None;
+        };
+        let Expression::Identifier(argument) = unwrap(argument.as_expression()?) else {
+            return None;
+        };
+        if resolve(scoping, argument)? != props.object? {
+            return None;
+        }
+        let Expression::Identifier(object) = unwrap(&member.object) else {
+            return None;
+        };
+        let recipe = resolve(scoping, object)?;
+        let keys = match self.recipes.get(&recipe) {
+            Some(declared) => declared.variant_keys()?,
+            // A recipe of the config, by the name the config gives it.
+            None => {
+                let (kind, name, property) =
+                    classify_callee(&member.object, scoping, self.bindings, self.entrypoints)?;
+                if kind != "recipe" || property.is_some() {
+                    return None;
+                }
+                self.entrypoints.recipe_variants.get(&name)?.clone()
+            }
+        };
+        let [variants, rest] = bound;
+        Some(Split {
+            recipe,
+            variants,
+            rest,
+            keys,
         })
     }
 
@@ -1339,7 +1445,29 @@ fn picks(
     match call.arguments.as_slice() {
         [] => {}
         [argument] => {
-            let Expression::ObjectExpression(object) = unwrap(argument.as_expression()?) else {
+            let argument = unwrap(argument.as_expression()?);
+            // The variants `recipe.splitVariantProps(props)` split off, given to that recipe: each
+            // of its variants, as the props hold it.
+            if let Expression::Identifier(identifier) = argument {
+                let split = props.split.as_ref()?;
+                let Expression::Identifier(callee) = unwrap(&call.callee) else {
+                    return None;
+                };
+                if split.variants.is_none()
+                    || resolve(scoping, identifier) != split.variants
+                    || resolve(scoping, callee) != Some(split.recipe)
+                {
+                    return None;
+                }
+                return Some(
+                    split
+                        .keys
+                        .iter()
+                        .map(|key| (key.clone(), Pick::Prop(key.clone())))
+                        .collect(),
+                );
+            }
+            let Expression::ObjectExpression(object) = argument else {
                 return None;
             };
             for property in &object.properties {
@@ -1363,14 +1491,23 @@ fn picks(
     Some(picks)
 }
 
-fn returned<'a>(body: &'a FunctionBody<'a>) -> Option<&'a JSXElement<'a>> {
+/// The element `body` returns, and the declaration it makes before, which may only be a split of
+/// its props. See `Reader::split`.
+fn returned<'a>(
+    body: &'a FunctionBody<'a>,
+) -> Option<(Option<&'a VariableDeclaration<'a>>, &'a JSXElement<'a>)> {
     if !body.directives.is_empty() {
         return None;
     }
-    let [Statement::ReturnStatement(statement)] = body.statements.as_slice() else {
-        return None;
+    let (split, statement) = match body.statements.as_slice() {
+        [Statement::ReturnStatement(statement)] => (None, statement),
+        [
+            Statement::VariableDeclaration(declaration),
+            Statement::ReturnStatement(statement),
+        ] => (Some(&**declaration), statement),
+        _ => return None,
     };
-    element_of(statement.argument.as_ref()?)
+    Some((split, element_of(statement.argument.as_ref()?)?))
 }
 
 fn element_of<'a>(expression: &'a Expression<'a>) -> Option<&'a JSXElement<'a>> {
@@ -1585,7 +1722,7 @@ fn table(program: &Program<'_>) -> Table {
 
 /// One module's components, keyed by project fingerprint and path, with the files they read.
 type ModuleEntry = (Option<Arc<Module>>, Vec<(String, Option<u64>)>);
-static MODULE_COMPONENTS_CACHE: SharedCache<(u64, String), ModuleEntry> = SharedCache::new();
+static MODULE_COMPONENTS_CACHE: SharedCache<(u64, u64, String), ModuleEntry> = SharedCache::new();
 
 pub(super) fn poison_caches() {
     MODULE_COMPONENTS_CACHE.poison();
@@ -1607,7 +1744,11 @@ fn module(
     }
     // Across native calls: every module importing a component reads its module, and the module
     // the component renders, again.
-    let global = (project.fingerprint(), key.clone());
+    let global = (
+        project.fingerprint(),
+        entrypoints.variants_hash,
+        key.clone(),
+    );
     if let Some((found, witnesses)) = MODULE_COMPONENTS_CACHE.get(&global)
         && project.witnesses_hold(&witnesses)
     {
@@ -2898,11 +3039,16 @@ impl<'a> Inliner<'_, 'a, '_> {
                     attributes.push((name.clone(), Flow::Class(items(parts, &bound, sites)?)));
                 }
                 Attribute::Rest => {
-                    let Shape::Destructured { keys, rest: true } = &component.shape else {
-                        return None;
+                    // What the rest does not hold: the keys destructured, or the variants split off.
+                    let named: Vec<&str> = match &component.shape {
+                        Shape::Destructured { keys, rest: true } => {
+                            keys.iter().map(|(key, _)| key.as_str()).collect()
+                        }
+                        Shape::Split { keys } => keys.iter().map(String::as_str).collect(),
+                        _ => return None,
                     };
                     for (name, flow) in &incoming {
-                        if name != REF && !keys.iter().any(|(key, _)| key == name) {
+                        if name != REF && !named.contains(&name.as_str()) {
                             attributes.push((name.clone(), flow.clone()));
                         }
                     }
@@ -3369,7 +3515,7 @@ fn bound(
             .iter()
             .find(|(name, _)| name == key)
             .and_then(|(_, default)| default.clone()),
-        Shape::None | Shape::Object => None,
+        Shape::None | Shape::Object | Shape::Split { .. } => None,
     };
     match (flow, default) {
         (None, Some(default)) | (Some(Flow::Lit(Lit::Undefined)), Some(default)) => {

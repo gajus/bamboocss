@@ -520,6 +520,35 @@ export const Page = ({ tone, onPick }) => (
 `
 
 /**
+ * The same components, written as the documentation writes a recipe component: their props split by
+ * the recipe's `splitVariantProps`, the variants selecting the class and the rest spread on the
+ * element.
+ */
+const SPLIT_WRAPPERS_MODULE = `
+import { cva, cx } from 'styled-system/css'
+import { buttonStyle } from 'styled-system/recipes'
+
+const badge = cva({
+  base: { display: 'inline-flex', px: '2', borderRadius: 'full' },
+  variants: {
+    tone: { neutral: { bg: 'gray.100', color: 'gray.800' }, danger: { bg: 'red.100', color: 'red.800' } },
+    size: { sm: { fontSize: 'xs' }, md: { fontSize: 'sm' } },
+  },
+  defaultVariants: { tone: 'neutral', size: 'sm' },
+})
+export const Badge = (props) => {
+  const [variantProps, rest] = badge.splitVariantProps(props)
+  return <span {...rest} className={badge(variantProps)} />
+}
+export const Action = (props) => {
+  const [variantProps, rest] = buttonStyle.splitVariantProps(props)
+  return <button {...rest} className={cx(buttonStyle(variantProps), props.className)} />
+}
+`
+
+const SPLIT_PAGE_MODULE = RECIPE_PAGE_MODULE.replace(`'./bench-recipe-wrappers'`, `'./bench-split-wrappers'`)
+
+/**
  * The same, its components writing elements around what they are given: a tab of a `<li>` and a
  * `<button>`, a field labelling its input, an icon, and a list of the page's own module, handling
  * keys by a function the module declares.
@@ -636,6 +665,8 @@ ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-cx-styles.ts'), CX
 ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-wrappers.tsx'), WRAPPERS_MODULE)
 // And `RECIPE_PAGE_MODULE` its recipe wrappers.
 ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-recipe-wrappers.tsx'), RECIPE_WRAPPERS_MODULE)
+// And `SPLIT_PAGE_MODULE` the same, splitting their props.
+ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-split-wrappers.tsx'), SPLIT_WRAPPERS_MODULE)
 // And `TEMPLATE_PAGE_MODULE` the components writing elements around their children.
 ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-template-wrappers.tsx'), TEMPLATE_WRAPPERS_MODULE)
 // And `SOLID_PAGE_MODULE` its Solid components.
@@ -915,6 +946,18 @@ describe('per-module transform cost', () => {
 
   bench('analyze + fold, components written out (page of recipe wrappers)', () => {
     parseAndFoldInline(RECIPE_PAGE_MODULE)
+  })
+
+  bench('analyze, components written out (page of split recipe wrappers)', () => {
+    analyzeInline(SPLIT_PAGE_MODULE)
+  })
+
+  bench('analyze + fold, compound classes (page of split recipe wrappers)', () => {
+    parseAndFoldCompound(SPLIT_PAGE_MODULE)
+  })
+
+  bench('analyze + fold, components written out (page of split recipe wrappers)', () => {
+    parseAndFoldInline(SPLIT_PAGE_MODULE)
   })
 
   bench('analyze, components written out (page of templates)', () => {

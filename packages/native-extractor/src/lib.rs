@@ -132,6 +132,26 @@ fn call_tokens(
     )
 }
 
+/// Each recipe of the config's variant keys, by its name, converted once for every call after it.
+/// See `recipeVariants`.
+#[napi]
+pub struct NativeRecipeVariants {
+    variants: HashMap<String, Vec<String>>,
+    /// What a component read across calls depends on of them. See `fold::variants_hash`.
+    hash: u64,
+}
+
+/// Convert each recipe of the config's variant keys once, for `compileModules` to be handed with
+/// each call: what its `splitVariantProps` splits a component's props by, which a component
+/// splitting them is written out by. Handed over with each call, they would cross into Rust with
+/// every module, as the tokens did. See `tokenTable`.
+#[napi(catch_unwind)]
+pub fn recipe_variants(variants: HashMap<String, Vec<String>>) -> NativeRecipeVariants {
+    panic_if_asked();
+    let hash = fold::variants_hash(&variants);
+    NativeRecipeVariants { variants, hash }
+}
+
 #[napi(object)]
 pub struct NativeProjectOptions {
     pub cwd: Option<String>,
@@ -1186,13 +1206,15 @@ pub struct NativeFoldOptions {
 ///
 /// `sources` are the modules to analyze; `auxiliary` are modules whose bytes differ from disk
 /// (a `parser:before` output, an unsaved buffer) and which a cross-module read must see as-is.
-/// `tokens` is the project's table from `tokenTable`, which answers in place of `options.tokens`.
+/// `tokens` is the project's table from `tokenTable`, which answers in place of `options.tokens`,
+/// and `variants` its recipes' variant keys from `recipeVariants`.
 #[napi(catch_unwind)]
 pub fn compile_modules(
     sources: Vec<NativeSource>,
     auxiliary: Vec<NativeSource>,
     mut options: NativeFoldOptions,
     tokens: Option<&NativeTokenTable>,
+    variants: Option<&NativeRecipeVariants>,
 ) -> Result<Vec<fold::model::FoldAnalysis>> {
     panic_if_asked();
     let tokens = call_tokens(tokens, options.tokens.take());
@@ -1254,6 +1276,7 @@ pub fn compile_modules(
         options.recipe_names.iter().cloned().collect();
     let pattern_names: std::collections::HashSet<String> =
         options.pattern_names.iter().cloned().collect();
+    let no_variants = HashMap::new();
     let fold_entrypoints = fold::FoldEntrypoints {
         css: &options.css_modules,
         tokens: &options.token_modules,
@@ -1261,6 +1284,8 @@ pub fn compile_modules(
         patterns: &options.pattern_modules,
         recipe_names: &recipe_names,
         pattern_names: &pattern_names,
+        recipe_variants: variants.map_or(&no_variants, |variants| &variants.variants),
+        variants_hash: variants.map_or(0, |variants| variants.hash),
     };
     Ok(sources
         .iter()

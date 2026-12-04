@@ -18,22 +18,24 @@ own class. A function of the module is named only where the element is in that m
 its value by the time the element is made. A recipe is a `cva()` of the component's module or one it imports, or a
 recipe of the config, called with nothing or an object of literals and props: a variant the element passes a literal
 for, or nothing, is decided, and one it passes an expression for is looked up, the lookup a `cvaMap` table as a recipe
-call compiles to anywhere. That holds in the module and across modules, through re-exports and default exports, for
-React's `className` and for Solid's `class` and `props.x`, and for React's `memo()` and `forwardRef()` of a component, a
-`ref` going to the element `forwardRef()` gives it. A condition over a prop is decided where the element passes a
-literal and asked where it passes an expression, and a class the build cannot read is joined by `cx` at runtime.
-Anything else keeps the component: another component among what it writes around its children, a hook or any other call,
-a statement before the `return`, a `ref` a component does not give on that way, a `memo()` with a comparison of its own,
-a spread of the element's props, or a component of a package installed in `node_modules`. A workspace package linked
-there, as a design system imported as `@acme/ds` is, is read where the link leads, and the module rendering its
-components depends on them there. A recipe component written as the documentation shows one, splitting its props with
-`splitVariantProps` before its `return`, keeps its component too; one that destructures its variants and spreads the
-rest, such as `({ size, className, ...rest }) => <button {...rest} className={cx(button({ size }), className)} />`, is
-written out. An element is written out only where it reaches the page itself: a child of an intrinsic element, or of one
-written out to one, or what a component returns, through conditions, arrays, fragments and the callbacks of `.map()` and
-`Array.from()`. One handed to another component, as a child, a prop, a variable or what a helper returns, keeps its
-component, which that component can tell apart by `child.type` or clone with props of its own. The module rendering one
-depends on every module it was read from, so editing a component rebuilds what wrote it out.
+call compiles to anywhere. A recipe component written as the documentation shows one is written out too:
+`const [variantProps, rest] = button.splitVariantProps(props)` before it returns
+`<button {...rest} className={cx(button(variantProps), props.className)} />`, where `button` is a `cva()` or a recipe of
+the config, its variants selecting the class and every other prop the element passes an attribute, as the split gives
+them. One reading `variantProps` or `rest` any other way keeps its component. That holds in the module and across
+modules, through re-exports and default exports, for React's `className` and for Solid's `class` and `props.x`, and for
+React's `memo()` and `forwardRef()` of a component, a `ref` going to the element `forwardRef()` gives it. A condition
+over a prop is decided where the element passes a literal and asked where it passes an expression, and a class the build
+cannot read is joined by `cx` at runtime. Anything else keeps the component: another component among what it writes
+around its children, a hook or any other call, any other statement before the `return`, a `ref` a component does not
+give on that way, a `memo()` with a comparison of its own, a spread of the element's props, or a component of a package
+installed in `node_modules`. A workspace package linked there, as a design system imported as `@acme/ds` is, is read
+where the link leads, and the module rendering its components depends on them there. An element is written out only
+where it reaches the page itself: a child of an intrinsic element, or of one written out to one, or what a component
+returns, through conditions, arrays, fragments and the callbacks of `.map()` and `Array.from()`. One handed to another
+component, as a child, a prop, a variable or what a helper returns, keeps its component, which that component can tell
+apart by `child.type` or clone with props of its own. The module rendering one depends on every module it was read from,
+so editing a component rebuilds what wrote it out.
 
 With Solid, where its plugin compiles every module's JSX, an element is written out wherever it is, as a child of
 `<Show>` or in the callback of `<For>` too, since what it makes is DOM that no component can tell apart from the element

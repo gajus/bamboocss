@@ -685,6 +685,159 @@ export const A = ({ tone }) => <div>
     )
   })
 
+  test('split by splitVariantProps, as the documentation writes one: the variants select its class, the rest are the element’s attributes', () => {
+    const fixture = createFoldFixture()
+    const button = `cva({ base: { display: 'inline-flex' }, variants: { size: { sm: { px: '2' }, md: { px: '4' } }, tone: { a: { color: 'red' }, b: { color: 'blue' } } }, defaultVariants: { size: 'md' } })`
+    const prelude = `import { css, cva, cx } from 'styled-system/css'\nconst button = ${button}\n`
+    const result = fixture.foldInline(`${prelude}
+const Button = (props) => {
+  const [variantProps, rest] = button.splitVariantProps(props)
+  return <button {...rest} className={cx(button(variantProps), props.className)} />
+}
+function Submit(props) {
+  const [variantProps, buttonProps] = button.splitVariantProps(props)
+  return <button type="button" {...buttonProps} className={button(variantProps)} />
+}
+export const A = ({ go, tone }) => <p>
+  <Button size="sm" type="button" onClick={go}>a</Button>
+  <Button tone={tone} className={css({ margin: '1' })}>b</Button>
+  <Button />
+  <Submit size="sm" type="submit">c</Submit>
+</p>
+`)
+    const page = result.code.slice(result.code.indexOf('export const A'))
+    expect(page).not.toMatch(/<(Button|Submit)[ >/]/)
+    // A variant is not an attribute; every other prop is, the element's `type` over the component's.
+    expect(page).not.toMatch(/\b(size|tone)=/)
+    expect(page).toContain(' type="button" onClick={go}>a</button>')
+    expect(page).toContain(' type="submit">c</button>')
+    const oracle = callAtoms(fixture, prelude, {
+      sm: `button({ size: 'sm' })`,
+      md: `button({})`,
+      a: `button({ tone: 'a' })`,
+      b: `button({ tone: 'b' })`,
+      margin: `css({ margin: '1' })`,
+    })
+    const compounds = compoundsOf(result)
+    const [small, looked, plain, submit] = classExpressions(page)
+    expect(atomsOf(JSON.parse(small!), compounds)).toEqual(atomsOf(oracle.sm!, compounds))
+    expect(atomsOf(JSON.parse(plain!), compounds)).toEqual(atomsOf(oracle.md!, compounds))
+    expect(atomsOf(JSON.parse(submit!), compounds)).toEqual(atomsOf(oracle.sm!, compounds))
+    const answer = evaluateClass(
+      looked!.replace(/__bambooLookup\d+/, (name) => lookupTable(result.code, name)),
+      ['tone'],
+    )
+    for (const [tone, expected] of [
+      ['a', oracle.a],
+      ['b', oracle.b],
+      [undefined, oracle.md],
+    ] as const) {
+      expect(atomsOf(answer(tone), compounds)).toEqual(
+        atomsOf(compiledRuntime.cx(expected!, oracle.margin!), compounds),
+      )
+    }
+  })
+
+  test('split by splitVariantProps of a recipe of the config, its variants the config’s', () => {
+    const fixture = createFoldFixture()
+    const imports = `import { css, cx } from 'styled-system/css'\nimport { buttonStyle } from 'styled-system/recipes'\n`
+    const result = fixture.foldInline(`${imports}
+export function Button(props) {
+  const [variantProps, buttonProps] = buttonStyle.splitVariantProps(props)
+  return <button type="button" {...buttonProps} className={buttonStyle(variantProps)} />
+}
+export const A = ({ size, go }) => <p>
+  <Button size="sm" variant="outline" type="submit">a</Button>
+  <Button size={size} onClick={go}>b</Button>
+</p>
+`)
+    const page = result.code.slice(result.code.indexOf('export const A'))
+    expect(page).not.toMatch(/<Button[ >/]/)
+    expect(page).not.toMatch(/\b(size|variant)=/)
+    expect(page).toContain(' type="submit">a</button>')
+    expect(page).toMatch(/ type="button"[^>]* onClick=\{go\}>b<\/button>/)
+    const oracle = callAtoms(fixture, imports, {
+      smOutline: `buttonStyle({ size: 'sm', variant: 'outline' })`,
+      sm: `buttonStyle({ size: 'sm' })`,
+      md: `buttonStyle({ size: 'md' })`,
+    })
+    const compounds = compoundsOf(result)
+    const [literal, looked] = classExpressions(page)
+    expect(atomsOf(JSON.parse(literal!), compounds)).toEqual(atomsOf(oracle.smOutline!, compounds))
+    const answer = evaluateClass(
+      looked!.replace(/__bambooLookup\d+/, (name) => lookupTable(result.code, name)),
+      ['size'],
+    )
+    for (const [size, expected] of [
+      ['sm', oracle.sm],
+      ['md', oracle.md],
+      [undefined, oracle.md],
+    ] as const) {
+      expect(atomsOf(answer(size), compounds)).toEqual(atomsOf(expected!, compounds))
+    }
+  })
+
+  test('split by a recipe of the config, by the variants of the config each build has, though its module is the same', () => {
+    const chip = (variants: Record<string, Record<string, object>>) => ({
+      theme: { extend: { recipes: { chip: { className: 'chip', base: { display: 'inline-block' }, variants } } } },
+    })
+    const written = (variants: Record<string, Record<string, object>>) => {
+      const fixture = createFoldFixture(chip(variants))
+      // Its own module, which a fold reads once for every call after it while its bytes hold.
+      fixture.addFiles({
+        'app/src/config-chip/chip.tsx': `import { chip } from 'styled-system/recipes'
+export function Chip(props) {
+  const [variants, rest] = chip.splitVariantProps(props)
+  return <i {...rest} className={chip(variants)} />
+}
+`,
+      })
+      const { code } = fixture.foldInline(
+        `import { Chip } from './config-chip/chip'\nexport const A = () => <p><Chip tone="a" size="b">x</Chip></p>\n`,
+        'app/src/config-chip-page.tsx',
+      )
+      return code.slice(code.indexOf('export const A'))
+    }
+    // The same module, read for one config and then another: `size` is an attribute where it is not a variant.
+    expect(written({ tone: { a: { color: 'red' } } })).toMatch(/<i className=\{[^}]*\} size="b">x<\/i>/)
+    expect(written({ tone: { a: { color: 'red' } }, size: { b: { padding: '1' } } })).toMatch(
+      /<i className=\{[^}]*\}>x<\/i>/,
+    )
+  })
+
+  test('split by splitVariantProps, kept where what it binds is read otherwise, or what splits is not a cva() the build knows', () => {
+    const fixture = createFoldFixture()
+    const result = fixture.foldInline(`import { cva, cx, sva } from 'styled-system/css'
+const tone = cva({ base: { display: 'flex' }, variants: { tone: { a: { color: 'blue' }, b: { color: 'red' } } } })
+const other = cva({ base: { display: 'grid' }, variants: { tone: { a: { color: 'green' } } } })
+const card = sva({ slots: ['root'], base: { root: { p: '1' } }, variants: { tone: { a: { root: { color: 'red' } } } } })
+const Let = (props) => { let [v, rest] = tone.splitVariantProps(props); return <i {...rest} className={tone(v)} /> }
+const Read = (props) => { const [v, rest] = tone.splitVariantProps(props); return <i {...rest} data-tone={v.tone} className={tone(v)} /> }
+const Other = (props) => { const [v, rest] = tone.splitVariantProps(props); return <i {...rest} className={other(v)} /> }
+const Copy = (props) => { const [v, rest] = tone.splitVariantProps({ ...props }); return <i {...rest} className={tone(v)} /> }
+const Whole = (props) => { const [v] = tone.splitVariantProps(props); return <i {...props} className={tone(v)} /> }
+const RestRead = (props) => { const [v, rest] = tone.splitVariantProps(props); return <i title={rest.title} className={tone(v)} /> }
+const Slot = (props) => { const [v, rest] = card.splitVariantProps(props); return <i {...rest} className={card(v).root} /> }
+const More = (props) => { const [v, rest] = tone.splitVariantProps(props); const x = 1; return <i {...rest} className={tone(v)} /> }
+const Destructured = ({ className, ...props }) => { const [v, rest] = tone.splitVariantProps(props); return <i {...rest} className={cx(tone(v), className)} /> }
+const Merged = (props) => { const [v, rest] = tone.splitVariantProps(props); return <i {...rest} className={tone({ ...v, tone: 'a' })} /> }
+export const A = () => <p>
+  <Let tone="a">a</Let>
+  <Read tone="a">b</Read>
+  <Other tone="a">c</Other>
+  <Copy tone="a">d</Copy>
+  <Whole tone="a">e</Whole>
+  <RestRead tone="a" title="t">f</RestRead>
+  <Slot tone="a">g</Slot>
+  <More tone="a">h</More>
+  <Destructured tone="a">i</Destructured>
+  <Merged tone="b">j</Merged>
+</p>
+`)
+    for (const name of ['Let', 'Read', 'Other', 'Copy', 'Whole', 'RestRead', 'Slot', 'More', 'Destructured', 'Merged'])
+      expect(result.code).toMatch(new RegExp(`<${name}[ >]`))
+  })
+
   test('kept where the build cannot select its variants', () => {
     const fixture = createFoldFixture()
     const result = fixture.foldInline(`import { cva, sva } from 'styled-system/css'

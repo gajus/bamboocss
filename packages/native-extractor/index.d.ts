@@ -80,6 +80,17 @@ export declare class NativeTokenTable {
 
 export function tokenTable(tokens: NativeToken[]): NativeTokenTable
 
+/**
+ * Each recipe of the config's variant keys, by its name, converted into the native engine once.
+ * Made by `recipeVariants` and handed to `compileModules`: what a recipe's `splitVariantProps`
+ * splits a component's props by, which a component splitting them is written out by.
+ */
+export declare class NativeRecipeVariants {
+  private constructor()
+}
+
+export function recipeVariants(variants: Record<string, string[]>): NativeRecipeVariants
+
 export interface NativeProjectOptions {
   cwd?: string
   baseUrl?: string
@@ -573,4 +584,5 @@ export function compileModules(
   auxiliary: NativeSource[],
   options: NativeFoldOptions,
   tokens?: NativeTokenTable,
+  variants?: NativeRecipeVariants,
 ): FoldAnalysis[]

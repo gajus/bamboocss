@@ -4,6 +4,7 @@ import type {
   NativeEntrypoint,
   NativeFileAnalysis,
   NativeProjectOptions,
+  NativeRecipeVariants,
   NativeSource,
   NativeTokenAccounting,
   NativeTokenTable,
@@ -508,8 +509,24 @@ export class BambooContext extends Generator {
         solid: options.solid,
       },
       this.nativeTokens,
+      this.nativeRecipeVariants,
     )
   }
+
+  /**
+   * Each recipe of the config's variant keys, by its name, converted into the native engine once
+   * per context as the token table is: what its `splitVariantProps` splits a component's props by,
+   * which a component splitting them is written out by.
+   */
+  private get nativeRecipeVariants(): NativeRecipeVariants {
+    this.nativeRecipeVariantTable ??= this.loadNativeExtractor().recipeVariants(
+      Object.fromEntries(
+        this.recipes.keys.map((name) => [name, Object.keys(this.recipes.getConfig(name)?.variants ?? {})]),
+      ),
+    )
+    return this.nativeRecipeVariantTable
+  }
+  private nativeRecipeVariantTable: NativeRecipeVariants | undefined
 
   /**
    * The token table as the native evaluator reads it, converted into the native engine once per

@@ -179,6 +179,32 @@ export const wideCall${index} = (p) => wide${index}({ tone: p.tone, size: p.size
 `
 
 /**
+ * A design system's components module: thirty recipes, each the class of a component that splits
+ * its variants from its props, as `sandbox/vite-ts` Badge.tsx does. What the survivor check reads
+ * grows with its recipes and their references together.
+ */
+const DESIGN_SYSTEM_MODULE = `
+import { cva, cx } from 'styled-system/css'
+${Array.from(
+  { length: 30 },
+  (_, index) => `
+export const recipe${index} = cva({
+  base: { display: 'inline-flex', px: '${index % 4}', borderRadius: 'md' },
+  variants: {
+    tone: { neutral: { color: 'gray.800' }, danger: { color: 'red.800' } },
+    size: { sm: { fontSize: 'xs' }, md: { fontSize: 'sm' } },
+  },
+  defaultVariants: { tone: 'neutral', size: 'sm' },
+})
+export const Component${index} = (props) => {
+  const [variantProps, rest] = recipe${index}.splitVariantProps(props)
+  return <span {...rest} className={cx(recipe${index}(variantProps), props.className)} />
+}
+`,
+).join('')}
+`
+
+/**
  * A module whose styles come from helpers the evaluator has to call, which nothing else here
  * does — the others call only `css` and patterns, which are not run — and the same styles
  * written out, as its control.
@@ -775,6 +801,15 @@ describe('per-module transform cost', () => {
 
   bench('analyze + fold (wide recipe module)', () => {
     parseAndFold(WIDE_RECIPE_MODULE)
+  })
+
+  // The control for the one below.
+  bench('analyze only (design system module)', () => {
+    parseOnly(DESIGN_SYSTEM_MODULE)
+  })
+
+  bench('analyze + fold (design system module)', () => {
+    parseAndFold(DESIGN_SYSTEM_MODULE)
   })
 
   // The control for the two below.

@@ -277,6 +277,29 @@ class DisjointRanges {
   }
 }
 
+/**
+ * Ranges that may overlap or nest, as their union: ranges held apart, which `covers` reads by a
+ * binary search. Sorts `ranges` in place.
+ */
+const unionOf = (ranges: Array<readonly [number, number]>) => {
+  const union = new DisjointRanges()
+  if (ranges.length === 0) return union
+  let from = 0
+  let to = 0
+  for (const [start, end] of ranges.sort((a, b) => a[0] - b[0])) {
+    if (end <= start) continue
+    if (start < to) {
+      if (end > to) to = end
+      continue
+    }
+    if (to > from) union.add(from, to)
+    from = start
+    to = end
+  }
+  if (to > from) union.add(from, to)
+  return union
+}
+
 const LEADING_RELATIVE = /^(?:\.\.?\/)+/
 const TRAILING_SLASH = /\/$/
 const MODULE_EXTENSION = /\.[mc]?[jt]sx?$/
@@ -2617,12 +2640,17 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       ...(ctx.imports.matchers.tokens?.mods ?? []),
     ]
 
+    /**
+     * Where the calls left as written stand, which nest as calls do, as their union. Each reference
+     * was looked for in all of them, and each recipe binding gathered them anew.
+     */
     const declinedRanges = () =>
-      skipped
-        .filter((entry) => SURVIVES_TO_RUNTIME.has(entry.reason) && entry.end > entry.start)
-        .map((entry) => [entry.start, entry.end] as const)
-    const inside = (ranges: ReadonlyArray<readonly [number, number]>, start: number) =>
-      ranges.some(([from, to]) => start >= from && start < to)
+      unionOf(
+        skipped
+          .filter((entry) => SURVIVES_TO_RUNTIME.has(entry.reason))
+          .map((entry) => [entry.start, entry.end] as const),
+      )
+    const inside = (ranges: DisjointRanges, start: number) => ranges.covers(start, start + 1)
 
     // Inline recipe bindings are local variables, so the import scan below cannot see reads
     // such as `badge.raw`, `badge.config`, `badge.merge(...)`, or a bare re-export. Every value
@@ -2634,10 +2662,13 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     for (const [name, entry] of recipeConfigs) if (entry !== AMBIGUOUS) recipeBindings.add(name)
     for (const imported of analysis.importedRecipes) recipeBindings.add(imported.local)
 
+    // Gathered once for every binding: what this reports of one is a reference of it, an identifier
+    // no reference of another lies inside.
+    let declinedCalls: DisjointRanges | undefined
     for (const binding of recipeBindings) {
       const references = analysis.references.filter((reference) => reference.name === binding)
       if (references.length === 0) continue
-      const declined = declinedRanges()
+      const declined = (declinedCalls ??= declinedRanges())
       if (references.some((reference) => inside(declined, reference.span.start))) continue
       const survivor = references.find((reference) => !applied.covers(reference.span.start, reference.span.start + 1))
       if (!survivor) continue
@@ -2688,7 +2719,9 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     // Suppressed by *range* rather than by name: the ledger records the imported name and
     // this sees the local one, which `css as c` makes different.
     const declined = declinedRanges()
-    const exportRanges = analysis.localExports.map((exported) => [exported.span.start, exported.span.end] as const)
+    const exportRanges = unionOf(
+      analysis.localExports.map((exported) => [exported.span.start, exported.span.end] as const),
+    )
     const survivors: SkippedCall[] = []
     for (const [local, imported] of watched) {
       // References arrive in document order; one report per name, the first that survives.

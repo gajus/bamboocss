@@ -43,6 +43,16 @@ export const className = button()
     expect(survivors(result)).toEqual(['css'])
   })
 
+  /** Read by the name the module gives it, and reported by the one it imports. */
+  test('renamed as it is imported', () => {
+    const { foldStrict } = createFoldFixture()
+    const result = foldStrict(
+      `import { css as style } from 'styled-system/css'\nconst apply = (fn, v) => fn(v)\nexport const f = (p) => apply(style, p)\n`,
+    )
+
+    expect(survivors(result)).toEqual(['css'])
+  })
+
   /**
    * Several at once, reported in the order they appear in the file.
    *

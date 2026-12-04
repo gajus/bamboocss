@@ -1,6 +1,6 @@
 {
   "name": "@bamboocss/native-extractor",
-  "version": "1.66.0",
+  "version": "1.67.0",
   "private": true,
   "description": "Internal native Rust extraction kernel for Bamboo CSS",
   "license": "MIT",

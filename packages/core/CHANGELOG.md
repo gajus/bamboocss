@@ -1,5 +1,16 @@
 # @bamboocss/core
 
+## 1.67.0
+
+### Patch Changes
+
+- Updated dependencies [9a04cc0]
+  - @bamboocss/shared@1.67.0
+  - @bamboocss/token-dictionary@1.67.0
+  - @bamboocss/is-valid-prop@1.67.0
+  - @bamboocss/logger@1.67.0
+  - @bamboocss/types@1.67.0
+
 ## 1.66.0
 
 ### Patch Changes

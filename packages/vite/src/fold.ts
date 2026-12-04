@@ -638,6 +638,12 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   const registered = new Set<string>()
   const { prefix } = ctx.utility
   /**
+   * What `compound` wrote for each class string it was given with nothing passed through, by
+   * whether it registered it: a page writes the same few strings for every element of a component.
+   * What it noted in `compounds` and `registered` stands for the rest of the fold.
+   */
+  const compounded = new Map<string, string>()
+  /**
    * `className` with the atoms the compiler wrote in it as one compound class, placed where the
    * first of them stood, in a production build. Classes passed through as written are somebody
    * else's and stay, as does a string of fewer than two atoms, which is no shorter as a compound.
@@ -645,6 +651,14 @@ export const foldSource = (options: FoldOptions): FoldResult => {
    */
   const compound = (className: string, passedThrough?: ReadonlySet<string>, register = false) => {
     if (!options.compoundClasses) return className
+    const key = passedThrough?.size ? undefined : `${register ? 1 : 0}${className}`
+    const known = key === undefined ? undefined : compounded.get(key)
+    if (known !== undefined) return known
+    const written = compoundOnce(className, passedThrough, register)
+    if (key !== undefined) compounded.set(key, written)
+    return written
+  }
+  const compoundOnce = (className: string, passedThrough: ReadonlySet<string> | undefined, register: boolean) => {
     const tokens = className.split(' ').filter(Boolean)
     const atoms = tokens.filter((token) => isAtomClassName(token, prefix) && !passedThrough?.has(token))
     if (atoms.length < 2) return className
@@ -694,6 +708,8 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       return compound(written.join(' '), passedThrough, register)
     })
   }
+  /** Each lookup table as `compoundedLookup` writes it, and the classes it holds, by the table. */
+  const compoundedTables = new Map<string, { text: string; classNames: string[] }>()
   /**
    * A compiled recipe lookup written with compounds: each table's leaves as a `cx()` writing its
    * combinations out writes them (`compoundLeaves`), and each constant segment as one. `cvaMap` and
@@ -721,6 +737,13 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       compoundLeaves(lookup[2], undefined, register).map(note),
     ]
     const source = compiled.source(helper, (json) => {
+      const key = `${register ? 1 : 0}${json}`
+      const known = compoundedTables.get(key)
+      if (known) {
+        for (const name of known.classNames) classNames.add(name)
+        return reference(known.text)
+      }
+      const before = classNames.size
       const lookup = JSON.parse(json) as Table | Array<string | Table>
       const written =
         typeof lookup[0] === 'number'
@@ -728,7 +751,10 @@ export const foldSource = (options: FoldOptions): FoldResult => {
           : (lookup as Array<string | Table>).map((segment) =>
               typeof segment === 'string' ? note(compound(segment, undefined, register)) : table(segment),
             )
-      return reference(JSON.stringify(written))
+      const text = JSON.stringify(written)
+      // A lookup writes one table, so what it noted is that table's.
+      if (before === 0) compoundedTables.set(key, { text, classNames: [...classNames] })
+      return reference(text)
     })
     return { source, classNames: [...classNames] }
   }
@@ -1096,6 +1122,20 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   }
 
   /**
+   * Each recipe's lowering for the elements written out, by what a call selects, which names no
+   * position: an element selects its component's recipe as every other element of it does. Nothing
+   * changes one once made. A call the module writes is lowered once anyway, and goes without.
+   */
+  const lowerings = new Map<RecipeEntry | undefined, Map<string, ReturnType<typeof lowerRecipeCall>>>()
+  const lowerInline = (call: FoldCall, entry: RecipeEntry | undefined, slot: string | undefined) => {
+    const key = JSON.stringify([call.argumentCount, call.selection ?? null, slot ?? null])
+    let known = lowerings.get(entry)
+    if (!known) lowerings.set(entry, (known = new Map()))
+    let lowered = known.get(key)
+    if (!lowered) known.set(key, (lowered = lowerRecipeCall(call, entry, styleCompiler, slot, maxRecipeStates)))
+    return lowered
+  }
+  /**
    * A recipe call lowered: the candidate writing it, or nothing where it is left as written. `report`
    * where it is a call the module writes, whose reasons for being left are said. A call of an element
    * written out where it is used (`FoldInline.recipes`) is composed into that element's class or not
@@ -1136,7 +1176,9 @@ export const foldSource = (options: FoldOptions): FoldResult => {
 
     let lowered: ReturnType<typeof lowerRecipeCall>
     try {
-      lowered = lowerRecipeCall(call, entry, styleCompiler, slot, maxRecipeStates)
+      lowered = report
+        ? lowerRecipeCall(call, entry, styleCompiler, slot, maxRecipeStates)
+        : lowerInline(call, entry, slot)
     } catch (error) {
       if (!(error instanceof UnwritableStyleError)) throw error
       if (report) reportUnwritable(name, start, end, error)

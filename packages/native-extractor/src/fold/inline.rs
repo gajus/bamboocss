@@ -1720,7 +1720,8 @@ pub(super) fn consumer(file: &str, program: &Program<'_>, declared: &[Declared])
 }
 
 /// What a name a module binds renders as.
-enum Target {
+#[derive(Clone)]
+pub(super) enum Target {
     /// A component the fold writes out, the module declaring it, and the modules reaching it read.
     Component(Arc<Component>, Arc<Module>, Vec<String>),
     /// A binding the module declares that is no such component.
@@ -2071,6 +2072,9 @@ pub(super) struct Inliner<'i, 'a, 'p> {
     /// Whether Solid's compiled code might read what that element holds between its tags
     /// reactively, which a component destructuring `children` reads once. See `Jsx::Mixed`.
     pub reactive_children: bool,
+    /// What each name a module imports is, by the module's file and the name: every element naming
+    /// it resolves it alike, and a page names the same few many times.
+    pub targets: HashMap<(String, String), Target>,
 }
 
 impl<'a> Inliner<'_, 'a, '_> {
@@ -2762,6 +2766,17 @@ impl<'a> Inliner<'_, 'a, '_> {
         if self.entrypoints.is_bamboo(specifier) {
             return None;
         }
+        let key = (module.file.clone(), local.to_string());
+        if let Some(target) = self.targets.get(&key) {
+            return Some(target.clone());
+        }
+        let target = self.imported(module, specifier, imported);
+        self.targets.insert(key, target.clone());
+        Some(target)
+    }
+
+    /// What `module` imports as `imported` from `specifier`, which is not Bamboo's.
+    fn imported(&mut self, module: &Arc<Module>, specifier: &str, imported: &str) -> Target {
         // One the fold cannot read is a component it does not write out, which the module importing
         // it can still name.
         let Some(target) = self
@@ -2769,20 +2784,20 @@ impl<'a> Inliner<'_, 'a, '_> {
             .resolve_specifier(&module.file, specifier)
             .and_then(|target| own_module(self.project, target))
         else {
-            return Some(Target::Opaque);
+            return Target::Opaque;
         };
         let normalized = normalize_path(&target);
         let Some((declaring, name, mut dependencies)) =
             self.find(&target, imported, &mut HashSet::new(), vec![normalized])
         else {
-            return Some(Target::Opaque);
+            return Target::Opaque;
         };
         let Some(component) = declaring.components.get(&name).cloned() else {
-            return Some(Target::Opaque);
+            return Target::Opaque;
         };
         dependencies.push(normalize_path(&declaring.file));
         dependencies.extend(declaring.reads.iter().cloned());
-        Some(Target::Component(component, declaring, dependencies))
+        Target::Component(component, declaring, dependencies)
     }
 
     /// The module declaring what `file` exports as `name`, the name there, and the modules a

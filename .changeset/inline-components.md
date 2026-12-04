@@ -49,8 +49,8 @@ million; `button-variants` and `compose-1` rose 54% and 56%, `tabs`, whose tabs 
 `multifile-composition` 54%. Every case's screenshot, on either lane, is pixel-identical with it and without it, and to
 the plain-CSS lane's, and its SSR, hydration, update and mount pass the benchmark's browser checks. A module whose
 components are all written out where they are used is left out of the bundle, on Vite 7 and on Vite 8. A build pays
-about 18 µs per element written out, between the native analysis and the fold, as much where its component writes
-elements around its children, and about 27 µs for one whose class calls a recipe.
+about 13 µs per element written out, between the native analysis and the fold, as much where its component writes
+elements around its children, and about 20 µs for one whose class calls a recipe.
 
 The dev server keeps every component, and so does a build with Vue's JSX plugin, whose components pass the attributes
 they do not declare on to their root element. A build warns where Solid's plugin is listed before `bamboocss()`, since

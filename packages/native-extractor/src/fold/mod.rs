@@ -1453,6 +1453,7 @@ fn analyze_facts<'a>(
             recipe_calls: Vec::new(),
             shadowed: Vec::new(),
             reactive_children: false,
+            targets: HashMap::new(),
         };
         // What the walk reads to find a component is a probe; each element reports the modules it
         // was written out from.

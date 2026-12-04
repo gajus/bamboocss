@@ -143,6 +143,35 @@ export const A = ({ items }) => <ul>{items.map((i) => <li key={i}><Ghost>{i}</Gh
     )
   })
 
+  test('each element its modules as its dependencies, a second of the same component as the first', () => {
+    const fixture = createFoldFixture()
+    fixture.addFiles({
+      'app/src/inline-twice/button.tsx': `${head}const base = css({ color: 'red', padding: '2' })
+export const Button = ({ className, children }) => <button className={cx(base, className)}>{children}</button>
+`,
+      'app/src/inline-twice/ghost.tsx': `${head}import { Button } from './button'
+export const Ghost = ({ children }) => <Button className={css({ bg: 'transparent' })}>{children}</Button>
+`,
+    })
+    const code = `import { Button } from './button'
+import { Ghost } from './ghost'
+export const A = () => <div><Ghost>a</Ghost><Ghost>b</Ghost><Button>c</Button></div>
+`
+    // Read off the analysis: the fold reports what every element depends on, which the first alone fills.
+    const [analysis] = fixture.ctx.compileModules(
+      [{ filename: join(fixture.ctx.config.cwd, 'app/src/inline-twice/app.tsx'), source: code }],
+      { references: false, inline: true },
+    )
+    const modules = analysis!.inlines.map((inline) =>
+      inline.dependencies.map((path) => path.replaceAll('\\', '/').replace(/^.*\/app\/src\//, '')).sort(),
+    )
+    expect(modules).toEqual([
+      ['inline-twice/button.tsx', 'inline-twice/ghost.tsx'],
+      ['inline-twice/button.tsx', 'inline-twice/ghost.tsx'],
+      ['inline-twice/button.tsx'],
+    ])
+  })
+
   test('a change to a component another module renders is read by the next fold of that module', () => {
     const fixture = createFoldFixture()
     const app = `import { Card } from './card'\nexport const A = () => <main><Card /></main>\n`

@@ -272,8 +272,10 @@ props, `mergeProps` proxies with trap counting, and key order within each bucket
 
 That file exists because of a real regression: assigning props instead of copying their descriptors passed everything
 else and broke Solid's `createStyleContext`, because Solid compiles props to accessors and reading one eagerly builds a
-component's children before its provider exists. A change to `packages/shared/src` that touches how props are read
-belongs in that test, since nothing downstream will catch it.
+component's children before its provider exists. Copying an accessor unbound broke Solid 2 too, another way: its
+compiled props read their scope off `this`, so a getter called on the bucket threw, and each is now bound to the props
+it came from. A change to `packages/shared/src` that touches how props are read belongs in that test, since nothing
+downstream will catch it.
 
 **Generated test projects must live outside the checkout.** The native resolver reads the real filesystem, so a test
 that writes a `styled-system` package under `packages/**` can be resolved by unrelated tests running in parallel. Use

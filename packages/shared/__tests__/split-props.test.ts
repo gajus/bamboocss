@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest'
 import { memo } from '../src/memo'
 import { splitProps } from '../src/split-props'
 
+type Dict = Record<string, unknown>
+
 describe('split props', () => {
   test('it works with array split', () => {
     const obj = { a: 1, b: 2, c: 3, d: 4 }
@@ -115,6 +117,58 @@ describe('split props', () => {
     expect(Object.getOwnPropertyDescriptor(named, 'a')?.get).toBeInstanceOf(Function)
     expect(named.a).toBe(1)
     expect(reads).toBe(1)
+  })
+
+  test('an accessor reads the props it came from, as Solid 2 compiles one to read its scope off `this`', () => {
+    // What Solid 2 compiles `<Chip tone={…} title={…} />` to: one constructor per call site, its
+    // accessors shared descriptors reading the caller's scope from the instance.
+    const scope = Symbol('scope')
+    const descriptor = (read: (caller: { i: () => number }) => unknown) => ({
+      get(this: Record<symbol, { i: () => number }>) {
+        return read(this[scope]!)
+      },
+      enumerable: true,
+      configurable: true,
+    })
+    function Props(this: Record<PropertyKey, unknown>, caller: { i: () => number }) {
+      this[scope] = caller
+      Object.defineProperty(
+        this,
+        'tone',
+        descriptor((caller) => (caller.i() % 2 === 0 ? 'even' : 'odd')),
+      )
+      Object.defineProperty(
+        this,
+        'title',
+        descriptor((caller) => `chip ${caller.i()}`),
+      )
+    }
+    let i = 1
+    const props = new (Props as unknown as new (caller: { i: () => number }) => Dict)({ i: () => i })
+
+    // The one-group path every recipe takes, and the general one, whose last bucket is the rest.
+    for (const buckets of [splitProps(props, ['tone']), splitProps(props, ['tone'], () => false)]) {
+      const [named, rest] = [buckets[0], buckets.at(-1)]
+      expect((named as Dict).tone).toBe('odd')
+      expect((rest as Dict).title).toBe('chip 1')
+      i = 2
+      expect((named as Dict).tone).toBe('even')
+      expect((rest as Dict).title).toBe('chip 2')
+      i = 1
+    }
+  })
+
+  test('a setter writes to the props it came from', () => {
+    const props = {
+      written: 0,
+      set value(value: number) {
+        this.written = value
+      },
+    }
+
+    const [, rest] = splitProps(props, ['written'])
+    ;(rest as { value: number }).value = 3
+    expect(props.written).toBe(3)
   })
 
   test('splitting does not run a getter that builds something', () => {

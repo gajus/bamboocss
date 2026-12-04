@@ -17,7 +17,19 @@ const copyKey = (props: Dict, target: Dict, key: string): boolean => {
   // `'get' in descriptor` rather than a truthiness test: an accessor declared with an
   // undefined getter is still an accessor, and assigning its value would turn a silent
   // no-op into a write.
-  if ('get' in descriptor || 'set' in descriptor || !descriptor.enumerable || key === '__proto__') {
+  if ('get' in descriptor || 'set' in descriptor) {
+    // Bound to the props it was read from, as reading it there would call it. Solid 2 compiles
+    // a component's props to a constructor whose accessors read their scope off `this` —
+    // `get() { return this[_m$].count() }` — so one called on the bucket reads nothing there,
+    // and throws.
+    const { get, set } = descriptor
+    Object.defineProperty(target, key, {
+      get: get?.bind(props),
+      set: set?.bind(props),
+      enumerable: descriptor.enumerable,
+      configurable: descriptor.configurable,
+    })
+  } else if (!descriptor.enumerable || key === '__proto__') {
     Object.defineProperty(target, key, descriptor)
   } else {
     target[key] = descriptor.value

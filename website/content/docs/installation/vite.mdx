@@ -372,7 +372,10 @@ across modules, React's `className` and Solid's `class` alike, and so are React'
 component among what it writes around its children, a hook or any other call, a statement before the `return`, a `ref`
 given to a component that does not give it on that way, a `memo()` with a comparison of its own, a spread of the
 element's props, or a component of a package installed in `node_modules`. A workspace package linked there, such as a
-design system imported as `@acme/ds`, is read where the link leads, as the project's own modules are.
+design system imported as `@acme/ds`, is read where the link leads, as the project's own modules are. A recipe component
+written as [Recipes](/docs/concepts/recipes) shows one, splitting its props with `splitVariantProps` before its
+`return`, keeps its component too. One that destructures its variants and spreads the rest is written out:
+`({ size, className, ...rest }) => <button {...rest} className={cx(button({ size }), className)} />`.
 
 An element is written out only where it reaches the page itself: as a child of an intrinsic element, or of one written
 out to one, or as what a component returns, through conditions, arrays, fragments and the callbacks of `.map()` and

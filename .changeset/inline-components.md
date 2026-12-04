@@ -26,11 +26,14 @@ Anything else keeps the component: another component among what it writes around
 a statement before the `return`, a `ref` a component does not give on that way, a `memo()` with a comparison of its own,
 a spread of the element's props, or a component of a package installed in `node_modules`. A workspace package linked
 there, as a design system imported as `@acme/ds` is, is read where the link leads, and the module rendering its
-components depends on them there. An element is written out only where it reaches the page itself: a child of an
-intrinsic element, or of one written out to one, or what a component returns, through conditions, arrays, fragments and
-the callbacks of `.map()` and `Array.from()`. One handed to another component, as a child, a prop, a variable or what a
-helper returns, keeps its component, which that component can tell apart by `child.type` or clone with props of its own.
-The module rendering one depends on every module it was read from, so editing a component rebuilds what wrote it out.
+components depends on them there. A recipe component written as the documentation shows one, splitting its props with
+`splitVariantProps` before its `return`, keeps its component too; one that destructures its variants and spreads the
+rest, such as `({ size, className, ...rest }) => <button {...rest} className={cx(button({ size }), className)} />`, is
+written out. An element is written out only where it reaches the page itself: a child of an intrinsic element, or of one
+written out to one, or what a component returns, through conditions, arrays, fragments and the callbacks of `.map()` and
+`Array.from()`. One handed to another component, as a child, a prop, a variable or what a helper returns, keeps its
+component, which that component can tell apart by `child.type` or clone with props of its own. The module rendering one
+depends on every module it was read from, so editing a component rebuilds what wrote it out.
 
 With Solid, where its plugin compiles every module's JSX, an element is written out wherever it is, as a child of
 `<Show>` or in the callback of `<For>` too, since what it makes is DOM that no component can tell apart from the element

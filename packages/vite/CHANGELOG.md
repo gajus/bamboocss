@@ -1,5 +1,21 @@
 # @bamboocss/vite
 
+## 1.67.1
+
+### Patch Changes
+
+- 3be2fa9: A build compiles a recipe lookup that nothing is composed with once per module, where it compiled it again
+  for every element written out from the same component. A page of 36 recipe components written out, 12 of them choosing
+  a variant at runtime, compiles 12% to 15% faster, and 12% to 16% faster where the components split their props with
+  `splitVariantProps`. The dev server writes no component out, so it compiles as it did, and what a build writes is
+  unchanged.
+  - @bamboocss/config@1.67.1
+  - @bamboocss/core@1.67.1
+  - @bamboocss/logger@1.67.1
+  - @bamboocss/node@1.67.1
+  - @bamboocss/shared@1.67.1
+  - @bamboocss/types@1.67.1
+
 ## 1.67.0
 
 ### Minor Changes

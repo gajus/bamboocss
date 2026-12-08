@@ -1,5 +1,20 @@
 # @bamboocss/node
 
+## 1.67.1
+
+### Patch Changes
+
+- @bamboocss/config@1.67.1
+- @bamboocss/core@1.67.1
+- @bamboocss/generator@1.67.1
+- @bamboocss/logger@1.67.1
+- @bamboocss/plugin-svelte@1.67.1
+- @bamboocss/plugin-vue@1.67.1
+- @bamboocss/reporter@1.67.1
+- @bamboocss/shared@1.67.1
+- @bamboocss/token-dictionary@1.67.1
+- @bamboocss/types@1.67.1
+
 ## 1.67.0
 
 ### Minor Changes

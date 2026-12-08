@@ -413,33 +413,44 @@ export const lowerRecipeCall = (
     maxRecipeStates,
   })
 
+  const compile: DynamicStyleMap['compile'] = (before = [], after = []) => {
+    const emitted = new Set<string>()
+    const lookup: ClassLookup | SlotsLookup = wholeSlots
+      ? lookups.slots(emitted)
+      : lookups.classes(slot, before, after, emitted)
+    // A table is an array; a slot object of nothing but strings is the object every call reaches.
+    const constant =
+      typeof lookup === 'string' ||
+      (wholeSlots && !Array.isArray(lookup) && Object.values(lookup).every((value) => typeof value === 'string'))
+    // A variant may not affect the requested slot, or every state may compile alike. When the
+    // discarded selector expressions are inert, emit that string, or slot object, directly: no
+    // helper import, lookup table, or runtime read is necessary. One that could run something
+    // still has to, so it is read by a table with no decisions.
+    const usesHelper = !(constant && effectful.length === 0)
+    const table = JSON.stringify(typeof lookup === 'string' ? [~0, [], [lookup]] : lookup)
+    return {
+      source: (helper, tableRef) =>
+        usesHelper ? `${helper}([${expressions.join(', ')}], ${tableRef(table)})` : JSON.stringify(lookup),
+      classNames: [...emitted],
+      staticClasses: typeof lookup === 'string' ? lookup : '',
+      outputKind: wholeSlots ? 'slots' : 'class',
+      usesHelper,
+      // A table opens with its root's index, and segments with a constant or a table.
+      segmented: Array.isArray(lookup) && typeof lookup[0] !== 'number',
+    }
+  }
+
+  /**
+   * What `compile` gives with nothing composed around the lookup, kept: it is the same however
+   * often it is asked, and it is asked once for every element written out from the same component.
+   * Nothing reading it changes it.
+   */
+  let alone: CompiledStyleMap | undefined
   const map: DynamicStyleMap = {
     outputKind: wholeSlots ? 'slots' : 'class',
     compile(before = [], after = []) {
-      const emitted = new Set<string>()
-      const lookup: ClassLookup | SlotsLookup = wholeSlots
-        ? lookups.slots(emitted)
-        : lookups.classes(slot, before, after, emitted)
-      // A table is an array; a slot object of nothing but strings is the object every call reaches.
-      const constant =
-        typeof lookup === 'string' ||
-        (wholeSlots && !Array.isArray(lookup) && Object.values(lookup).every((value) => typeof value === 'string'))
-      // A variant may not affect the requested slot, or every state may compile alike. When the
-      // discarded selector expressions are inert, emit that string, or slot object, directly: no
-      // helper import, lookup table, or runtime read is necessary. One that could run something
-      // still has to, so it is read by a table with no decisions.
-      const usesHelper = !(constant && effectful.length === 0)
-      const table = JSON.stringify(typeof lookup === 'string' ? [~0, [], [lookup]] : lookup)
-      return {
-        source: (helper, tableRef) =>
-          usesHelper ? `${helper}([${expressions.join(', ')}], ${tableRef(table)})` : JSON.stringify(lookup),
-        classNames: [...emitted],
-        staticClasses: typeof lookup === 'string' ? lookup : '',
-        outputKind: wholeSlots ? 'slots' : 'class',
-        usesHelper,
-        // A table opens with its root's index, and segments with a constant or a table.
-        segmented: Array.isArray(lookup) && typeof lookup[0] !== 'number',
-      }
+      if (before.length > 0 || after.length > 0) return compile(before, after)
+      return (alone ??= compile())
     },
   }
 

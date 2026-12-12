@@ -1,5 +1,16 @@
 # @bamboocss/eslint-plugin
 
+## 1.67.2
+
+### Patch Changes
+
+- Updated dependencies [8f2c7c6]
+  - @bamboocss/node@1.67.2
+  - @bamboocss/config@1.67.2
+  - @bamboocss/generator@1.67.2
+  - @bamboocss/logger@1.67.2
+  - @bamboocss/shared@1.67.2
+
 ## 1.67.1
 
 ### Patch Changes

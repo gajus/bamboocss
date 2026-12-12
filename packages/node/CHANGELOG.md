@@ -1,5 +1,25 @@
 # @bamboocss/node
 
+## 1.67.2
+
+### Patch Changes
+
+- 8f2c7c6: Production builds skip runtime class registrations for unread local styles and for local components whose
+  uses the compiler has fully inlined. Exported styles and components keep their registrations so other modules can
+  still merge their classes with `cx()`.
+
+  Stylesheet pruning now checks required classes using the selectors it already parsed, saving a second pass.
+  - @bamboocss/config@1.67.2
+  - @bamboocss/core@1.67.2
+  - @bamboocss/generator@1.67.2
+  - @bamboocss/logger@1.67.2
+  - @bamboocss/plugin-svelte@1.67.2
+  - @bamboocss/plugin-vue@1.67.2
+  - @bamboocss/reporter@1.67.2
+  - @bamboocss/shared@1.67.2
+  - @bamboocss/token-dictionary@1.67.2
+  - @bamboocss/types@1.67.2
+
 ## 1.67.1
 
 ### Patch Changes

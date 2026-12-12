@@ -1,5 +1,32 @@
 # @bamboocss/vite
 
+## 1.67.2
+
+### Patch Changes
+
+- 8f2c7c6: Production builds skip runtime class registrations for unread local styles and for local components whose
+  uses the compiler has fully inlined. Exported styles and components keep their registrations so other modules can
+  still merge their classes with `cx()`.
+
+  Stylesheet pruning now checks required classes using the selectors it already parsed, saving a second pass.
+
+- b8f3136: Read a stylesheet a build left unminified, or one esbuild minified after LightningCSS, as a minified one is
+  read.
+  - Pruning misread every class after the first of a selector list written with a space after each comma, as a sheet
+    left unminified can write one. It kept unused atoms there, or failed the build saying a class it had kept had no
+    rule.
+  - With `pluginLightningcss()` on Vite 7 or earlier, whose CSS minifier is esbuild, a sheet whose utilities sit in one
+    sublayer comes out as `@layer utilities.s010-c0-p3000{…}`, which neither pruning nor `splitCss` read as the
+    utilities layer, and the build failed saying its classes had no rule.
+
+- Updated dependencies [8f2c7c6]
+  - @bamboocss/node@1.67.2
+  - @bamboocss/config@1.67.2
+  - @bamboocss/core@1.67.2
+  - @bamboocss/logger@1.67.2
+  - @bamboocss/shared@1.67.2
+  - @bamboocss/types@1.67.2
+
 ## 1.67.1
 
 ### Patch Changes

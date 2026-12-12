@@ -128,11 +128,12 @@ own `styled-system` answers wrong.
 atoms before pruning, so it matches the same rules in the same sublayers and order. The runtime `cx` merges by reading
 atoms, so a compound it may meet is registered with it: the module writing it calls `cxCompound` (served from
 `virtual:bamboo/compiled`, written by `generateCxRuntime`) before anything else runs, `cx` merges it as its atoms and
-writes it back whole where none was overridden, and its atoms keep rules of their own (`FoldResult.mergeable`). Only a
-string the native analysis proves reaches nothing but the `className` of an intrinsic element (`FoldAnalysis.sinks`,
-`packages/native-extractor/src/fold/sink.rs`) goes unregistered, so a new path for a class string to reach an element
-has to keep reaching it through that analysis, not around it. The dev server, and a build with `pruneCss: false`, write
-atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each compounded string against its atoms with the
+writes it back whole where none was overridden, and its atoms keep rules of their own (`FoldResult.mergeable`). The
+native analysis tracks styles read only by intrinsic elements and unread local constants (`FoldAnalysis.sinks`,
+`packages/native-extractor/src/fold/sink.rs`). It also identifies local component bodies whose callers would all
+disappear (`FoldAnalysis.inlinedRoots`). The fold ignores those bodies' joins only after applying every proposed inline.
+A surviving join elsewhere can still require the same compound. The dev server, and a build with `pruneCss: false`,
+write atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each compounded string against its atoms with the
 cascade oracle, and the runtime merge against merging the atoms.
 
 **A build writes out a component that only styles an element where it is used** (`inlineComponents`). The native

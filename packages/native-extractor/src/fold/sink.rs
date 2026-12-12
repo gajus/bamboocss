@@ -150,7 +150,9 @@ pub(super) fn class_sink(
         Flow::Binding(symbol) => {
             let scoping = semantic.scoping();
             let mut cx_reads: Vec<FoldSpan> = Vec::new();
-            let mut read = false;
+            if scoping.root_scope_flags().contains_direct_eval() {
+                return None;
+            }
             for reference in scoping.get_resolved_references(symbol) {
                 let flags = reference.flags();
                 if flags.is_write() {
@@ -159,7 +161,6 @@ pub(super) fn class_sink(
                 if !flags.is_value() || flags.is_value_as_type() {
                     continue;
                 }
-                read = true;
                 let node = reference.node_id();
                 if matches!(flow(semantic, node), Flow::Element) {
                     continue;
@@ -169,7 +170,8 @@ pub(super) fn class_sink(
                 }
                 cx_reads.push(utf16.span(semantic.nodes().kind(node).span()));
             }
-            read.then_some(FoldSink {
+            // An unread local const cannot reach a runtime join either.
+            Some(FoldSink {
                 span,
                 binding: true,
                 cx_reads,

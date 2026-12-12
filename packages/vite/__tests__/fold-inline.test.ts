@@ -70,6 +70,58 @@ const styleAtoms = (fixture: ReturnType<typeof createFoldFixture>, styles: Recor
 }
 
 describe('a component written out where it is used', () => {
+  const chain = `${head}
+const base = css({ display: 'flex', gap: '2' })
+const Base = ({ className, children }) => <button className={cx(base, className)}>{children}</button>
+const Wrap = ({ className, children }) => <Base className={cx(css({ color: 'red', p: '3' }), className)}>{children}</Base>
+export const Page = () => <main><Wrap>a</Wrap><Wrap>b</Wrap></main>
+`
+
+  test('omits registrations for every level of a fully written out local chain', () => {
+    const { code, mergeable } = createFoldFixture().foldInline(chain)
+    expect(code).toMatch(/<main><button className=\{"_[\w-]{7}"\}>a<\/button>/)
+    expect(code).not.toContain('cxCompound')
+    expect(mergeable).toBeUndefined()
+  })
+
+  test.each([
+    'export { Wrap as Button }',
+    'export default Wrap',
+    'export const retained = [Wrap]',
+    'export const Other = (props) => <Wrap {...props} />',
+    'export const Other = () => <Slot><Wrap /></Slot>',
+    'export const Other = () => eval("Wrap")',
+  ])('preserves the joins of the entire chain with a remaining use: %s', (extra) => {
+    const { mergeable } = createFoldFixture().foldInline(chain + extra)
+    expect(mergeable).toHaveLength(2)
+  })
+
+  test('keeps the same compound registered for a surviving join outside the chain', () => {
+    const { code, mergeable } = createFoldFixture().foldInline(
+      chain +
+        `
+export const Other = (props) => <button className={cx(css({ color: 'red', p: '3' }), props.className)} />
+`,
+    )
+    expect(mergeable).toHaveLength(1)
+    expect(code).toContain(`cx("${mergeable![0]}", props.className)`)
+  })
+
+  test('an exported base keeps its registration even when the wrapper is fully inlined', () => {
+    const { code, mergeable } = createFoldFixture().foldInline(chain + 'export { Base }')
+    expect(mergeable).toHaveLength(1)
+    expect(code).toContain(`const base = "${mergeable![0]}"`)
+  })
+
+  test('retains the registration when the fold cannot compose a proposed inline', () => {
+    const { code, mergeable } = createFoldFixture().foldInline(`${head}
+const Button = ({ className }) => <button className={cx(css({ p: '1', color: 'red' }), className, css({ m: '2' }))} />
+export const Page = ({ extra }) => <main><Button /><Button className={extra} /></main>
+`)
+    expect(code).toContain('<Button className={extra} />')
+    expect(mergeable).toHaveLength(1)
+  })
+
   test('a chain of them in one module, to the element the last renders, its class one compound', () => {
     const fixture = createFoldFixture()
     const result = fixture.foldInline(`${head}
@@ -101,6 +153,7 @@ const L1 = (props) => <L0 class={cx(css({ margin: '1' }), props.class)} type="bu
 export const A = (i) => <div><L1>{i()}</L1></div>
 `)
     // In the order the element the last renders writes them.
+    expect(result.mergeable).toBeUndefined()
     expect(result.code).toMatch(/<div><button class=\{"[^"]+"\} type="button">\{i\(\)\}<\/button><\/div>/)
   })
 

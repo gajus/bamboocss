@@ -7,6 +7,18 @@ const stylesheet = (body: string) =>
   `@layer reset, base, tokens, recipes, utilities;@layer utilities{${body}}:root{--made-with-bamboo:🌱}`
 
 describe('static stylesheet reachability', () => {
+  test('validates only names that survive, including all classes of a shared selector', () => {
+    const session = createStaticCompilationSession()
+    session.prunableClasses.add('unused')
+    const css = stylesheet('.unused,.a:is(.b,.c),.d{color:red}')
+    const requiredClasses = new Set(['a', 'b', 'c', 'd'])
+    expect(pruneStaticCss(css, session, { requiredClasses })).toBe(stylesheet('.a:is(.b,.c),.d{color:red}'))
+    expect(session.prunedClasses.has('unused')).toBe(true)
+    requiredClasses.add('unused')
+    expect(() => pruneStaticCss(css, session, { requiredClasses })).toThrow(/unused/)
+    expect(pruneStaticCss(css, session, { requiredClasses, prune: false })).toBe(css)
+  })
+
   test('removes a recipe-only atom that no transformed module selected', () => {
     const session = createStaticCompilationSession()
     session.prunableClasses.add(esc('h_[345.6789px]'))

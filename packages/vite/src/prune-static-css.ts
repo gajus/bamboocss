@@ -173,61 +173,70 @@ export const pruneStaticCss = (
     session.prunedClasses.add(COMPOUND_LEDGER)
     for (const name of aliased.found.keys()) session.prunedClasses.add(aliasedCompoundMark(name))
   }
-  if (prune) {
-    root.walkRules((rule) => {
-      if (!isUtilityRule(rule)) return
+  // Account for the selectors that survive while we have their parsed classes. The
+  // required-class check below must never see a class solely from a removed selector.
+  const present = new Set<string>()
+  root.walkRules((rule) => {
+    if (!isUtilityRule(rule)) return
 
-      // Decided per selector, not per rule.
-      //
-      // The optimizer merges rules sharing a body into one selector list, so an atom nothing
-      // can reach routinely ends up beside one that is reachable — `content: ""` is written by
-      // every `_before` and `_after` in a project, and they collapse into a single rule. Judging
-      // the rule as a whole kept every one of those, which is dead CSS that pruning is supposed
-      // to be removing and which grows with exactly the declarations that repeat most.
-      //
-      // A selector naming more than one class is left alone: a compound variant selects on the
-      // classes an element already carries, so no single atom owns the rule and dropping it
-      // would take a style the element still needs.
-      let removedAny = false
-      let selector: string
-      try {
-        selector = selectorParser((selectors) => {
-          selectors.each((candidate) => {
-            const classes = new Set<string>()
-            candidate.walkClasses((classNode) => {
-              // Both spellings, because a class can reach the sheet either way and they denote
-              // the same class. `--bottom-mask-size_16px` needs no escape to be valid CSS — an
-              // ident may begin with `--` — while `esc` produces the escaped `\--…` form, so a
-              // set keyed on one spelling misses a rule written in the other.
-              classes.add(bare(classNode.toString().slice(1)))
-            })
-
-            if (classes.size !== 1) return
-            const [className] = classes
-            if (!className || !prunable.has(className) || used.has(className)) return
-
-            candidate.remove()
-            removedAny = true
-            // Recorded so a *later* build environment can tell that a class it has just
-            // compiled was already pruned out of a stylesheet that has been finalized. See
-            // the guard in `plugin.ts`; this pass cannot know about environments at all.
-            session.prunedClasses.add(className)
+    // Decided per selector, not per rule.
+    //
+    // The optimizer merges rules sharing a body into one selector list, so an atom nothing
+    // can reach routinely ends up beside one that is reachable — `content: ""` is written by
+    // every `_before` and `_after` in a project, and they collapse into a single rule. Judging
+    // the rule as a whole kept every one of those, which is dead CSS that pruning is supposed
+    // to be removing and which grows with exactly the declarations that repeat most.
+    //
+    // A selector naming more than one class is left alone: a compound variant selects on the
+    // classes an element already carries, so no single atom owns the rule and dropping it
+    // would take a style the element still needs.
+    let removedAny = false
+    let selector: string
+    try {
+      selector = selectorParser((selectors) => {
+        if (!prune) {
+          selectors.walkClasses((node) => {
+            present.add(bare(node.toString().slice(1)))
           })
-        }).processSync(rule.selector)
-      } catch {
-        // An authored selector the parser cannot understand is not a compiler-owned atom.
-        return
-      }
+          return
+        }
+        selectors.each((candidate) => {
+          const classes = new Set<string>()
+          candidate.walkClasses((classNode) => {
+            // Both spellings, because a class can reach the sheet either way and they denote
+            // the same class. `--bottom-mask-size_16px` needs no escape to be valid CSS — an
+            // ident may begin with `--` — while `esc` produces the escaped `\--…` form, so a
+            // set keyed on one spelling misses a rule written in the other.
+            classes.add(bare(classNode.toString().slice(1)))
+          })
 
-      if (!removedAny) return
-      // Every selector went, so the rule has nothing left to style.
-      if (!selector.trim()) {
-        rule.remove()
-        return
-      }
-      rule.selector = selector
-    })
-  }
+          const [className] = classes
+          if (classes.size !== 1 || !className || !prunable.has(className) || used.has(className)) {
+            for (const name of classes) present.add(name)
+            return
+          }
+
+          candidate.remove()
+          removedAny = true
+          // Recorded so a *later* build environment can tell that a class it has just
+          // compiled was already pruned out of a stylesheet that has been finalized. See
+          // the guard in `plugin.ts`; this pass cannot know about environments at all.
+          session.prunedClasses.add(className)
+        })
+      }).processSync(rule.selector)
+    } catch {
+      // An authored selector the parser cannot understand is not a compiler-owned atom.
+      return
+    }
+
+    if (!removedAny) return
+    // Every selector went, so the rule has nothing left to style.
+    if (!selector.trim()) {
+      rule.remove()
+      return
+    }
+    rule.selector = selector
+  })
 
   // Removing the last rule from a condition or layer should remove its wrappers as well.
   let removed = true
@@ -256,20 +265,6 @@ export const pruneStaticCss = (
   // is present and carries the marker, the build exits 0, and the app renders unstyled. It
   // was found by grepping a shipped bundle. `markClassUsed` not splitting a space-joined
   // class string took every `::before` and `::after` rule out of one application's CSS.
-  const present = new Set<string>()
-  root.walkRules((rule) => {
-    if (!isUtilityRule(rule)) return
-    try {
-      selectorParser((selectors) => {
-        selectors.walkClasses((classNode) => {
-          present.add(bare(classNode.toString().slice(1)))
-        })
-      }).processSync(rule.selector)
-    } catch {
-      // Unparseable authored selectors carry no compiler-owned atom to account for.
-    }
-  })
-
   const required =
     requiredClasses ??
     new Set(

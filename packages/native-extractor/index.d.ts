@@ -549,6 +549,8 @@ export interface FoldAnalysis {
    * `cx()`.
    */
   sinks: string
+  /** JSX roots of local functions unreachable only if every inline is applied. */
+  inlinedRoots?: FoldSpan[]
   /** Elements whose component the fold writes out, outermost first. Empty unless `inline` is set. */
   inlines: FoldInline[]
   errors: string[]

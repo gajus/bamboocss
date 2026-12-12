@@ -759,6 +759,7 @@ fn empty_analysis(errors: Vec<String>) -> FoldAnalysis {
         dependencies: Vec::new(),
         vue_exposures: Vec::new(),
         sinks: String::new(),
+        inlined_roots: None,
         inlines: Vec::new(),
         errors,
     }
@@ -1378,6 +1379,7 @@ fn analyze_facts<'a>(
 
     // Elements whose component is written out where they are used, and the styles the classes
     // composed there name. Only where asked: a production build.
+    let mut inlined_roots = None;
     let (inlines, inline_styles, inline_recipes) = if let Some(jsx) = inline {
         let guarded_reads = guarded_reads.get_or_insert_with(read_spans);
         let scope = CxScope {
@@ -1474,6 +1476,10 @@ fn analyze_facts<'a>(
         // What the walk reads to find a component is a probe; each element reports the modules it
         // was written out from.
         let (inlines, _) = project.capture(|| inliner.inlines());
+        let roots = inliner.inlined_roots(&inlines);
+        if !roots.is_empty() {
+            inlined_roots = Some(roots);
+        }
         cx_imported_styles.extend(inliner.named);
         (inlines, inliner.styles, inliner.recipes)
     } else {
@@ -1664,6 +1670,7 @@ fn analyze_facts<'a>(
         runtime_shapes,
         local_exports,
         vue_exposures: vue.exposures,
+        inlined_roots,
         sinks: if sinks.is_empty() {
             String::new()
         } else {

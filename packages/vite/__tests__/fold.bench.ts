@@ -580,6 +580,20 @@ export const Icon = () => (
 )
 `
 
+// Class joins in the original local components can drop their registrations only
+// after the last use of each wrapper has been written out.
+const LOCAL_CHAIN_MODULE = `
+import { css, cx } from 'styled-system/css'
+const base = css({ display: 'flex', alignItems: 'center' })
+const L0 = ({ className, children }) => <button className={cx(base, className)}>{children}</button>
+${Array.from(
+  { length: 5 },
+  (_, i) =>
+    `const L${i + 1} = ({ className, children }) => <L${i} className={cx(css({ p: '${i}', m: '${i}' }), className)}>{children}</L${i}>`,
+).join('\n')}
+export const Page = ({ label }) => <main><L5>{label}</L5></main>
+`
+
 const TEMPLATE_PAGE_MODULE = `
 import { css } from 'styled-system/css'
 import { Field, Icon, Tab } from './bench-template-wrappers'
@@ -934,6 +948,22 @@ describe('per-module transform cost', () => {
 
   bench('analyze + fold, components written out (page of wrappers)', () => {
     parseAndFoldInline(PAGE_MODULE)
+  })
+
+  if (!parseAndFoldInline(LOCAL_CHAIN_MODULE).code.includes('<main><button')) {
+    throw new Error('Expected the six local wrappers to inline into a button.')
+  }
+
+  bench('analyze only (six local wrappers)', () => {
+    parseOnly(LOCAL_CHAIN_MODULE)
+  })
+
+  bench('analyze, six local wrappers written out', () => {
+    analyzeInline(LOCAL_CHAIN_MODULE)
+  })
+
+  bench('analyze + fold, six local wrappers written out', () => {
+    parseAndFoldInline(LOCAL_CHAIN_MODULE)
   })
 
   bench('analyze, components written out (page of recipe wrappers)', () => {

@@ -128,6 +128,13 @@ describe('which class strings are written as compounds', () => {
   })
 
   describe('a module-scope binding', () => {
+    test('an unread local needs no registration, but a separate export or direct eval can read it', () => {
+      const style = "const card = css({ color: 'red', padding: '4' })\n"
+      expect(foldCompound(style).registered.size).toBe(0)
+      expect(foldCompound(style + 'export { card as tile }').registered.size).toBe(1)
+      expect(foldCompound(style + 'export const get = () => eval("card")').registered.size).toBe(1)
+    })
+
     test('that only elements read', () => {
       const { code, compounds } = foldCompound(
         `const card = css({ color: 'red', padding: '4' })

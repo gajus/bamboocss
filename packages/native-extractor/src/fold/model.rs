@@ -486,6 +486,8 @@ pub struct FoldAnalysis {
     /// Style and `cx()` calls whose class string only an element reads, as a JSON array of
     /// `FoldSink`s, each `[start, end, kind, ...reads]`; empty where there are none.
     pub sinks: String,
+    /// JSX roots of local functions unreachable only if every inline is applied.
+    pub inlined_roots: Option<Vec<FoldSpan>>,
     /// Elements whose component the fold writes out, outermost first. Empty unless asked for.
     pub inlines: Vec<FoldInline>,
     pub errors: Vec<String>,

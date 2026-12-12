@@ -1844,7 +1844,7 @@ fn module_uncached(
 
 /// The consumer's own module, for resolving what its components render.
 pub(super) fn consumer(file: &str, program: &Program<'_>, declared: &[Declared]) -> Arc<Module> {
-    let (imports, ..) = table(program);
+    let (imports, exports, ..) = table(program);
     Arc::new(Module {
         file: file.to_string(),
         components: declared
@@ -1852,7 +1852,7 @@ pub(super) fn consumer(file: &str, program: &Program<'_>, declared: &[Declared])
             .map(|declared| (declared.name.clone(), declared.component.clone()))
             .collect(),
         imports,
-        exports: HashMap::new(),
+        exports,
         forwarded: HashMap::new(),
         stars: Vec::new(),
         reads: Vec::new(),
@@ -2219,6 +2219,83 @@ pub(super) struct Inliner<'i, 'a, 'p> {
 }
 
 impl<'a> Inliner<'_, 'a, '_> {
+    /// The JSX roots of local functions nobody can call once every proposed inline has
+    /// been applied. Their own class joins no longer need compound registrations. Work
+    /// backwards through chains: once the only caller of A was written out, the <B> that
+    /// A returns is no longer a caller of B. An export, a non-tag read or even one tag
+    /// left as written keeps the function and everything it calls.
+    pub(super) fn inlined_roots(&self, inlines: &[FoldInline]) -> Vec<FoldSpan> {
+        let semantic = self.facts.semantic;
+        let scoping = semantic.scoping();
+        if inlines.is_empty()
+            || self.local.is_empty()
+            || scoping.root_scope_flags().contains_direct_eval()
+        {
+            return Vec::new();
+        }
+        let nodes = semantic.nodes();
+        let mut replaced: HashSet<u32> = inlines.iter().map(|inline| inline.span.start).collect();
+        let exported: HashSet<_> = self.module.exports.values().map(String::as_str).collect();
+        let mut pending = Vec::new();
+        for (&symbol, component) in &self.local {
+            if exported.contains(scoping.symbol_name(symbol)) {
+                continue;
+            }
+            // A wrapper such as memo() can receive and keep the function independently
+            // of the binding. Only a function bound directly to its name qualifies.
+            match nodes.kind(scoping.symbol_declaration(symbol)) {
+                AstKind::Function(_) => {}
+                AstKind::VariableDeclarator(decl)
+                    if matches!(
+                        decl.init.as_ref().map(unwrap),
+                        Some(
+                            Expression::ArrowFunctionExpression(_)
+                                | Expression::FunctionExpression(_)
+                        )
+                    ) => {}
+                _ => continue,
+            }
+            let reads = scoping
+                .get_resolved_references(symbol)
+                .map(|reference| {
+                    let tag = nodes.parent_id(reference.node_id());
+                    if !matches!(
+                        nodes.kind(tag),
+                        AstKind::JSXOpeningElement(_) | AstKind::JSXClosingElement(_)
+                    ) {
+                        return None;
+                    }
+                    let AstKind::JSXElement(element) = nodes.parent_kind(tag) else {
+                        return None;
+                    };
+                    Some(self.utf16.at(element.span.start))
+                })
+                .collect::<Option<Vec<_>>>();
+            if let Some(reads) = reads
+                && !reads.is_empty()
+            {
+                pending.push((self.utf16.span(component.root), reads));
+            }
+        }
+        let mut roots = Vec::new();
+        loop {
+            let before = pending.len();
+            pending.retain(|(root, reads)| {
+                if !reads.iter().all(|start| replaced.contains(start)) {
+                    return true;
+                }
+                roots.push(*root);
+                replaced.insert(root.start);
+                false
+            });
+            if pending.len() == before {
+                break;
+            }
+        }
+        roots.sort_unstable_by_key(|span| span.start);
+        roots
+    }
+
     /// Every element of the module whose component is written out, outermost first.
     pub(super) fn inlines(&mut self) -> Vec<FoldInline> {
         let semantic = self.facts.semantic;

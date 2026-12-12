@@ -1,4 +1,5 @@
 import { esc } from '@bamboocss/shared'
+import postcss from 'postcss'
 import { bench, describe } from 'vitest'
 import { bamboocssCssEarly } from '../src/css'
 import { pruneStaticCss } from '../src/css-output-module'
@@ -9,9 +10,8 @@ import { createStaticCompilationSession, type StaticCompilationSession } from '.
  * per module, but on the path every build ends in, and every round of a watch.
  *
  * A sheet of 3,000 atoms a third of which nothing reaches, as an environment writing it prunes it
- * and as a server environment, whose copy Vite discards, does. `prune only` is the control: the
- * parse and prune the pass is built around, which neither naming nor splitting touches — a reading
- * that moves it moved the machine.
+ * and as a server environment, whose copy Vite discards, does. Compare pruning against parsing
+ * the sheet alone, then naming and splitting against pruning alone.
  */
 const ATOMS = 3000
 const atoms = Array.from({ length: ATOMS }, (_, index) => `w_[${index}.5px]`)
@@ -159,7 +159,15 @@ const benchOptions = { iterations: 30, warmupIterations: 10, time: 1000 }
 
 describe('early output pass, 3,000 atoms', () => {
   bench(
-    'control: prune only',
+    'control: parse sheet only',
+    () => {
+      postcss.parse(SHEET)
+    },
+    benchOptions,
+  )
+
+  bench(
+    'prune only',
     () => {
       pruneStaticCss(SHEET, session, { requiredClasses })
     },

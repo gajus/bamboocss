@@ -659,6 +659,9 @@ export const foldSource = (options: FoldOptions): FoldResult => {
    * it merges them as their atoms. @see FoldResult.mergeable
    */
   const registered = new Set<string>()
+  // A local component's JSX can still be in the source after every use of the
+  // component was written out. Only then can its own runtime joins be ignored.
+  let inlinedRoots: DisjointRanges | undefined
   const { prefix } = ctx.utility
   /**
    * What `compound` wrote for each class string it was given with nothing passed through, by
@@ -796,13 +799,25 @@ export const foldSource = (options: FoldOptions): FoldResult => {
    */
   const compoundsWritten = (): Pick<FoldResult, 'compounds' | 'mergeable'> => {
     if (compounds.size === 0) return {}
-    const written = new Set(folded.flatMap((entry) => entry.classNames.flatMap((names) => names.split(' '))))
+    const written = new Set<string>()
+    const mergeable = new Set<string>()
+    for (const entry of folded) {
+      // A composition or recipe can have requested registration before the fold knew
+      // which components it could write out. Another use of the same name may still
+      // need it, so omit the use here, never delete the name from `registered`.
+      const live = registered.size > 0 && !inlinedRoots?.covers(entry.start, entry.end)
+      for (const names of entry.classNames) {
+        for (const name of names.split(' ')) {
+          written.add(name)
+          if (live && registered.has(name)) mergeable.add(name)
+        }
+      }
+    }
     const names = [...compounds.keys()].filter((name) => written.has(name)).sort()
     if (names.length === 0) return {}
-    const mergeable = names.filter((name) => registered.has(name))
     return {
       compounds: names.map((name) => compoundEntry(name, compounds.get(name)!)),
-      ...(mergeable.length > 0 && { mergeable }),
+      ...(mergeable.size > 0 && { mergeable: names.filter((name) => mergeable.has(name)) }),
     }
   }
   /**
@@ -2363,6 +2378,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     if (!sink) return false
     if (sink.kind === 'element') return true
     return sink.cxReads.every((read) => {
+      if (inlinedRoots?.covers(read.start, read.end)) return true
       let holder: Candidate | undefined
       for (const written of writtenCx) {
         const { span } = written.call
@@ -2377,12 +2393,14 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   }
 
   // Elements written out first: a call in an attribute one no longer writes overlaps it, and goes.
+  let writtenElements = 0
   for (const { inline, root, held } of inlined) {
     const edits = inlineEdits(inline)
     if (edits.some(([start, end]) => collides(start, end))) {
       skipped.push({ name: inline.name, reason: 'overlapping', start: inline.span.start, end: inline.span.end })
       continue
     }
+    writtenElements++
     const attributes = inline.attributes
       .map((attribute) => ` ${attribute.text ?? `${attribute.name}=${root?.value ?? '""'}`}`)
       .join('')
@@ -2430,6 +2448,11 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     }
   }
   if (callsInlineCx) insertedNames.add(`cx as ${inlineCx}`)
+  // The native proof assumes all proposed rewrites succeeded. A class the fold
+  // couldn't compose, or even one overlapping edit, invalidates that proof.
+  if (options.compoundClasses && analysis.inlinedRoots?.length && writtenElements === analysis.inlines.length) {
+    inlinedRoots = unionOf(analysis.inlinedRoots.map(({ start, end }) => [start, end]))
+  }
 
   for (const candidate of candidates) {
     if (candidate.subsumed || candidate.failed) continue
@@ -2485,7 +2508,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     const classNames = new Set<string>()
     let replacement: string
     // Registered with `cx` unless only an element reads the string.
-    const register = !finalStyle(candidate)
+    const register = !inlinedRoots?.covers(start, end) && !finalStyle(candidate)
     try {
       if (candidate.styleChoice) {
         // A ternary per test, asked where the call asked it and only on the path that reaches it,
@@ -2541,7 +2564,9 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   // The compounds a runtime `cx` may meet, registered with it before anything in the module can join
   // one: where the tables are declared, or after the imports. Under a name of the module's own, so
   // no binding of it is shadowed or shadows it.
-  const mergeable = compoundsWritten().mergeable ?? []
+  // The remaining edits change only bindings and imports, never the classes written.
+  const writtenCompounds = compoundsWritten()
+  const mergeable = writtenCompounds.mergeable ?? []
   const lastModuleImport = analysis.imports.at(-1)
   if (mergeable.length > 0 && lastModuleImport) {
     const register = unspelledName(code, '__bambooCompound')
@@ -2748,7 +2773,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       dependencies: [],
       ...joinedClassNames(),
       ...joinGroups(),
-      ...compoundsWritten(),
+      ...writtenCompounds,
     }
   }
 
@@ -2763,7 +2788,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     dependencies: [...dependencies],
     ...joinedClassNames(),
     ...joinGroups(),
-    ...compoundsWritten(),
+    ...writtenCompounds,
   }
 }
 

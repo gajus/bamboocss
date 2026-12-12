@@ -67,6 +67,84 @@ const literals = (code: string) => [...code.matchAll(/"([^"]*)"/g)].map((match) 
 
 const COMPOUND = /^_[\w-]{7}$/
 
+describe('properties of local style objects', () => {
+  const styles = `const styles = { card: css({ color: 'red', padding: '4' }), 'on': css({ color: 'blue', gap: '2' }) } as const`
+
+  test('composes a conditional property read just like a standalone style, including its overrides', () => {
+    const result = foldCompound(`// 🎋 offset
+      ${styles}
+      export const A = ({ active }) => <div className={cx(styles.card, active && styles['on'])} />`)
+    const control = foldCompound(`
+      const card = css({ color: 'red', padding: '4' })
+      const on = css({ color: 'blue', gap: '2' })
+      export const A = ({ active }) => <div className={cx(card, active && on)} />`)
+    expect(result.code.split('export const A')[1]).toBe(control.code.split('export const A')[1])
+    expect(result.code).not.toContain('cx(styles.')
+    expect(result.compounds).toEqual(control.compounds)
+    expect(result.registered.size).toBe(0)
+  })
+
+  test('supports a pattern, a string key, and TypeScript wrappers around the read', () => {
+    const { registered, compounds } = foldCompound(`
+      import { flex } from 'styled-system/patterns'
+      const styles = { ['row']: flex({ gap: '2' }) } satisfies Record<string, string>
+      export const A = () => <div className={(styles.row as string)} />`)
+    expect(compounds.size).toBe(1)
+    expect(registered.size).toBe(0)
+  })
+
+  test('a property of an exported object can still escape', () => {
+    const { registered } = foldCompound(`export ${styles}
+      export const A = () => <div className={styles.card} />`)
+    expect(registered.size).toBe(2)
+  })
+
+  test('a forwarded property stays registered independently of a sibling read by elements', () => {
+    const { code, compounds, registered } = foldCompound(`${styles}
+      export const A = () => <div class={styles.card}><Item className={styles[\`on\`]} /></div>
+      export const B = (styles) => <Item className={styles.card} />`)
+    expect(compounds.size).toBe(2)
+    expect([...registered]).toEqual([/'on': "(_[\w-]{7})"/.exec(code)?.[1]])
+    expect(code).toContain('<Item className={styles.card}')
+  })
+
+  test('a join left to the runtime still sees the property and its registration', () => {
+    const { code, registered } = foldCompound(`${styles}
+      export const A = (props) => <div className={cx(styles.card, props.className)} />`)
+    expect(code).toContain('cx(styles.card, props.className)')
+    expect([...registered]).toEqual([/card: "(_[\w-]{7})"/.exec(code)?.[1]])
+  })
+
+  test.each([
+    'styles.card = other',
+    'delete styles.card',
+    'styles.on++',
+    '({ card: styles.card } = other)',
+    'use(styles)',
+    'const alias = styles',
+    'use(styles[key])',
+    'styles.on()',
+    'export { styles }',
+    'eval("styles.card = other")',
+  ])('keeps the object and its registrations when it cannot exclude mutation via %s', (extra) => {
+    const { code, registered } = foldCompound(`${styles}
+      ${extra}
+      export const A = () => <div className={cx(styles.card, styles.on)} />`)
+    expect(registered.size).toBe(2)
+    expect(code).toContain('cx(styles.card, styles.on)')
+  })
+
+  test.each(['...other', 'get x() { return this }', 'card: other', '[key]: other', '__proto__: other'])(
+    'declines an object with %s',
+    (extra) => {
+      const { registered } = foldCompound(`
+        const styles = { card: css({ color: 'red', padding: '4' }), ${extra} }
+        export const A = () => <div className={styles.card} />`)
+      expect(registered.size).toBe(1)
+    },
+  )
+})
+
 describe('an exported style and its consumers', () => {
   const source = `export const card = css({ color: 'red', padding: '4' })\n`
 

@@ -512,7 +512,7 @@ pub struct FoldSink {
     /// The call.
     pub span: FoldSpan,
     /// `false`: the call is the `className` of an intrinsic element, or text joined into one.
-    /// `true`: it initialises a module-scope `const` nothing exports, every read of which is one.
+    /// `true`: it initialises a local module-scope `const` or one of its static properties.
     pub binding: bool,
     /// For a binding: the reads of it that are arguments a `cx()` composes rather than an element's
     /// class. Each reads the binding's string at runtime unless the compiler composes that `cx()`.

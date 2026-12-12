@@ -136,6 +136,11 @@ A surviving join elsewhere can still require the same compound. The dev server, 
 write atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each compounded string against its atoms with the
 cascade oracle, and the runtime merge against merging the atoms.
 
+**A local style object can be read one property at a time.** For `const styles = { card: css(…), row: stack(…) }`, the
+native fold follows `styles.card` and `styles['row']` like separate bindings in a production build. Each property keeps
+its own registration if a runtime join or component can read it. An export, alias, write, dynamic lookup or possible
+receiver call invalidates the proof for the whole object.
+
 **A style exported as a single compound can carry its registration in its initializer.** The native analysis identifies
 direct `export const` styles with no local reads. Only when no other expression in that module writes the same compound
 can the bundler discard its registration with the export. A named import read directly by an intrinsic JSX element can

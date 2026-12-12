@@ -285,6 +285,20 @@ struct StyleDefinition<'a> {
     callee: String,
 }
 
+fn style_call(
+    call: &oxc_ast::ast::CallExpression<'_>,
+    scoping: &Scoping,
+    bindings: &HashMap<SymbolId, BambooBinding>,
+    entrypoints: &FoldEntrypoints<'_>,
+) -> Option<(String, String)> {
+    if is_raw_callee(&call.callee) {
+        return None;
+    }
+    let (kind, callee, property) = classify_callee(&call.callee, scoping, bindings, entrypoints)?;
+    (property.is_none() && ((kind == "css" && callee == "css") || kind == "pattern"))
+        .then_some((kind, callee))
+}
+
 /// Module-scope style bindings, through an import of the css or patterns entrypoint. Not
 /// `css.raw()`, which returns a style object rather than a class.
 fn style_definitions<'a>(
@@ -314,17 +328,9 @@ fn style_definitions<'a>(
             else {
                 continue;
             };
-            if is_raw_callee(&call.callee) {
-                continue;
-            }
-            let Some((kind, callee, property)) =
-                classify_callee(&call.callee, scoping, bindings, entrypoints)
-            else {
+            let Some((kind, callee)) = style_call(call, scoping, bindings, entrypoints) else {
                 continue;
             };
-            if property.is_some() || !((kind == "css" && callee == "css") || kind == "pattern") {
-                continue;
-            }
             output.push(StyleDefinition {
                 name: id.name.to_string(),
                 exported: matches!(statement, Statement::ExportDeclaration(_)),
@@ -925,6 +931,7 @@ fn analyze_facts<'a>(
 
     // What a `cx()` argument naming a binding can stand for: a style call bound at module scope
     // here, by the call, or in a module this one imports it from, by its local name.
+    let properties = sink::style_properties(facts, &utf16, &bindings, entrypoints);
     let mut style_exports = Vec::new();
     let style_symbols: HashMap<SymbolId, FoldSpan> =
         style_definitions(facts, &bindings, entrypoints)
@@ -1215,6 +1222,7 @@ fn analyze_facts<'a>(
                 utf16: &utf16,
                 scoping,
                 styles: &style_symbols,
+                properties: &properties.reads,
                 imported_styles: &imported_style_symbols,
                 guarded_reads,
             };
@@ -1419,6 +1427,7 @@ fn analyze_facts<'a>(
             utf16: &utf16,
             scoping,
             styles: &style_symbols,
+            properties: &properties.reads,
             imported_styles: &imported_style_symbols,
             guarded_reads,
         };
@@ -1688,7 +1697,8 @@ fn analyze_facts<'a>(
             if !written.contains(&(span.start, span.end)) {
                 continue;
             }
-            if let Some(sink) = sink::class_sink(semantic, node, span, &utf16, &is_cx) {
+            if let Some(sink) = sink::class_sink(semantic, node, span, &utf16, &properties, &is_cx)
+            {
                 sinks.push(sink);
             }
         }
@@ -2039,6 +2049,7 @@ struct CxScope<'s> {
     scoping: &'s Scoping,
     /// A module-scope binding of a style call → the call.
     styles: &'s HashMap<SymbolId, FoldSpan>,
+    properties: &'s HashMap<Span, FoldSpan>,
     /// An import of a style binding declared in another module → its local name.
     imported_styles: &'s HashMap<SymbolId, String>,
     /// Byte spans of the reads a condition may not hold, sorted by start.
@@ -2185,6 +2196,16 @@ fn cx_expression<'a>(
         Expression::BooleanLiteral(_)
         | Expression::NullLiteral(_)
         | Expression::NumericLiteral(_) => cx_leaf(span, "ignored"),
+        Expression::StaticMemberExpression(_) | Expression::ComputedMemberExpression(_) => {
+            if let Some(definition) = scope.properties.get(&expression.span()) {
+                FoldCxArgument {
+                    definition: Some(*definition),
+                    ..cx_leaf(span, "binding")
+                }
+            } else {
+                cx_leaf(span, "expression")
+            }
+        }
         Expression::Identifier(identifier) if identifier.name == "undefined" => {
             cx_leaf(span, "ignored")
         }

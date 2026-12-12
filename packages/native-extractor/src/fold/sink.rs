@@ -11,13 +11,15 @@
 use oxc_ast::{
     AstKind,
     ast::{
-        BinaryOperator, BindingPattern, CallExpression, JSXAttributeName, JSXElementName,
+        BinaryOperator, BindingPattern, CallExpression, Expression, JSXAttributeName,
+        JSXElementName, ObjectExpression, ObjectPropertyKind, PropertyKind, Statement,
         VariableDeclarationKind,
     },
 };
 use oxc_semantic::{NodeId, Semantic};
 use oxc_span::{GetSpan, Span};
 use oxc_syntax::symbol::SymbolId;
+use std::collections::HashMap;
 
 use crate::offsets::Utf16;
 
@@ -149,17 +151,25 @@ pub(super) fn class_sink(
     call: NodeId,
     span: FoldSpan,
     utf16: &Utf16,
+    properties: &StyleProperties,
     is_cx: &dyn Fn(&CallExpression<'_>) -> bool,
 ) -> Option<FoldSink> {
-    match flow(semantic, call) {
-        Flow::Element => Some(FoldSink {
-            span,
-            binding: false,
-            cx_reads: Vec::new(),
-        }),
+    let mut cx_reads = Vec::new();
+    let mut check_read = |node| {
+        if matches!(flow(semantic, node), Flow::Element) {
+            return Some(());
+        }
+        if !super::composed_by_cx(semantic.nodes(), node, is_cx) {
+            return None;
+        }
+        cx_reads.push(utf16.span(semantic.nodes().kind(node).span()));
+        Some(())
+    };
+    let destination = flow(semantic, call);
+    match destination {
+        Flow::Element => {}
         Flow::Binding(symbol) => {
             let scoping = semantic.scoping();
-            let mut cx_reads: Vec<FoldSpan> = Vec::new();
             if scoping.root_scope_flags().contains_direct_eval() {
                 return None;
             }
@@ -168,25 +178,183 @@ pub(super) fn class_sink(
                 if flags.is_write() {
                     return None;
                 }
-                if !flags.is_value() || flags.is_value_as_type() {
-                    continue;
+                if flags.is_value() && !flags.is_value_as_type() {
+                    check_read(reference.node_id())?;
                 }
-                let node = reference.node_id();
-                if matches!(flow(semantic, node), Flow::Element) {
-                    continue;
-                }
-                if !super::composed_by_cx(semantic.nodes(), node, is_cx) {
-                    return None;
-                }
-                cx_reads.push(utf16.span(semantic.nodes().kind(node).span()));
             }
-            // An unread local const cannot reach a runtime join either.
-            Some(FoldSink {
-                span,
-                binding: true,
-                cx_reads,
-            })
         }
-        Flow::Elsewhere => None,
+        Flow::Elsewhere => {
+            for &node in properties
+                .by_call
+                .get(&semantic.nodes().kind(call).span())?
+            {
+                check_read(node)?;
+            }
+        }
     }
+    Some(FoldSink {
+        span,
+        binding: !matches!(destination, Flow::Element),
+        cx_reads,
+    })
+}
+
+/// Reads of a local style object, by the full member expression in this module.
+/// A property can be composed exactly like a standalone style binding.
+#[derive(Default)]
+pub(super) struct StyleProperties {
+    pub reads: HashMap<Span, FoldSpan>,
+    by_call: HashMap<Span, Vec<NodeId>>,
+}
+
+pub(super) fn style_properties(
+    facts: &super::ModuleFacts<'_>,
+    utf16: &Utf16,
+    bindings: &HashMap<SymbolId, super::BambooBinding>,
+    entrypoints: &super::FoldEntrypoints<'_>,
+) -> StyleProperties {
+    let mut result = StyleProperties::default();
+    let scoping = facts.semantic.scoping();
+    if !entrypoints.compound_classes || scoping.root_scope_flags().contains_direct_eval() {
+        return result;
+    }
+    // An exported object may be mutated or passed to a join in another module.
+    for statement in &facts.program.body {
+        let Statement::VariableDeclaration(declaration) = statement else {
+            continue;
+        };
+        if declaration.kind != VariableDeclarationKind::Const {
+            continue;
+        }
+        for declarator in &declaration.declarations {
+            let BindingPattern::BindingIdentifier(id) = &declarator.id else {
+                continue;
+            };
+            let Some(Expression::ObjectExpression(object)) =
+                declarator.init.as_ref().map(super::unwrap)
+            else {
+                continue;
+            };
+            let Some(symbol) = id.symbol_id.get() else {
+                continue;
+            };
+            let Some(properties) = property_reads(facts.semantic, symbol, object) else {
+                continue;
+            };
+            for (call, reads) in properties {
+                if super::style_call(call, scoping, bindings, entrypoints).is_none() {
+                    continue;
+                }
+                let span = utf16.span(call.span);
+                for &node in &reads {
+                    result
+                        .reads
+                        .insert(facts.semantic.nodes().kind(node).span(), span);
+                }
+                result.by_call.insert(call.span, reads);
+            }
+        }
+    }
+    result
+}
+
+/// Prove the object itself never escapes and every access is a read of an
+/// own data property. A write, a receiver call (which exposes `this`), or an
+/// unknown key invalidates the proof for the entire object, even on a sibling.
+fn property_reads<'a>(
+    semantic: &Semantic<'_>,
+    symbol: SymbolId,
+    object: &'a ObjectExpression<'a>,
+) -> Option<Vec<(&'a CallExpression<'a>, Vec<NodeId>)>> {
+    if !object.properties.iter().any(|item| {
+        matches!(item,
+        ObjectPropertyKind::ObjectProperty(property)
+        if matches!(super::unwrap(&property.value), Expression::CallExpression(_)))
+    }) {
+        return None;
+    }
+    let mut keys = HashMap::new();
+    let mut properties = Vec::new();
+    for item in &object.properties {
+        let ObjectPropertyKind::ObjectProperty(property) = item else {
+            return None;
+        };
+        if property.method
+            || property.kind != PropertyKind::Init
+            || (property.computed
+                && !matches!(property.key, oxc_ast::ast::PropertyKey::StringLiteral(_)))
+        {
+            return None;
+        }
+        let key = property.key.static_name()?;
+        let index = if let Expression::CallExpression(call) = super::unwrap(&property.value) {
+            properties.push((call.as_ref(), Vec::new()));
+            Some(properties.len() - 1)
+        } else {
+            None
+        };
+        if key == "__proto__" || keys.insert(key, index).is_some() {
+            return None;
+        }
+    }
+    let nodes = semantic.nodes();
+    for reference in semantic.scoping().get_resolved_references(symbol) {
+        if reference.flags().is_write() {
+            return None;
+        }
+        if !reference.flags().is_value() || reference.flags().is_value_as_type() {
+            continue;
+        }
+        let node = reference.node_id();
+        let member = nodes.parent_id(node);
+        let name = match nodes.kind(member) {
+            AstKind::StaticMemberExpression(access) if !access.optional => {
+                access.property.name.as_str()
+            }
+            AstKind::ComputedMemberExpression(access)
+                if !access.optional && access.object.span() == nodes.kind(node).span() =>
+            {
+                match &access.expression {
+                    Expression::StringLiteral(key) => key.value.as_str(),
+                    Expression::TemplateLiteral(key) => key.single_quasi()?.as_str(),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        let span = nodes.kind(member).span();
+        if span.start < object.span.end {
+            return None;
+        }
+        // Only positions that consume a value, never a reference to the property.
+        let mut value = member;
+        while matches!(
+            nodes.parent_kind(value),
+            AstKind::ParenthesizedExpression(_)
+                | AstKind::TSAsExpression(_)
+                | AstKind::TSSatisfiesExpression(_)
+                | AstKind::TSNonNullExpression(_)
+                | AstKind::TSTypeAssertion(_)
+        ) {
+            value = nodes.parent_id(value);
+        }
+        let span = nodes.kind(value).span();
+        match nodes.parent_kind(value) {
+            AstKind::JSXExpressionContainer(_)
+            | AstKind::ReturnStatement(_)
+            | AstKind::ConditionalExpression(_)
+            | AstKind::LogicalExpression(_)
+            | AstKind::BinaryExpression(_)
+            | AstKind::TemplateLiteral(_)
+            | AstKind::ArrayExpression(_) => {}
+            AstKind::CallExpression(call) if call.callee.span() != span => {}
+            AstKind::VariableDeclarator(decl)
+                if decl.init.as_ref().map(GetSpan::span) == Some(span) => {}
+            _ => return None,
+        }
+        if let Some(index) = keys.get(name)? {
+            properties[*index].1.push(member);
+        }
+    }
+    Some(properties)
 }

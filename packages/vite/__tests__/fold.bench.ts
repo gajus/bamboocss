@@ -341,6 +341,24 @@ export const forwarded${index} = (active, className) => cx(base${index}, active 
 ).join('')}
 `
 
+// Six local style objects, each with a direct element read and a conditional join.
+const STYLE_OBJECTS = `
+import { css, cx } from 'styled-system/css'
+${Array.from(
+  { length: 6 },
+  (_, i) => `
+const styles${i} = {
+  root: css({ display: 'flex', padding: '${i % 4}' }),
+  label: css({ color: 'gray.700', fontSize: 'sm' }),
+  active: css({ color: '${TONES[i % 3]}', fontWeight: 'bold' }),
+} as const
+export const Item${i} = ({ on }) => <div className={styles${i}.root}>
+  <span className={cx(styles${i}.label, on && styles${i}.active)} />
+</div>
+`,
+).join('')}
+`
+
 /** The bindings of `CX_MODULE` declared in another module, which the analysis follows the import to. */
 const CX_STYLES_MODULE = `
 import { css } from 'styled-system/css'
@@ -883,6 +901,14 @@ describe('per-module transform cost', () => {
   // Read against the pair above: the same calls, with every binding imported from another module.
   bench('analyze + fold (cx module, imported bindings)', () => {
     parseAndFold(CX_IMPORTED_MODULE)
+  })
+
+  bench('analyze only (six style objects)', () => {
+    analyze(STYLE_OBJECTS, nextPath(), true)
+  })
+
+  bench('analyze + fold (six style objects)', () => {
+    parseAndFoldCompound(STYLE_OBJECTS)
   })
 
   bench('analyze only (exported styles)', () => {

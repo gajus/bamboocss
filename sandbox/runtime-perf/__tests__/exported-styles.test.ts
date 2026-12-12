@@ -52,9 +52,14 @@ for (const [version, run] of [
       import { tile, base } from './barrel'
       import { live } from './active'
       const h = (_, props) => props.className
+      const styles = {
+        local: css({ width: '[123.98px]', height: '[456.98px]' }),
+        wider: css({ width: '[123.95px]' }),
+      } as const
+      export const local = () => <div className={styles.local} />
       export const element = () => <div className={tile} />
       export const alsoMerged = () => <div className={live} />
-      export const composed = () => <div className={cx(base, css({ width: '[123.95px]' }))} />
+      export const composed = () => <div className={cx(base, styles.wider)} />
       export const override = css({ width: '[123.96px]' })
       const join = (a, b) => cx(a, b)
       export const merge = (extra) => join(live, extra)
@@ -81,6 +86,7 @@ for (const [version, run] of [
     vi.stubGlobal('loadedStyles', false)
     const entry = (await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`)) as {
       element(): string
+      local(): string
       alsoMerged(): string
       composed(): string
       merge(extra: string): string
@@ -88,7 +94,7 @@ for (const [version, run] of [
     }
     expect(Reflect.get(globalThis, 'loadedStyles')).toBe(true)
     expect(registered.size).toBe(1)
-    for (const name of [entry.element(), entry.composed()]) {
+    for (const name of [entry.element(), entry.local(), entry.composed()]) {
       expect(registered.has(name)).toBe(false)
       expect(sheet).toContain(`.${name}`)
     }

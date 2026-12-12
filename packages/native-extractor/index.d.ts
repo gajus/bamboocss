@@ -547,9 +547,8 @@ export interface FoldAnalysis {
    * `css()`, pattern, recipe and `cx()` calls whose class string no runtime `cx` can read, as a JSON array,
    * empty where there are none. Each is `[start, end, kind, ...reads]`, `start` and `end` the call's:
    * kind `0`, the `className` of an intrinsic element or text joined into one; `1`, a module-scope
-   * `const` nothing exports whose every read is one, or one of `reads`, start and end in turn: an
-   * argument a `cx()` composes, which reads the string at runtime unless the compiler composes that
-   * `cx()`.
+   * local `const` or one of its static properties. Each read reaches an element or appears in `reads` as
+   * a start and end pair for an argument of a `cx()` that may still read the string at runtime.
    */
   sinks: string
   /** JSX roots of local functions unreachable only if every inline is applied. */

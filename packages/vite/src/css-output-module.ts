@@ -9,7 +9,7 @@ import postcss from 'postcss'
 import selectorParser from 'postcss-selector-parser'
 import type { Rollup } from 'vite'
 import { bare } from './class-name'
-import { pruneStaticCss } from './prune-static-css'
+import { pruneStaticCss, unfoldUtilityLayer } from './prune-static-css'
 import {
   emittedSheetFor,
   writtenOutputKey,
@@ -649,6 +649,7 @@ export const splitStaticCss = (
   if (!ownership.size || !css.includes('--made-with-bamboo')) return { css, chunks, moved }
 
   const root = postcss.parse(css)
+  unfoldUtilityLayer(root, session.utilityLayer)
   const roots = new Map<string, postcss.Root>()
   const rootFor = (chunk: string) => {
     let chunkRoot = roots.get(chunk)
@@ -723,7 +724,7 @@ export const splitStaticCss = (
       selectorParser((selectors) => {
         const classes = new Set<string>()
         selectors.walkClasses((classNode) => {
-          classes.add(bare(classNode.toString().slice(1)))
+          classes.add(bare(classNode.toString().trim().slice(1)))
         })
         if (classes.size === 1) only = [...classes][0]
       }).processSync(selector)

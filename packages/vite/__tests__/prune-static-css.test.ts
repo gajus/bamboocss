@@ -235,3 +235,33 @@ describe('a rule the split moved out of the sheet', () => {
     expect(message).not.toContain('split its stylesheet')
   })
 })
+
+describe('a sheet as a minifier left it, or as none did', () => {
+  const owned = () => {
+    const session = createStaticCompilationSession()
+    session.prunableClasses.add('gone')
+    session.prunableClasses.add('kept')
+    session.usedClasses.add('kept')
+    return session
+  }
+
+  test('reads every class of a selector list, with the space after each comma', () => {
+    const css = stylesheet('.first, .gone, .kept {color:red}')
+    const requiredClasses = new Set(['kept'])
+    const session = owned()
+
+    const result = pruneStaticCss(css, session, { requiredClasses })
+    expect(result).not.toContain('.gone')
+    expect(result).toContain('.kept')
+    expect(session.prunedClasses.has('gone')).toBe(true)
+    expect(pruneStaticCss(css, owned(), { requiredClasses, prune: false })).toBe(css)
+  })
+
+  test('reads a sublayer a minifier folded into the name of the utilities layer', () => {
+    const css = `@layer reset,base,tokens;@layer utilities.s010-c0-p3000{.gone{color:red}.kept{color:blue}}:root{--made-with-bamboo:🌱}`
+
+    expect(pruneStaticCss(css, owned(), { requiredClasses: new Set(['kept']) })).toBe(
+      `@layer reset,base,tokens;@layer utilities{@layer s010-c0-p3000{.kept{color:blue}}}:root{--made-with-bamboo:🌱}`,
+    )
+  })
+})

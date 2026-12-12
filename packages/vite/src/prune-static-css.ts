@@ -128,6 +128,33 @@ const aliasCompoundClasses = (root: postcss.Root, session: StaticCompilationSess
 }
 
 /**
+ * Writes a sublayer of the utilities that a minifier folded into the layer's name,
+ * `@layer utilities.s010-c0-p3000{…}`, back as the blocks it stands for,
+ * `@layer utilities{@layer s010-c0-p3000{…}}`, which pruning and splitting read. The browser reads
+ * both as the same layer. esbuild, Vite's CSS minifier before Vite 8, folds a layer block holding
+ * nothing but one block of a layer, which a sheet of one sublayer is once LightningCSS has dropped
+ * the statement ordering its sublayers.
+ */
+export const unfoldUtilityLayer = (root: postcss.Root, layer: string) => {
+  const prefix = `${layer}.`
+  // Enters at-rules only: bamboo writes no layer block inside a rule, and a sheet is mostly rules.
+  const visit = (container: postcss.Container) => {
+    for (const node of container.nodes ?? []) {
+      if (node.type !== 'atrule' || !node.nodes) continue
+      if (node.name !== 'layer' || !node.params.startsWith(prefix)) {
+        visit(node)
+        continue
+      }
+      const sublayer = postcss.atRule({ name: 'layer', params: node.params.slice(prefix.length) })
+      sublayer.append(node.nodes.slice())
+      node.params = layer
+      node.append(sublayer)
+    }
+  }
+  visit(root)
+}
+
+/**
  * Remove source-graph atoms no transformed module can emit.
  *
  * `prunableClasses` contains only atoms extracted from the source graph. Explicit `staticCss`
@@ -146,6 +173,7 @@ export const pruneStaticCss = (
   if (!css.includes(SENTINEL)) return css
 
   const root = postcss.parse(css)
+  unfoldUtilityLayer(root, session.utilityLayer)
   // Canonicalised once. Both sets are built elsewhere in selector form; the sheet may spell a
   // class either way, so every comparison below is on the escape-free name.
   const prunable = new Set([...session.prunableClasses].map(bare))
@@ -196,7 +224,7 @@ export const pruneStaticCss = (
       selector = selectorParser((selectors) => {
         if (!prune) {
           selectors.walkClasses((node) => {
-            present.add(bare(node.toString().slice(1)))
+            present.add(bare(node.toString().trim().slice(1)))
           })
           return
         }
@@ -206,8 +234,9 @@ export const pruneStaticCss = (
             // Both spellings, because a class can reach the sheet either way and they denote
             // the same class. `--bottom-mask-size_16px` needs no escape to be valid CSS — an
             // ident may begin with `--` — while `esc` produces the escaped `\--…` form, so a
-            // set keyed on one spelling misses a rule written in the other.
-            classes.add(bare(classNode.toString().slice(1)))
+            // set keyed on one spelling misses a rule written in the other. Trimmed, as a class
+            // after the first of an unminified list holds the space after the comma.
+            classes.add(bare(classNode.toString().trim().slice(1)))
           })
 
           const [className] = classes

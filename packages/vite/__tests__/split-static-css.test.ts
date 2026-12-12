@@ -129,6 +129,17 @@ describe('splitting the sheet per chunk', () => {
     expect(chunks.get('assets/route-b.js')).toContain('route-b_only')
   })
 
+  test('reads a sublayer a minifier folded into the name of the utilities layer', () => {
+    const folded =
+      `@layer reset,base,tokens;@layer utilities.u0{.shared_only{color:red}.route-a_only{color:blue}}` +
+      `:root{--made-with-bamboo:🌱}`
+    const { css, chunks } = splitStaticCss(folded, createStaticCompilationSession(), ownership)
+
+    expect(css).not.toContain('route-a_only')
+    expect(css).toContain('.shared_only{color:red}')
+    expect(chunks.get('assets/route-a.js')).toContain('.route-a_only{color:blue}')
+  })
+
   test('ignores a sheet that is not Bamboo’s', () => {
     const { css, chunks } = splitStaticCss(`.route-a_only{color:blue}`, createStaticCompilationSession(), ownership)
 

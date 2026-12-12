@@ -77,6 +77,16 @@ fn flow(semantic: &Semantic<'_>, node: NodeId) -> Flow {
     }
 }
 
+/// Only a bare identifier as the entire class expression. In particular a forwarded
+/// component prop, a runtime join or a getter must keep reading the actual import.
+pub(super) fn element_read(semantic: &Semantic<'_>, node: NodeId) -> bool {
+    let nodes = semantic.nodes();
+    let parent = nodes.parent_id(node);
+    matches!(nodes.kind(node), AstKind::IdentifierReference(_))
+        && matches!(nodes.kind(parent), AstKind::JSXExpressionContainer(_))
+        && is_element_class(semantic, nodes.parent_id(parent))
+}
+
 /// Whether `attribute` is the `className` or `class` attribute of an intrinsic element, `<div>`.
 fn is_element_class(semantic: &Semantic<'_>, attribute: NodeId) -> bool {
     let nodes = semantic.nodes();

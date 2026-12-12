@@ -344,11 +344,20 @@ pub struct FoldInlineAttribute {
     pub text: Option<String>,
 }
 
+/// A direct `export const` style whose binding has no local readers.
+#[napi(object)]
+pub struct FoldStyleExport {
+    pub name: String,
+    pub span: FoldSpan,
+}
+
 /// A named import of a module-scope `const` that another module initialises with an exact
 /// `css()` or pattern call: `export const base = css({ … })`.
 #[napi(object)]
 pub struct FoldImportedStyle {
     pub local: String,
+    /// Direct reads in the class attribute of an intrinsic JSX element.
+    pub element_reads: Option<Vec<FoldSpan>>,
     pub file_path: String,
     pub name: String,
     /// `css` or `pattern`.
@@ -479,6 +488,7 @@ pub struct FoldAnalysis {
     /// Imports of this module that a `cx()` argument names and that resolve to an exact style
     /// call bound at module scope elsewhere.
     pub imported_styles: Vec<FoldImportedStyle>,
+    pub style_exports: Option<Vec<FoldStyleExport>>,
     /// Other modules whose values reached a call's data.
     pub dependencies: Vec<String>,
     /// Bamboo bindings a `<script setup>` exposes to a separately compiled template.

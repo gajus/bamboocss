@@ -520,12 +520,13 @@ export interface FoldAnalysis {
     configRecipe?: string
   }>
   /**
-   * Imports a `cx()` argument names that resolve to an exact `css()` or pattern call bound at module
+   * Imports an element or `cx()` argument names that resolve to an exact `css()` or pattern call bound at module
    * scope in another module: `kind` is `css` or `pattern`, `callee` the function called, `data` its
    * evaluated arguments, `dependencies` every module a composition against it depends on.
    */
   importedStyles: Array<{
     local: string
+    elementReads?: FoldSpan[]
     filePath: string
     name: string
     kind: 'css' | 'pattern'
@@ -533,6 +534,8 @@ export interface FoldAnalysis {
     data: unknown[]
     dependencies: string[]
   }>
+  /** Direct exported style constants with no local references. */
+  styleExports?: Array<{ name: string; span: FoldSpan }>
   dependencies: string[]
   /**
    * Bamboo bindings a `<script setup>` compiled for a separate render function exposes to its
@@ -569,6 +572,8 @@ export interface NativeFoldOptions {
   recipeNames: string[]
   patternNames: string[]
   references: boolean
+  /** Collect export registrations and direct element reads for compound builds. */
+  compoundClasses?: boolean
   /** The class prefix a `keyframes()` name is written after. */
   classPrefix?: string
   /** Write out the elements of components that only style an element. See `FoldInline`. */

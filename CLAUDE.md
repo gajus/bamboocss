@@ -136,6 +136,14 @@ A surviving join elsewhere can still require the same compound. The dev server, 
 write atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each compounded string against its atoms with the
 cascade oracle, and the runtime merge against merging the atoms.
 
+**A style exported as a single compound can carry its registration in its initializer.** The native analysis identifies
+direct `export const` styles with no local reads. Only when no other expression in that module writes the same compound
+can the bundler discard its registration with the export. A named import read directly by an intrinsic JSX element can
+become its exact class literal, with the same dependencies a composed `cx()` records. Other consumers still read the
+binding. In a single-output build the stylesheet can also drop the export's contribution when the bundler confirms
+removal. Watches, shared sheets and cached transforms keep it. `sandbox/runtime-perf/__tests__/exported-styles.test.ts`
+exercises both bundlers.
+
 **A build writes out a component that only styles an element where it is used** (`inlineComponents`). The native
 analysis reads each JSX element's component, in the module or across imports, re-exports and default exports
 (`packages/native-extractor/src/fold/inline.rs`), and returns `FoldAnalysis.inlines`: the tag and attributes to write,

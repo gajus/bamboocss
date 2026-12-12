@@ -4,7 +4,6 @@
 ---
 
 Production builds skip runtime class registrations for unread local styles and for local components whose uses the
-compiler has fully inlined. Exported styles and components keep their registrations so other modules can still merge
-their classes with `cx()`.
+compiler has fully inlined. Styles and components that can still reach a runtime `cx()` keep their registrations.
 
 Stylesheet pruning now checks required classes using the selectors it already parsed, saving a second pass.

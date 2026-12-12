@@ -168,6 +168,8 @@ export interface FoldResult {
    * rules of their own. Absent when there are none.
    */
   mergeable?: string[]
+  /** Registrations tied exclusively to the value of one named export, by compound name. */
+  exportRegistrations?: Array<[compound: string, binding: string]>
 }
 
 export interface FoldOptions {
@@ -794,6 +796,11 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     }
     return out
   }
+  const exportByCall =
+    options.compoundClasses && analysis.styleExports?.length
+      ? new Map(analysis.styleExports.map(({ name, span }) => [span.start, name]))
+      : undefined
+  const isolatedExports = new Map<string, { binding: string; call: FoldedCall }>()
   /**
    * What the fold reports of the compounds it wrote: those a rewrite it applied writes, and not those
    * of a composition it named and then left, as one that overlapped another.
@@ -809,6 +816,15 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       const live = registered.size > 0 && !inlinedRoots?.covers(entry.start, entry.end)
       for (const names of entry.classNames) {
         for (const name of names.split(' ')) {
+          // If another expression in the module can write the same name it may
+          // need the registration even before this initializer runs.
+          if (exportByCall && registered.has(name)) {
+            if (written.has(name)) isolatedExports.delete(name)
+            else if (entry.className === name) {
+              const binding = exportByCall.get(entry.start)
+              if (binding) isolatedExports.set(name, { binding, call: entry })
+            }
+          }
           written.add(name)
           if (live && registered.has(name)) mergeable.add(name)
         }
@@ -2300,6 +2316,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
 
   if (
     candidates.length === 0 &&
+    !(options.compoundClasses && analysis.importedStyles.some((style) => style.elementReads?.length)) &&
     inlined.length === 0 &&
     recipeDefinitions.length === 0 &&
     analysis.vueExposures.length === 0 &&
@@ -2552,6 +2569,44 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     folded.push({ name, kind: 'class', className, classNames: [...classNames], start, end })
   }
 
+  // A direct element read needs the same value as its initializer. Leave every
+  // other read (including a component prop) to the actual binding. The bundler
+  // can then prove when no consumers of that binding remain across modules.
+  if (options.compoundClasses) {
+    const keepImports = new Set<string>()
+    for (const { local, elementReads } of analysis.importedStyles) {
+      if (!elementReads?.length) continue
+      const reads = elementReads.filter(({ start, end }) => !collides(start, end) && !withinDefinition(start, end))
+      if (!reads.length) continue
+      const imported = importedStyleSet(local)
+      if (!imported) continue
+      let className: string
+      try {
+        className = compound(styleCompiler.className(imported.styleSet))
+      } catch (error) {
+        if (error instanceof UnwritableStyleError) continue
+        throw error
+      }
+      if (!compounds.has(className)) continue
+      for (const dependency of imported.dependencies) foreignDependencies.add(dependency)
+      keepImports.add(local)
+      for (const { start, end } of reads) {
+        magic.overwrite(start, end, JSON.stringify(className))
+        applied.add(start, end)
+        folded.push({ name: local, kind: 'class', className, classNames: [className], start, end })
+      }
+    }
+    // A TS transform may elide an import whose last value read was folded.
+    // Keep the module's side effects, including through a barrel.
+    if (keepImports.size) {
+      for (const declaration of analysis.imports) {
+        if (declaration.specifiers.some(({ local }) => keepImports.has(local))) {
+          magic.appendLeft(declaration.span.end, `\nimport ${JSON.stringify(declaration.module)};\n`)
+        }
+      }
+    }
+  }
+
   // Only the tables a replacement that was applied reads: one whose call overlapped another and
   // was dropped declares nothing.
   if (tablesAt !== undefined && readTables.size) {
@@ -2567,16 +2622,36 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   // The compounds a runtime `cx` may meet, registered with it before anything in the module can join
   // one: where the tables are declared, or after the imports. Under a name of the module's own, so
   // no binding of it is shadowed or shadows it.
-  // The remaining edits change only bindings and imports, never the classes written.
-  const writtenCompounds = compoundsWritten()
+  const writtenCompounds: Pick<FoldResult, 'compounds' | 'mergeable' | 'exportRegistrations'> = compoundsWritten()
   const mergeable = writtenCompounds.mergeable ?? []
   const lastModuleImport = analysis.imports.at(-1)
   if (mergeable.length > 0 && lastModuleImport) {
     const register = unspelledName(code, '__bambooCompound')
     insertedNames.add(`cxCompound as ${register}`)
-    const statement = `${register}(${JSON.stringify(mergeable.map((name) => compoundEntry(name, compounds.get(name)!)))});\n`
-    if (tablesAt !== undefined) magic.appendLeft(tablesAt, statement)
-    else magic.appendLeft(lastModuleImport.span.end, `\n${statement}`)
+    const eager: string[] = []
+    for (const name of mergeable) {
+      const entry = compoundEntry(name, compounds.get(name)!)
+      const exported = isolatedExports.get(name)
+      if (!exported) {
+        eager.push(entry)
+        continue
+      }
+      // The registration is observable only through this value. Keep the two
+      // together so tree shaking can drop both, even on a re-export route.
+      const { call, binding } = exported
+      magic.overwrite(
+        call.start,
+        call.end,
+        `/* @__PURE__ */ (() => { ${register}(${JSON.stringify([entry])}); return ${JSON.stringify(name)} })()`,
+      )
+      writtenCompounds.exportRegistrations ??= []
+      writtenCompounds.exportRegistrations.push([name, binding])
+    }
+    if (eager.length) {
+      const statement = `${register}(${JSON.stringify(eager)});\n`
+      if (tablesAt !== undefined) magic.appendLeft(tablesAt, statement)
+      else magic.appendLeft(lastModuleImport.span.end, `\n${statement}`)
+    }
   }
 
   // `input.splitVariantProps(props)` — the other way a wrapper reaches its recipe. Lowered to

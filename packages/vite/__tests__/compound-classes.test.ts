@@ -67,6 +67,54 @@ const literals = (code: string) => [...code.matchAll(/"([^"]*)"/g)].map((match) 
 
 const COMPOUND = /^_[\w-]{7}$/
 
+describe('an exported style and its consumers', () => {
+  const source = `export const card = css({ color: 'red', padding: '4' })\n`
+
+  test('only the export owns its registration', () => {
+    const { code, registered, exportRegistrations } = foldCompound(source)
+    expect(registered.size).toBe(1)
+    const [name] = registered
+    expect(exportRegistrations).toEqual([[name, 'card']])
+    expect(code).toContain('export const card = /* @__PURE__ */')
+  })
+
+  test.each([
+    'export { card as other }',
+    'export const read = () => eval("card")',
+    'export const use = (extra) => cx(card, extra)',
+    "export const other = css({ color: 'red', padding: '4' })",
+    "export const C = () => <Item className={css({ color: 'red', padding: '4' })} />",
+  ])('keeps the eager registration with another possible reader: %s', (extra) => {
+    const { code, registered, exportRegistrations } = foldCompound(source + extra)
+    expect(registered.size).toBe(1)
+    expect(exportRegistrations).toBeUndefined()
+    expect(code).toContain('__bambooCompound([')
+    expect(code).not.toContain('@__PURE__')
+  })
+
+  test.each(['className', 'class'])('writes the exact imported value only on an intrinsic %s', (attr) => {
+    const { fixture, registered } = foldCompound(source, { prefix: 'acme' })
+    fixture.addFiles({
+      'app/src/styles.ts': head + source,
+      'app/src/barrel.ts': "export { card as tile } from './styles'",
+    })
+    const input = `import { tile as item } from './barrel'
+// 🎋 UTF-16 offsets
+export const A = () => <div ${attr}={item}><Item ${attr}={item}/><span ${attr}={item}/></div>
+export const B = (item) => <div ${attr}={item}/>
+export const C = () => read(item)`
+    const result = fixture.foldCompound(input)
+    const [name] = registered
+    expect(result.code).toContain(`<div ${attr}={"${name}"}><Item ${attr}={item}/><span ${attr}={"${name}"}/></div>`)
+    expect(result.code).toContain(`(item) => <div ${attr}={item}/>`)
+    expect(result.code).toContain('read(item)')
+    expect(result.dependencies.some((path) => path.endsWith('styles.ts'))).toBe(true)
+    expect(result.dependencies.some((path) => path.endsWith('barrel.ts'))).toBe(true)
+    expect(result.mergeable).toBeUndefined()
+    expect(fixture.fold(input).code).toBe(input)
+  })
+})
+
 describe('which class strings are written as compounds', () => {
   test('a style written as the className of an element', () => {
     const { code, compounds, registered } = foldCompound(

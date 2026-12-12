@@ -475,7 +475,7 @@ export class BambooContext extends Generator {
    */
   compileModules = (
     sources: NativeSource[],
-    options: { references: boolean; inline?: boolean; solid?: boolean },
+    options: { references: boolean; inline?: boolean; solid?: boolean; compoundClasses?: boolean },
   ): FoldAnalysis[] => {
     const { baseUrl, paths = {} } = this.project.resolutionOptions
     const own = new Set(sources.map((source) => source.filename.replaceAll('\\', '/')))
@@ -504,6 +504,7 @@ export class BambooContext extends Generator {
         recipeNames: this.recipes.keys,
         patternNames: this.patterns.keys,
         references: options.references,
+        compoundClasses: options.compoundClasses,
         classPrefix: this.utility.prefix || undefined,
         inline: options.inline,
         solid: options.solid,

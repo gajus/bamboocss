@@ -1192,6 +1192,8 @@ pub struct NativeFoldOptions {
     pub pattern_names: Vec<String>,
     /// Collect survivor-check references and runtime shapes. Off for a provisional re-fold.
     pub references: bool,
+    /// Track exported styles and their element reads in builds that write compounds.
+    pub compound_classes: Option<bool>,
     /// The class prefix a `keyframes()` name is written after.
     pub class_prefix: Option<String>,
     /// Write out the elements of components that only style an element. See `FoldInline`.
@@ -1278,6 +1280,7 @@ pub fn compile_modules(
         options.pattern_names.iter().cloned().collect();
     let no_variants = HashMap::new();
     let fold_entrypoints = fold::FoldEntrypoints {
+        compound_classes: options.compound_classes.unwrap_or(false),
         css: &options.css_modules,
         tokens: &options.token_modules,
         recipes: &options.recipe_modules,

@@ -3286,6 +3286,7 @@ impl<'a> Inliner<'_, 'a, '_> {
                         let local = format!("#inline{}", self.styles.len());
                         self.styles.push(FoldImportedStyle {
                             local: local.clone(),
+                            element_reads: None,
                             file_path: String::new(),
                             name: String::new(),
                             kind: style.kind.clone(),

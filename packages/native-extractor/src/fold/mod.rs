@@ -37,6 +37,7 @@ pub(crate) use inline::Jsx;
 
 /// Entrypoints the fold recognises, by kind.
 pub struct FoldEntrypoints<'e> {
+    pub compound_classes: bool,
     pub css: &'e [String],
     pub tokens: &'e [String],
     pub recipes: &'e [String],
@@ -276,6 +277,7 @@ fn recipe_definitions<'a>(
 /// binding stands for: `const base = css({ … })`, `const row = hstack({ … })`.
 struct StyleDefinition<'a> {
     name: String,
+    exported: bool,
     call: &'a oxc_ast::ast::CallExpression<'a>,
     /// `css` or `pattern`.
     kind: String,
@@ -325,6 +327,7 @@ fn style_definitions<'a>(
             }
             output.push(StyleDefinition {
                 name: id.name.to_string(),
+                exported: matches!(statement, Statement::ExportDeclaration(_)),
                 call,
                 kind,
                 callee,
@@ -756,6 +759,7 @@ fn empty_analysis(errors: Vec<String>) -> FoldAnalysis {
         local_exports: Vec::new(),
         imported_recipes: Vec::new(),
         imported_styles: Vec::new(),
+        style_exports: None,
         dependencies: Vec::new(),
         vue_exposures: Vec::new(),
         sinks: String::new(),
@@ -921,13 +925,29 @@ fn analyze_facts<'a>(
 
     // What a `cx()` argument naming a binding can stand for: a style call bound at module scope
     // here, by the call, or in a module this one imports it from, by its local name.
+    let mut style_exports = Vec::new();
     let style_symbols: HashMap<SymbolId, FoldSpan> =
         style_definitions(facts, &bindings, entrypoints)
             .iter()
             .filter_map(|definition| {
                 scoping
                     .get_binding(scoping.root_scope_id(), definition.name.as_str().into())
-                    .map(|symbol| (symbol, utf16.span(definition.call.span)))
+                    .map(|symbol| {
+                        let span = utf16.span(definition.call.span);
+                        // Only the exported binding can expose this value. A second export,
+                        // even an alias, is itself a local reference.
+                        if entrypoints.compound_classes
+                            && definition.exported
+                            && !scoping.root_scope_flags().contains_direct_eval()
+                            && scoping.get_resolved_references(symbol).next().is_none()
+                        {
+                            style_exports.push(FoldStyleExport {
+                                name: definition.name.clone(),
+                                span,
+                            });
+                        }
+                        (symbol, span)
+                    })
             })
             .collect();
     let imported_style_symbols: HashMap<SymbolId, String> = imported_styles
@@ -954,9 +974,22 @@ fn analyze_facts<'a>(
         reads.sort_unstable_by_key(|span| span.start);
         reads
     };
-    // Of `imported_styles`, those a `cx()` argument names: the only ones the fold reads.
+    // Of `imported_styles`, those a `cx()` argument names or an element reads directly.
     let mut cx_imported_styles: HashSet<String> = HashSet::new();
-
+    let mut element_reads: HashMap<&str, Vec<FoldSpan>> = HashMap::new();
+    if entrypoints.compound_classes {
+        for (&symbol, local) in &imported_style_symbols {
+            for reference in scoping.get_resolved_references(symbol) {
+                let node = reference.node_id();
+                if sink::element_read(semantic, node) {
+                    element_reads
+                        .entry(local)
+                        .or_default()
+                        .push(utf16.span(semantic.nodes().kind(node).span()));
+                }
+            }
+        }
+    }
     let helper_names: Vec<&str> = ["cvaMap", "cvaJoin", "splitProps"]
         .into_iter()
         .chain(imports.iter().flat_map(|import| {
@@ -1689,17 +1722,24 @@ fn analyze_facts<'a>(
             })
             .chain(inline_recipes)
             .collect(),
+        style_exports: (!style_exports.is_empty()).then_some(style_exports),
         imported_styles: imported_styles
             .into_iter()
-            .filter(|style| cx_imported_styles.contains(&style.local))
-            .map(|style| FoldImportedStyle {
-                local: style.local,
-                file_path: style.file_path,
-                name: style.name,
-                kind: style.style.kind.clone(),
-                callee: style.style.callee.clone(),
-                data: style.style.data.clone(),
-                dependencies: style.dependencies,
+            .filter_map(|style| {
+                let reads = element_reads.remove(style.local.as_str());
+                if reads.is_none() && !cx_imported_styles.contains(&style.local) {
+                    return None;
+                }
+                Some(FoldImportedStyle {
+                    element_reads: reads,
+                    local: style.local,
+                    file_path: style.file_path,
+                    name: style.name,
+                    kind: style.style.kind.clone(),
+                    callee: style.style.callee.clone(),
+                    data: style.style.data.clone(),
+                    dependencies: style.dependencies,
+                })
             })
             .chain(inline_styles)
             .collect(),

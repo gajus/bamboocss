@@ -347,6 +347,11 @@ import { css } from 'styled-system/css'
 ${Array.from({ length: 6 }, (_, index) => cxStyles(index).replaceAll('\nconst ', '\nexport const ')).join('\n')}
 `
 
+const ELEMENT_IMPORTS = `
+import { ${Array.from({ length: 6 }, (_, i) => `base${i}`).join(', ')} } from './bench-cx-styles'
+export const Page = () => <main>${Array.from({ length: 36 }, (_, i) => `<div className={base${i % 6}}/>`).join('')}</main>
+`
+
 const CX_IMPORTED_MODULE = `
 import { cx } from 'styled-system/css'
 import { ${Array.from({ length: 6 }, (_, index) => `base${index}, on${index}, small${index}, large${index}`).join(', ')} } from './bench-cx-styles'
@@ -690,14 +695,19 @@ let counter = 0
 /** A fresh path per iteration, so nothing is served from a per-file cache. */
 const nextPath = () => join(ctx.config.cwd, `app/src/bench-${counter++}.tsx`)
 
-const analyze = (code: string, filePath = nextPath()) =>
-  ctx.compileModules([{ filename: filePath, source: code }], { references: true })[0]!
+const analyze = (code: string, filePath = nextPath(), compoundClasses = false) =>
+  ctx.compileModules([{ filename: filePath, source: code }], { references: true, compoundClasses })[0]!
 
 const parseOnly = (code: string) => analyze(code)
 
 /** The analysis a production build asks for, writing out components that only style an element. */
 const analyzeInline = (code: string, filePath = nextPath(), solid?: boolean) =>
-  ctx.compileModules([{ filename: filePath, source: code }], { references: true, inline: true, solid })[0]!
+  ctx.compileModules([{ filename: filePath, source: code }], {
+    references: true,
+    compoundClasses: true,
+    inline: true,
+    solid,
+  })[0]!
 
 /**
  * The fold of a production build: compound classes, and components written out where they are used,
@@ -730,7 +740,7 @@ const parseAndFoldCompound = (code: string) => {
   return foldSource({
     ctx,
     code,
-    analysis: analyze(code, filePath),
+    analysis: analyze(code, filePath, true),
     filePath,
     styleCompiler,
     reportSurvivors: true,
@@ -873,6 +883,22 @@ describe('per-module transform cost', () => {
   // Read against the pair above: the same calls, with every binding imported from another module.
   bench('analyze + fold (cx module, imported bindings)', () => {
     parseAndFold(CX_IMPORTED_MODULE)
+  })
+
+  bench('analyze only (exported styles)', () => {
+    parseOnly(CX_STYLES_MODULE)
+  })
+
+  bench('analyze + fold (exported styles)', () => {
+    parseAndFoldCompound(CX_STYLES_MODULE)
+  })
+
+  bench('analyze only (36 elements reading imported styles)', () => {
+    parseOnly(ELEMENT_IMPORTS)
+  })
+
+  bench('analyze + fold (36 elements reading imported styles)', () => {
+    parseAndFoldCompound(ELEMENT_IMPORTS)
   })
 
   // The control for the one below.

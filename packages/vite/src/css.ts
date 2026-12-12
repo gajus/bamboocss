@@ -138,6 +138,7 @@ interface BambooCssPluginOptions {
 
 /** The plugin-context shape the output hooks read. */
 type OutputContext = {
+  getModuleInfo?: (id: string) => { isIncluded?: boolean | null } | null
   environment?: {
     name?: string
     config?: {
@@ -165,6 +166,35 @@ interface OutputChunkShape {
   imports: string[]
   modules: Record<string, unknown>
   viteMetadata?: { importedCss?: Set<string> }
+}
+
+/**
+ * Rollup omits a tree-shaken module. Rolldown can report it with zero length.
+ * Only asked about a direct export that has no local readers or other exports
+ * under which the same binding might still be needed.
+ */
+const removedExports = (context: OutputContext, bundle: object) => {
+  type Rendered = { renderedLength: number; renderedExports?: string[]; removedExports?: string[] }
+  let modules: Map<string, Rendered | null> | undefined
+  return (id: string, binding: string) => {
+    if (!modules) {
+      modules = new Map()
+      for (const output of Object.values(bundle) as OutputChunkShape[]) {
+        if (output.type !== 'chunk') continue
+        for (const key of Object.keys(output.modules ?? {})) {
+          // A single chunk cannot vouch for a module another chunk also contains.
+          modules.set(key, modules.has(key) ? null : (output.modules[key] as Rendered))
+        }
+      }
+    }
+    const info = modules.get(id)
+    if (info === undefined) return context.getModuleInfo?.(id)?.isIncluded === false
+    if (!info?.renderedExports || info.renderedExports.includes(binding)) return false
+    if (info.renderedLength === 0) return true
+    // Rollup lists removals. Rolldown lists only the exports it rendered.
+    // An empty list on a nonempty module may just be missing metadata.
+    return info.removedExports?.includes(binding) ?? info.renderedExports.length > 0
+  }
 }
 
 /**
@@ -345,7 +375,13 @@ const pruneEmittedSheets = async (
   // replaces that sheet's loss history. `optimizeStaticCssAssets` repopulates the set from
   // this generation. Opened even for a bundle carrying no sheet when the run completes here:
   // the projection is what makes the reachability below the whole run's.
-  const outputProjection = session.beginOutputProjection(environmentName, outputOptions, bundle, carriesSheet)
+  const outputProjection = session.beginOutputProjection(
+    environmentName,
+    outputOptions,
+    bundle,
+    carriesSheet,
+    removedExports(context, bundle),
+  )
   try {
     const outputDir = outputOptions.dir ?? (outputOptions.file ? dirname(outputOptions.file) : undefined)
     // Never a discarded copy, which is named after the sheet an environment writes instead.

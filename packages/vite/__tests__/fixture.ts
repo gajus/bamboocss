@@ -78,6 +78,7 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
     extract(path, code)
     const [analysis] = ctx.compileModules([{ filename: path, source: code }], {
       references: reportSurvivors,
+      compoundClasses,
       inline,
       solid,
     })

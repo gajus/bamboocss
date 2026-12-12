@@ -178,6 +178,7 @@ export interface StaticCompilationSession {
     outputOptions: object,
     bundle: object,
     replacesGeneratedStylesheet: boolean,
+    exportRemoved?: (id: string, binding: string) => boolean,
   ) => StaticOutputProjection
   /**
    * Every environment this run intends to build, when the run says so before building any.

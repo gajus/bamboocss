@@ -774,6 +774,11 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     integrity: string
   }
 
+  // An output-only optimization for fresh transforms. Cached, externally supplied
+  // metadata cannot authorize removing a rule. The sealed artifact always records
+  // the full contribution, including every registration the module could execute.
+  const exportRegistrations = new WeakMap<TransformArtifactPayload, NonNullable<FoldResult['exportRegistrations']>>()
+
   // Private to this plugin instance and deliberately absent from transform metadata. A later
   // plugin may read and even replace the serializable artifact, but it cannot mint a valid tag
   // for changed reachability, diagnostics, dependency edges or signatures.
@@ -2010,7 +2015,50 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
   staticSession.joinGroupsOf = (environment, moduleId) =>
     transformStateByEnvironment.get(environment)?.transformArtifactsByModule.get(moduleId)?.joinGroups
 
-  staticSession.beginOutputProjection = (environment, outputOptions, bundle, replacesGeneratedStylesheet) => {
+  /**
+   * Tree shaking can remove a registration with the exported constant it belongs to.
+   * Subtract only that module's contribution, so an element in another module which
+   * wrote the same compound, or a join needing the same atoms, still has its rules.
+   * A watch, a shared sheet or several outputs can have other live consumers.
+   */
+  const renderedState = (state: EnvironmentTransformState, removedExport: (id: string, binding: string) => boolean) => {
+    if (
+      watching ||
+      staticSession.participatingEnvironments.size > 1 ||
+      (staticSession.expectedEnvironments?.size ?? 0) > 1
+    )
+      return state
+    let projected: EnvironmentTransformState | undefined
+    for (const [id, artifact] of state.transformArtifactsByModule) {
+      const registrations = exportRegistrations.get(artifact)
+      if (!registrations) continue
+      const removed = new Set<string>()
+      for (const [name, binding] of registrations) {
+        if (removedExport(id, binding)) removed.add(name)
+      }
+      if (!removed.size) continue
+      projected ??= {
+        ...state,
+        transformArtifactsByModule: new Map(state.transformArtifactsByModule),
+        usedClassCounts: new Map(state.usedClassCounts),
+        transformedFileCounts: new Map(state.transformedFileCounts),
+      }
+      replaceTransformArtifact(projected, {
+        ...artifact,
+        classNames: artifact.classNames.filter((name) => !removed.has(name)),
+        mergeable: artifact.mergeable.filter((name) => !removed.has(name)),
+      })
+    }
+    return projected ?? state
+  }
+
+  staticSession.beginOutputProjection = (
+    environment,
+    outputOptions,
+    bundle,
+    replacesGeneratedStylesheet,
+    exportRemoved,
+  ) => {
     const generation = preparedGenerations.get(environment)
     if (!generation || transformStateByEnvironment.get(environment) !== generation.state) {
       const currentState = transformStateByEnvironment.get(environment)
@@ -2052,8 +2100,16 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     // A set of the prune's own to record into, which `restore` keeps as this output's stage.
     const outer = staticSession.prunedClasses
     staticSession.prunedClasses = new Set()
-    rebuildStaticTransformContributions(environment, generation.epoch.state)
-    const requiredClasses = requiredClassesForProjection(environment, generation.epoch.ownedClasses)
+    const original = generation.epoch.state
+    const rendered =
+      generation.outputTokens.size === 1 && replacesGeneratedStylesheet && exportRemoved
+        ? renderedState(original, exportRemoved)
+        : original
+    rebuildStaticTransformContributions(environment, rendered)
+    const requiredClasses = requiredClassesForProjection(
+      environment,
+      rendered === original ? generation.epoch.ownedClasses : ownedClassesForState(rendered),
+    )
 
     let restored = false
     return {
@@ -2585,7 +2641,9 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     if (parsePath.includes('.__bamboo__.')) ctx.project.overlaySource(parsePath, code)
     // A build writes components out where they are used; the dev server keeps them, as it keeps atoms.
     // @see BambooVitePluginOptions.inlineComponents
+    const writeCompounds = compoundClasses && pruneCss && command === 'build'
     const [analysis] = ctx.compileModules([{ filename: parsePath, source: code }], {
+      compoundClasses: writeCompounds,
       references: reportSurvivors,
       inline: inlineComponents && command === 'build' && !vueJsx,
       solid: solidJsx,
@@ -2606,7 +2664,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       // anything is compiled. @see BambooVitePluginOptions.compoundClasses
       // Nor where `pruneCss` is off: the output pass that gives a compound its rules is the one it
       // turns off, and it is the way out of a sheet pruned before a later environment compiled.
-      compoundClasses: compoundClasses && pruneCss && command === 'build',
+      compoundClasses: writeCompounds,
     })
     const dependencies = result.dependencies.filter((dependency) => !isGeneratedOutput(dependency, ctx!))
     return dependencies.length === result.dependencies.length ? result : { ...result, dependencies }
@@ -3525,6 +3583,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     // This payload was created from the fold result inside this plugin instance. Apply it
     // directly; only artifacts replayed from writable transform metadata need the defensive
     // snapshot, schema walk, ownership check and HMAC verification above.
+    if (result.exportRegistrations) exportRegistrations.set(artifact, result.exportRegistrations)
     commitTransformArtifact(state, artifact)
     if (command === 'serve' && artifact.transformedFile) staticSession.noteDevCompile?.(filePath)
     // Retained when disk cannot answer what this module was compiled from: a dev server, or an

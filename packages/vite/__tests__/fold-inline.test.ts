@@ -1211,4 +1211,20 @@ export const A = () => <div><Card header={() => <Badge>x</Badge>} /></div>
     // Never composed, rather than composed and then dropped as overlapping what was written first.
     expect(skipped.filter(({ reason }) => reason === 'overlapping')).toEqual([])
   })
+
+  test('a component named in a copied getter still renders there, and its joins stay registered', () => {
+    // `title` is kept where `Card` reads it first, with `<L>` written out in it, and copied as
+    // written where it reads it again, where `<L>` is still `<L>`.
+    const source = `${solidHead}
+const L = (props) => <i class={cx(css({ color: 'red', p: '3' }), props.on && css({ m: '2', bg: 'white' }), props.class)} />
+const Card = (props) => <div title={props.title}>{props.title}</div>
+export const Page = (p) => <main><Card title={wrap(() => <L on class={p.c} />)} /></main>
+`
+    const path = 'app/src/solid-copied-getter.tsx'
+    const result = createFoldFixture().foldInline(source, path, { solid: true })
+    expect(result.code).toContain('{(wrap(() => <L on class={p.c} />))}')
+    const exported = createFoldFixture().foldInline(`${source}export { L }\n`, path, { solid: true })
+    expect(result.mergeable).toHaveLength(3)
+    expect(result.mergeable).toEqual(exported.mergeable)
+  })
 })

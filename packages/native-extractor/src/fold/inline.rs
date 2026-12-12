@@ -2216,14 +2216,19 @@ pub(super) struct Inliner<'i, 'a, 'p> {
     /// What each name a module imports is, by the module's file and the name: every element naming
     /// it resolves it alike, and a page names the same few many times.
     pub targets: HashMap<(String, String), Target>,
+    /// The attributes an element written out copies where its component reads them. A copy is the
+    /// source as written, so an element in one renders its component wherever the copy is,
+    /// whatever is written where the attribute itself is.
+    pub copied: Vec<FoldSpan>,
 }
 
 impl<'a> Inliner<'_, 'a, '_> {
     /// The JSX roots of local functions nobody can call once every proposed inline has
     /// been applied. Their own class joins no longer need compound registrations. Work
     /// backwards through chains: once the only caller of A was written out, the <B> that
-    /// A returns is no longer a caller of B. An export, a non-tag read or even one tag
-    /// left as written keeps the function and everything it calls.
+    /// A returns is no longer a caller of B. An export, a non-tag read, one tag left as
+    /// written or one in an attribute an element copies (`copied`) keeps the function and
+    /// everything it calls.
     pub(super) fn inlined_roots(&self, inlines: &[FoldInline]) -> Vec<FoldSpan> {
         let semantic = self.facts.semantic;
         let scoping = semantic.scoping();
@@ -2268,7 +2273,15 @@ impl<'a> Inliner<'_, 'a, '_> {
                     let AstKind::JSXElement(element) = nodes.parent_kind(tag) else {
                         return None;
                     };
-                    Some(self.utf16.at(element.span.start))
+                    let start = self.utf16.at(element.span.start);
+                    if self
+                        .copied
+                        .iter()
+                        .any(|span| span.start <= start && start < span.end)
+                    {
+                        return None;
+                    }
+                    Some(start)
                 })
                 .collect::<Option<Vec<_>>>();
             if let Some(reads) = reads
@@ -2723,6 +2736,13 @@ impl<'a> Inliner<'_, 'a, '_> {
             };
             if !safe {
                 return None;
+            }
+        }
+        for (index, site) in sites.iter().enumerate() {
+            if copies[index] > 0
+                && let Some(expression) = site.expression
+            {
+                self.copied.push(self.utf16.span(expression.span()));
             }
         }
 

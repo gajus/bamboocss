@@ -656,7 +656,8 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   const compounds = new Map<string, string[]>()
   /**
    * The compounds written where a runtime `cx` may meet them, which the module registers with it so
-   * it merges them as their atoms. @see FoldResult.mergeable
+   * it merges them as their atoms, but for a use in a component nothing renders once every element
+   * is written out (`inlinedRoots`), which `compoundsWritten` leaves out. @see FoldResult.mergeable
    */
   const registered = new Set<string>()
   // A local component's JSX can still be in the source after every use of the
@@ -2368,9 +2369,10 @@ export const foldSource = (options: FoldOptions): FoldResult => {
 
   /**
    * Whether the class string a style call writes is final: only an element reads it, or it binds a
-   * module-scope `const` whose every other read is an argument a written `cx()` composes. The
-   * innermost one around the read decides, and composes it unless the read is in an argument it
-   * leaves to the runtime join, copied as written.
+   * module-scope `const` whose every other read is an argument a written `cx()` composes, or lies in
+   * a component nothing renders once every element is written out (`inlinedRoots`). The innermost
+   * `cx()` around the read decides, and composes it unless the read is in an argument it leaves to
+   * the runtime join, copied as written.
    */
   const finalStyle = (candidate: Candidate) => {
     if (!options.compoundClasses) return false
@@ -2507,7 +2509,8 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     let className = ''
     const classNames = new Set<string>()
     let replacement: string
-    // Registered with `cx` unless only an element reads the string.
+    // Registered with `cx` unless only an element reads the string, or the call is in a component
+    // nothing renders once every element is written out (`inlinedRoots`).
     const register = !inlinedRoots?.covers(start, end) && !finalStyle(candidate)
     try {
       if (candidate.styleChoice) {

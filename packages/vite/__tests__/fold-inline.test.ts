@@ -110,7 +110,9 @@ export const Other = (props) => <button className={cx(css({ color: 'red', p: '3'
   test('an exported base keeps its registration even when the wrapper is fully inlined', () => {
     const { code, mergeable } = createFoldFixture().foldInline(chain + 'export { Base }')
     expect(mergeable).toHaveLength(1)
-    expect(code).toContain(`const base = "${mergeable![0]}"`)
+    // In the initializer, so it goes with `base` if the bundler drops `Base`.
+    expect(code).toContain(`const base = (/* @__PURE__ */ __bambooCompound(["${mergeable![0]} `)
+    expect(code).not.toMatch(/^__bambooCompound\(/m)
   })
 
   test('retains the registration when the fold cannot compose a proposed inline', () => {

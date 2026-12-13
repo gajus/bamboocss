@@ -145,28 +145,53 @@ describe('properties of local style objects', () => {
   )
 })
 
+/** The compounds registered with the runtime `cx`, which every copy of it on the page shares. */
+const registry = () => Reflect.get(globalThis, '__bambooCompounds') as Map<string, string[]>
+
+/** What a folded module's initializer of `binding` evaluates to, with the helpers the plugin serves. */
+const initialized = (code: string, binding: string) => {
+  const line = code.split('\n').find((text) => new RegExp(`^(?:export )?const ${binding} = `).test(text.trimStart()))!
+  return new Function('__bambooCompound', `return ${line.slice(line.indexOf(' = ') + 3)}`)(
+    compiledRuntime.cxCompound,
+  ) as string
+}
+
+/** A registration made where the module starts, ahead of anything in it. */
+const EAGER = /^__bambooCompound\(\[/m
+
 describe('an exported style and its consumers', () => {
   const source = `export const card = css({ color: 'red', padding: '4' })\n`
 
-  test('only the export owns its registration', () => {
+  test('only the export owns its registration, which its initializer makes', () => {
     const { code, registered, exportRegistrations } = foldCompound(source)
     expect(registered.size).toBe(1)
     const [name] = registered
     expect(exportRegistrations).toEqual([[name, 'card']])
-    expect(code).toContain('export const card = /* @__PURE__ */')
+    expect(code).toContain('export const card = (/* @__PURE__ */ __bambooCompound([')
+    expect(code).not.toMatch(EAGER)
+    expect(initialized(code, 'card')).toBe(name)
   })
 
+  test.each(['export { card as other }', 'export const use = (extra) => cx(card, extra)'])(
+    'registers in the initializer, but tells the stylesheet of no removal, with another reference: %s',
+    (extra) => {
+      const { code, registered, exportRegistrations } = foldCompound(source + extra)
+      expect(registered.size).toBe(1)
+      expect(exportRegistrations).toBeUndefined()
+      expect(code).toContain('export const card = (/* @__PURE__ */ __bambooCompound([')
+      expect(code).not.toMatch(EAGER)
+    },
+  )
+
   test.each([
-    'export { card as other }',
     'export const read = () => eval("card")',
-    'export const use = (extra) => cx(card, extra)',
     "export const other = css({ color: 'red', padding: '4' })",
     "export const C = () => <Item className={css({ color: 'red', padding: '4' })} />",
   ])('keeps the eager registration with another possible reader: %s', (extra) => {
     const { code, registered, exportRegistrations } = foldCompound(source + extra)
     expect(registered.size).toBe(1)
     expect(exportRegistrations).toBeUndefined()
-    expect(code).toContain('__bambooCompound([')
+    expect(code).toMatch(EAGER)
     expect(code).not.toContain('@__PURE__')
   })
 
@@ -190,6 +215,43 @@ export const C = () => read(item)`
     expect(result.dependencies.some((path) => path.endsWith('barrel.ts'))).toBe(true)
     expect(result.mergeable).toBeUndefined()
     expect(fixture.fold(input).code).toBe(input)
+  })
+})
+
+describe('a local style a runtime join reads', () => {
+  // A component's own style: once every caller writes the component out, the bundler drops the
+  // component, and the registration has to be able to go with the binding.
+  const source = `const base = css({ color: 'teal', padding: '7' })
+export const Button = ({ className }) => <button className={cx(base, className)} />\n`
+
+  test('carries its registration in its initializer, and claims no removal of its rules', () => {
+    const { code, registered, exportRegistrations } = foldCompound(source)
+    expect(registered.size).toBe(1)
+    const [name] = registered
+    expect(code).toContain(`const base = (/* @__PURE__ */ __bambooCompound(["${name} `)
+    expect(code).not.toMatch(EAGER)
+    expect(exportRegistrations).toBeUndefined()
+  })
+
+  test('is registered once its initializer has run, and merges as its atoms', () => {
+    const { code, registered, compounds } = foldCompound(source)
+    const [name] = registered
+    const padding = compounds.get(name!)!.find((atom) => !atom.startsWith('_Btm_AK:'))!
+    expect(registry()?.has(name!) ?? false).toBe(false)
+    expect(initialized(code, 'base')).toBe(name)
+    expect(registry().has(name!)).toBe(true)
+    expect(compiledRuntime.cx(name, '_Btm_AK:c_red').split(' ').sort()).toEqual(['_Btm_AK:c_red', padding].sort())
+  })
+
+  test.each([
+    "export const B = () => <Item className={css({ color: 'teal', padding: '7' })} />",
+    "const again = css({ color: 'teal', padding: '7' })\nexport const C = (extra) => cx(again, extra)",
+    'export const read = () => eval("base")',
+  ])('keeps the eager registration where something else may hand out its class: %s', (extra) => {
+    const { code, registered } = foldCompound(source + extra)
+    expect(registered.size).toBe(1)
+    expect(code).toMatch(EAGER)
+    expect(code).not.toContain('@__PURE__')
   })
 })
 

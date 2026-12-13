@@ -153,22 +153,30 @@ Larger joins of recipes keep runtime composition. An entry only composed lookups
 is reported nowhere, so the sheet gives it no rule (`FoldSink`, kind 2). `cx.bind`, `cx.call` and `cx.apply` are no
 joins: their first argument is `this`, and they run as written.
 
-**A style exported as a single compound can carry its registration in its initializer.** The native analysis identifies
-direct `export const` styles with no local reads. Only when no other expression in that module writes the same compound
-can the bundler discard its registration with the export. A named import read directly by an intrinsic JSX element can
-become its exact class literal, with the same dependencies a composed `cx()` records. Intrinsic is a tag every JSX
-runtime writes as an element: Vue's resolves a lowercase one it does not know, `<ds-button>`, to a component, so only
-the HTML and SVG tags it knows count (`ELEMENT_TAGS` in `sink.rs`), for a local style's registration too. Such a read
-compiles nothing in the module making it (`FoldedCall.imported`), which may lie outside `include`. It is not made where
-a module the style was read through has no side effects to the bundler (`sideEffects` in its package,
-`packages/vite/src/side-effects.ts`, which takes a glob in a list to name nothing rather than load Vite's matcher on the
-transform path): all that is left of the import is a bare one, which the bundler drops with everything that module
-imports, a stylesheet among them. Each import an edit took the last value read of — a composed style, an element's read,
-a component written out — is given that bare import, since a TS transform elides the import otherwise. Other consumers
-still read the binding. In a single-output build the stylesheet can also drop the export's contribution when the bundler
-confirms removal, but only in a run that announced one environment through `buildApp`, as `vite build` does, and writes
-no SSR manifest: two `build()` calls sharing a plugin, as a framework building a client and then a server makes, and a
-server built apart can render what the first removed. Watches, shared sheets and cached transforms keep it.
+**A style bound at module scope carries its registration in its initializer.** The native analysis reports every
+module-scope `const` bound to a style call, in a module with no direct `eval` (`FoldAnalysis.styleBindings`). Where no
+other expression in the module writes the same compound, `fold.ts` registers it there,
+`(/* @__PURE__ */ cxCompound([entry]) || name)`, instead of where the module starts: nothing can join the class before
+the initializer runs, and the bundler drops the two together. So an unused export goes with its registration, and so
+does a component's own style once every caller wrote the component out, which as a statement outlived the component it
+was for. A style written inline, `cx(css({…}), className)` in a component, still registers where the module starts.
+Registering it in its literal, `(v || (v = (cxCompound([entry]), "…")))` under a hoisted `var`, dropped it with the
+component too, but cost about 6 B gzipped for every such literal in a component the build keeps (955 B across 160 in a
+Vite 7 library build), which is most of them. A named import read directly by an intrinsic JSX element can become its
+exact class literal, with the same dependencies a composed `cx()` records. Intrinsic is a tag every JSX runtime writes
+as an element: Vue's resolves a lowercase one it does not know, `<ds-button>`, to a component, so only the HTML and SVG
+tags it knows count (`ELEMENT_TAGS` in `sink.rs`), for a local style's registration too. Such a read compiles nothing in
+the module making it (`FoldedCall.imported`), which may lie outside `include`. It is not made where a module the style
+was read through has no side effects to the bundler (`sideEffects` in its package, `packages/vite/src/side-effects.ts`,
+which takes a glob in a list to name nothing rather than load Vite's matcher on the transform path): all that is left of
+the import is a bare one, which the bundler drops with everything that module imports, a stylesheet among them. Each
+import an edit took the last value read of — a composed style, an element's read, a component written out — is given
+that bare import, since a TS transform elides the import otherwise. Other consumers still read the binding. In a
+single-output build the stylesheet can also drop the contribution of a direct export nothing else references
+(`FoldAnalysis.styleExports`) when the bundler confirms removal; it reports no local binding's, so those rules stay.
+That happens only in a run that announced one environment through `buildApp`, as `vite build` does, and writes no SSR
+manifest: two `build()` calls sharing a plugin, as a framework building a client and then a server makes, and a server
+built apart can render what the first removed. Watches, shared sheets and cached transforms keep it.
 `sandbox/runtime-perf/__tests__/exported-styles.test.ts` exercises both bundlers.
 
 **A build writes out a component that only styles an element where it is used** (`inlineComponents`). The native

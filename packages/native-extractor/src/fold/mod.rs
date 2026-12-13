@@ -766,6 +766,7 @@ fn empty_analysis(errors: Vec<String>) -> FoldAnalysis {
         imported_recipes: Vec::new(),
         imported_styles: Vec::new(),
         style_exports: None,
+        style_bindings: None,
         dependencies: Vec::new(),
         vue_exposures: Vec::new(),
         sinks: String::new(),
@@ -933,6 +934,10 @@ fn analyze_facts<'a>(
     // here, by the call, or in a module this one imports it from, by its local name.
     let properties = sink::style_properties(facts, &utf16, &bindings, entrypoints);
     let mut style_exports = Vec::new();
+    let mut style_bindings = Vec::new();
+    // A direct `eval` can read any binding of the module, by a name no reference spells.
+    let registers_bindings =
+        entrypoints.compound_classes && !scoping.root_scope_flags().contains_direct_eval();
     let style_symbols: HashMap<SymbolId, FoldSpan> =
         style_definitions(facts, &bindings, entrypoints)
             .iter()
@@ -941,17 +946,18 @@ fn analyze_facts<'a>(
                     .get_binding(scoping.root_scope_id(), definition.name.as_str().into())
                     .map(|symbol| {
                         let span = utf16.span(definition.call.span);
-                        // Only the exported binding can expose this value. A second export,
-                        // even an alias, is itself a local reference.
-                        if entrypoints.compound_classes
-                            && definition.exported
-                            && !scoping.root_scope_flags().contains_direct_eval()
-                            && scoping.get_resolved_references(symbol).next().is_none()
-                        {
-                            style_exports.push(FoldStyleExport {
-                                name: definition.name.clone(),
-                                span,
-                            });
+                        if registers_bindings {
+                            style_bindings.push(span.start);
+                            // Only the exported binding can expose this value. A second export,
+                            // even an alias, is itself a local reference.
+                            if definition.exported
+                                && scoping.get_resolved_references(symbol).next().is_none()
+                            {
+                                style_exports.push(FoldStyleExport {
+                                    name: definition.name.clone(),
+                                    span,
+                                });
+                            }
                         }
                         (symbol, span)
                     })
@@ -1737,6 +1743,7 @@ fn analyze_facts<'a>(
             .chain(inline_recipes)
             .collect(),
         style_exports: (!style_exports.is_empty()).then_some(style_exports),
+        style_bindings: (!style_bindings.is_empty()).then_some(style_bindings),
         imported_styles: imported_styles
             .into_iter()
             .filter_map(|style| {

@@ -162,6 +162,49 @@ for (const [version, create, run] of [
     for (const atom of merged) expect(sheet).toContain(`.${atom.replaceAll(/[^\w-]/g, (c) => '\\' + c)}`)
   }, 60_000)
 
+  // A component's own style, which a runtime join reads: once every caller writes the component out,
+  // or nothing imports it, the bundler drops the function, and the registration has to go with the
+  // binding. Made in the initializer, it does; made where the module starts, it outlived both.
+  test(`Vite ${version} drops a local style's registration with the last function reading it`, async () => {
+    const root = temporaryRoot()
+    const write = (file: string, source: string) => writeFileSync(join(root, file), source)
+    write('bamboo.config.mjs', `export default { include: ['./*.ts'], preflight: false, hash: false }`)
+    write(
+      'buttons.ts',
+      `import { css, cx } from './styled-system/css'
+      const dropped = css({ width: '[123.71px]', height: '[456.71px]' })
+      const kept = css({ width: '[123.72px]', height: '[456.72px]' })
+      export const unused = (extra) => cx(dropped, extra)
+      export const used = (extra) => cx(kept, extra)`,
+    )
+    write('entry.ts', `import 'virtual:bamboo.css'\nexport { used } from './buttons'`)
+    const output = await buildApp(create, {
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      css: { postcss: { plugins: [] } },
+      plugins: [bamboocss({ cwd: root, reportSummary: false })] as never,
+      build: {
+        write: false,
+        minify: false,
+        lib: { entry: join(root, 'entry.ts'), formats: ['es'], fileName: 'entry' },
+      },
+    })
+    const js = output.map((part) => (part.type === 'chunk' ? part.code : '')).join('')
+    expect(js).not.toContain('unused')
+    const registered = new Map<string, string[]>()
+    vi.stubGlobal('__bambooCompounds', registered)
+    const entry = (await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`)) as {
+      used(extra: string): string
+    }
+    const kept = entry.used('')
+    expect([...registered.keys()]).toEqual([kept])
+    // Merged as its atoms: an override of one keeps the other.
+    const [overridden, other] = registered.get(kept)!
+    const override = overridden!.replace(/:.*/, ':v_override')
+    expect(entry.used(override).split(' ').sort()).toEqual([other, override].sort())
+  }, 60_000)
+
   // A framework building its client and then its server with `build()`, sharing one plugin instance,
   // as Nuxt 4 does: the first announces nothing, so it keeps the rules of every export. The second
   // may render one the first removed, and failed the build where the first had dropped them. A

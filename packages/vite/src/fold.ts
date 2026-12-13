@@ -816,11 +816,16 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     }
     return out
   }
-  const exportByCall =
-    options.compoundClasses && analysis.styleExports?.length
-      ? new Map(analysis.styleExports.map(({ name, span }) => [span.start, name]))
-      : undefined
-  const isolatedExports = new Map<string, { binding: string; call: FoldedCall }>()
+  /**
+   * The calls of module-scope `const` style bindings, by their start. Where nothing else in the module
+   * writes its compound, the binding carries the registration in its initializer: nothing can join
+   * the class before that runs, and tree shaking drops the two together, as it drops a component's
+   * own style once every caller wrote the component out.
+   */
+  const bindingCalls =
+    options.compoundClasses && analysis.styleBindings?.length ? new Set(analysis.styleBindings) : undefined
+  /** The call of each binding that registers its compound in its initializer, by the compound. */
+  const isolatedBindings = new Map<string, FoldedCall>()
   /**
    * What the fold reports of the compounds it wrote: those a rewrite it applied writes, and not those
    * of a composition it named and then left, as one that overlapped another.
@@ -838,12 +843,9 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         for (const name of names.split(' ')) {
           // If another expression in the module can write the same name it may
           // need the registration even before this initializer runs.
-          if (exportByCall && registered.has(name)) {
-            if (written.has(name)) isolatedExports.delete(name)
-            else if (entry.className === name) {
-              const binding = exportByCall.get(entry.start)
-              if (binding) isolatedExports.set(name, { binding, call: entry })
-            }
+          if (bindingCalls && registered.has(name)) {
+            if (written.has(name)) isolatedBindings.delete(name)
+            else if (entry.className === name && bindingCalls.has(entry.start)) isolatedBindings.set(name, entry)
           }
           written.add(name)
           if (live && registered.has(name)) mergeable.add(name)
@@ -2782,8 +2784,9 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   }
 
   // The compounds a runtime `cx` may meet, registered with it before anything in the module can join
-  // one: where the tables are declared, or after the imports. Under a name of the module's own, so
-  // no binding of it is shadowed or shadows it.
+  // one: where the tables are declared, or after the imports, or in the initializer of the one
+  // binding that writes it. Under a name of the module's own, so no binding of it is shadowed or
+  // shadows it.
   const writtenCompounds: Pick<FoldResult, 'compounds' | 'mergeable' | 'exportRegistrations'> = compoundsWritten()
   const mergeable = writtenCompounds.mergeable ?? []
   const lastModuleImport = analysis.imports.at(-1)
@@ -2791,23 +2794,28 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     const register = unspelledName(code, '__bambooCompound')
     insertedNames.add(`cxCompound as ${register}`)
     const eager: string[] = []
+    /** The name of each direct export nothing else references, by the start of its call. */
+    const soleExports = new Map((analysis.styleExports ?? []).map(({ name, span }) => [span.start, name]))
     for (const name of mergeable) {
       const entry = compoundEntry(name, compounds.get(name)!)
-      const exported = isolatedExports.get(name)
-      if (!exported) {
+      const call = isolatedBindings.get(name)
+      if (!call) {
         eager.push(entry)
         continue
       }
-      // The registration is observable only through this value. Keep the two
-      // together so tree shaking can drop both, even on a re-export route.
-      const { call, binding } = exported
+      // The registration is observable only through this value. Keep the two together so tree
+      // shaking can drop both, even on a re-export route. `cxCompound` answers `undefined`, so the
+      // binding is still the name.
       magic.overwrite(
         call.start,
         call.end,
-        `/* @__PURE__ */ (() => { ${register}(${JSON.stringify([entry])}); return ${JSON.stringify(name)} })()`,
+        `(/* @__PURE__ */ ${register}(${JSON.stringify([entry])}) || ${JSON.stringify(name)})`,
       )
+      // Only an export can be reported removed, which tells the stylesheet the value is gone.
+      const exported = soleExports.get(call.start)
+      if (exported === undefined) continue
       writtenCompounds.exportRegistrations ??= []
-      writtenCompounds.exportRegistrations.push([name, binding])
+      writtenCompounds.exportRegistrations.push([name, exported])
     }
     if (eager.length) {
       const statement = `${register}(${JSON.stringify(eager)});\n`

@@ -538,6 +538,11 @@ export interface FoldAnalysis {
   }>
   /** Direct exported style constants with no local references. */
   styleExports?: Array<{ name: string; span: FoldSpan }>
+  /**
+   * The start of the call of each module-scope `const` bound to a style call, in a module with no
+   * direct `eval`: its value reaches code only through the binding.
+   */
+  styleBindings?: number[]
   dependencies: string[]
   /**
    * Bamboo bindings a `<script setup>` compiled for a separate render function exposes to its

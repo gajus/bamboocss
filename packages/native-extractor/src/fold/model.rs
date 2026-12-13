@@ -491,6 +491,12 @@ pub struct FoldAnalysis {
     /// call bound at module scope elsewhere.
     pub imported_styles: Vec<FoldImportedStyle>,
     pub style_exports: Option<Vec<FoldStyleExport>>,
+    /// The start of the call of each module-scope `const` bound to a style call, in a module with no
+    /// direct `eval`. The call's value reaches code only through the binding, so a production build
+    /// writing compound classes may register its compound in the initializer, which runs before
+    /// anything can join the class, and goes with the binding when nothing reads it. Only starts:
+    /// a module can bind dozens, and an object for each cost the transfer more than the fold used.
+    pub style_bindings: Option<Vec<u32>>,
     /// Other modules whose values reached a call's data.
     pub dependencies: Vec<String>,
     /// Bamboo bindings a `<script setup>` exposes to a separately compiled template.

@@ -1,5 +1,26 @@
 # @bamboocss/node
 
+## 1.67.3
+
+### Patch Changes
+
+- cab0fde: Production builds drop the runtime registration of a module-scope style along with the last code reading it.
+  A `const base = css(…)` that a runtime `cx()` reads was registered in a statement at the top of its module, which the
+  bundler kept after removing every function that read the style, as it does for a component the compiler wrote out at
+  every call site. The registration now rides in the style's initializer, as an exported style's already did, so it goes
+  with the binding. The stylesheet keeps such a style's rules, since the bundler reports the removal of an export only.
+  A style written inline in a component, `cx(css({…}), className)`, still registers where its module starts.
+  - @bamboocss/config@1.67.3
+  - @bamboocss/core@1.67.3
+  - @bamboocss/generator@1.67.3
+  - @bamboocss/logger@1.67.3
+  - @bamboocss/plugin-svelte@1.67.3
+  - @bamboocss/plugin-vue@1.67.3
+  - @bamboocss/reporter@1.67.3
+  - @bamboocss/shared@1.67.3
+  - @bamboocss/token-dictionary@1.67.3
+  - @bamboocss/types@1.67.3
+
 ## 1.67.2
 
 ### Patch Changes

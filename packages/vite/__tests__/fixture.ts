@@ -73,6 +73,7 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
     compoundClasses?: boolean,
     inline?: boolean,
     solid?: boolean,
+    keepsSideEffects?: (file: string) => boolean,
   ) => {
     const path = pathOf(filePath)
     extract(path, code)
@@ -91,6 +92,7 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
       maxRecipeStates,
       reportSurvivors,
       compoundClasses,
+      keepsSideEffects,
     })
   }
 
@@ -100,9 +102,15 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
   /** What `strict` would see: the fold with its output-based survivor check on. */
   const foldStrict = (code: string, filePath = FILE_PATH): FoldResult => fold(code, filePath, true)
 
-  /** Fold as a production build does, writing a compound class where only an element reads a string. */
-  const foldCompound = (code: string, filePath = FILE_PATH): FoldResult =>
-    compile(code, filePath, false, undefined, true)
+  /**
+   * Fold as a production build does, writing a compound class where only an element reads a string.
+   * `keepsSideEffects` is what the plugin reads off each module's package. @see FoldOptions.keepsSideEffects
+   */
+  const foldCompound = (
+    code: string,
+    filePath = FILE_PATH,
+    { keepsSideEffects }: { keepsSideEffects?: (file: string) => boolean } = {},
+  ): FoldResult => compile(code, filePath, false, undefined, true, undefined, undefined, keepsSideEffects)
 
   /**
    * Fold as a production build does, writing out the components that only style an element where

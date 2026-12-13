@@ -18,8 +18,8 @@ use oxc_ast::{
 };
 use oxc_semantic::{NodeId, Semantic};
 use oxc_span::{GetSpan, Span};
-use oxc_syntax::symbol::SymbolId;
-use std::collections::HashMap;
+use oxc_syntax::{number::ToJsString, symbol::SymbolId};
+use std::{borrow::Cow, collections::HashMap};
 
 use crate::offsets::Utf16;
 
@@ -104,9 +104,38 @@ fn is_element_class(semantic: &Semantic<'_>, attribute: NodeId) -> bool {
     let AstKind::JSXOpeningElement(element) = nodes.kind(nodes.parent_id(attribute)) else {
         return false;
     };
-    // A lowercase tag. `<Button>` is a binding, and a component may hand its `className` to `cx`.
-    matches!(element.name, JSXElementName::Identifier(_))
+    // `<Button>` is a binding, and a component may hand its `className` to `cx`. So may a lowercase
+    // tag: React and Solid write any as an element, but Vue's JSX resolves one that is no HTML or SVG
+    // tag it knows to a component, `<ds-button>` to `resolveComponent('ds-button')`. Only those
+    // tags are elements everywhere; a custom element keeps its class registered, as a component does.
+    matches!(&element.name, JSXElementName::Identifier(tag) if ELEMENT_TAGS.binary_search(&tag.name.as_str()).is_ok())
 }
+
+/// The tags Vue's JSX writes as elements, whatever is bound: `@vue/shared`'s `HTML_TAGS` and
+/// `SVG_TAGS` (3.5), which `@vue/babel-plugin-jsx` reads. Sorted, for `binary_search`.
+#[rustfmt::skip]
+const ELEMENT_TAGS: [&str; 180] = [
+    "a", "abbr", "address", "animate", "animateMotion", "animateTransform", "area", "article",
+    "aside", "audio", "b", "base", "bdi", "bdo", "blockquote", "body", "br", "button", "canvas",
+    "caption", "circle", "cite", "clipPath", "code", "col", "colgroup", "color-profile", "data",
+    "datalist", "dd", "defs", "del", "desc", "details", "dfn", "dialog", "discard", "div", "dl",
+    "dt", "ellipse", "em", "embed", "feBlend", "feColorMatrix", "feComponentTransfer",
+    "feComposite", "feConvolveMatrix", "feDiffuseLighting", "feDisplacementMap", "feDistantLight",
+    "feDropShadow", "feFlood", "feFuncA", "feFuncB", "feFuncG", "feFuncR", "feGaussianBlur",
+    "feImage", "feMerge", "feMergeNode", "feMorphology", "feOffset", "fePointLight",
+    "feSpecularLighting", "feSpotLight", "feTile", "feTurbulence", "fieldset", "figcaption",
+    "figure", "filter", "footer", "foreignObject", "form", "g", "h1", "h2", "h3", "h4", "h5", "h6",
+    "hatch", "hatchpath", "head", "header", "hgroup", "hr", "html", "i", "iframe", "image", "img",
+    "input", "ins", "kbd", "label", "legend", "li", "line", "linearGradient", "link", "main",
+    "map", "mark", "marker", "mask", "menu", "mesh", "meshgradient", "meshpatch", "meshrow",
+    "meta", "metadata", "meter", "mpath", "nav", "noscript", "object", "ol", "optgroup", "option",
+    "output", "p", "param", "path", "pattern", "picture", "polygon", "polyline", "pre", "progress",
+    "q", "radialGradient", "rect", "rp", "rt", "ruby", "s", "samp", "script", "section", "select",
+    "set", "small", "solidcolor", "source", "span", "stop", "strong", "style", "sub", "summary",
+    "sup", "svg", "switch", "symbol", "table", "tbody", "td", "template", "text", "textPath",
+    "textarea", "tfoot", "th", "thead", "time", "title", "tr", "track", "tspan", "u", "ul",
+    "unknown", "use", "var", "video", "view", "wbr",
+];
 
 /// The binding `declarator` declares, where it is a module-scope `const` of one name initialised
 /// with the value at `init`, and nothing exports it.
@@ -155,8 +184,10 @@ pub(super) fn class_sink(
     is_cx: &dyn Fn(&CallExpression<'_>) -> bool,
 ) -> Option<FoldSink> {
     let mut cx_reads = Vec::new();
+    let mut element_read = false;
     let mut check_read = |node| {
         if matches!(flow(semantic, node), Flow::Element) {
+            element_read = true;
             return Some(());
         }
         if !super::composed_by_cx(semantic.nodes(), node, is_cx) {
@@ -195,6 +226,7 @@ pub(super) fn class_sink(
     Some(FoldSink {
         span,
         binding: !matches!(destination, Flow::Element),
+        element_read,
         cx_reads,
     })
 }
@@ -254,8 +286,7 @@ pub(super) fn style_properties(
                     })
                     || lookups.iter().any(|&node| {
                         !super::composed_by_cx(facts.semantic.nodes(), node, |outer| {
-                            super::classify_callee(&outer.callee, scoping, bindings, entrypoints)
-                                .is_some_and(|(kind, ..)| kind == "cx")
+                            super::is_cx_join(outer, scoping, bindings, entrypoints)
                         })
                     })
                 {
@@ -320,7 +351,14 @@ fn property_reads<'a>(
         {
             return None;
         }
-        let key = property.key.static_name()?;
+        // A number names the property JavaScript's `ToString` gives it: `1e21` is "1e+21", which
+        // Rust's float formatting would spell out in full.
+        let key = match &property.key {
+            oxc_ast::ast::PropertyKey::NumericLiteral(number) => {
+                Cow::Owned(number.value.to_js_string())
+            }
+            key => key.static_name()?,
+        };
         let index = if let Expression::CallExpression(call) = super::unwrap(&property.value) {
             properties.push((call.as_ref(), Vec::new()));
             Some(properties.len() - 1)
@@ -399,4 +437,12 @@ fn property_reads<'a>(
         }
     }
     Some(properties)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn element_tags_are_sorted_for_binary_search() {
+        assert!(super::ELEMENT_TAGS.windows(2).all(|pair| pair[0] < pair[1]));
+    }
 }

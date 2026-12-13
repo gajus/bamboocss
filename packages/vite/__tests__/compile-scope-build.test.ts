@@ -33,7 +33,7 @@ beforeAll(async () => {
   root = realpathSync.native(mkdtempSync(join(tmpdir(), 'bamboo-compile-scope-build-')))
   write(
     'bamboo.config.mjs',
-    `export default { include: ['./src/**/*.ts', './packages/ds/src/**/*.ts'], outdir: 'styled-system', preflight: false }\n`,
+    `export default { include: ['./src/**/*.{ts,tsx}', './packages/{ds,ui}/src/**/*.ts'], outdir: 'styled-system', preflight: false }\n`,
   )
   // A workspace package `include` reaches, linked into `node_modules` as a package manager does.
   write('packages/ds/package.json', JSON.stringify({ name: '@acme/ds', type: 'module', exports: './src/index.ts' }))
@@ -76,6 +76,34 @@ beforeAll(async () => {
   write(
     'outside/entry.ts',
     `import 'virtual:bamboo.css'\nimport { button } from '@acme/ds'\nexport const outside = button({ size: 'sm' })\n`,
+  )
+  // A story outside `include`, reading a style the project exports as an element's class.
+  write(
+    'src/card.ts',
+    `import { css } from '../styled-system/css'\nexport const card = css({ color: 'red', padding: '[3.3333px]' })\n`,
+  )
+  write(
+    'outside/story.tsx',
+    `/** @jsx h */\nimport 'virtual:bamboo.css'\nimport { card } from '../src/card'\n` +
+      `const h = (_, props) => props.className\nexport const story = () => <div className={card} />\n`,
+  )
+  // A package with no side effects to the bundler, whose style module imports a stylesheet of its own.
+  write(
+    'packages/ui/package.json',
+    JSON.stringify({ name: '@acme/ui', type: 'module', exports: './src/index.ts', sideEffects: false }),
+  )
+  write('packages/ui/src/index.ts', `export { tile } from './tile'\n`)
+  write(
+    'packages/ui/src/tile.ts',
+    `import './tile.css'\nimport { css } from '../../../styled-system/css'\n` +
+      `export const tile = css({ color: 'blue', padding: '[4.4444px]' })\n`,
+  )
+  write('packages/ui/src/tile.css', `.acme-tile-sheet { color: rgb(1, 2, 3) }\n`)
+  symlinkSync(join(root, 'packages/ui'), join(root, 'node_modules/@acme/ui'), 'junction')
+  write(
+    'src/ui-entry.tsx',
+    `/** @jsx h */\nimport 'virtual:bamboo.css'\nimport { tile } from '@acme/ui'\n` +
+      `const h = (_, props) => props.className\nexport const element = () => <div className={tile} />\n`,
   )
 
   const ctx = await loadConfigAndCreateContext({ cwd: root })
@@ -143,6 +171,15 @@ describe('a workspace recipe imported by package name', () => {
   test('is refused outside `include` rather than shipped calling a recipe that no longer exists', async () => {
     await expect(buildEntry('outside/entry.ts')).rejects.toThrow(/outside the CSS extraction graph/)
   }, 60_000)
+
+  test('builds outside `include` where it only writes the class of a style the project exports', async () => {
+    const { css, js } = await buildEntry('outside/story.tsx')
+    const { story } = (await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`)) as {
+      story: () => string
+    }
+    expect(js).not.toContain('import ')
+    expect(hasRuleFor(css, story())).toBe(true)
+  }, 60_000)
 })
 
 test.each([
@@ -161,3 +198,12 @@ test.each([
   },
   60_000,
 )
+
+test('keeps the stylesheet a package with no side effects imports beside a style an element reads', async () => {
+  const { css, js } = await buildEntry('src/ui-entry.tsx')
+  const { element } = (await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`)) as {
+    element: () => string
+  }
+  expect(css).toContain('acme-tile-sheet')
+  expect(hasRuleFor(css, element())).toBe(true)
+}, 60_000)

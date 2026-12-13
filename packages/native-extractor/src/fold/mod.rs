@@ -1217,6 +1217,12 @@ fn analyze_facts<'a>(
         }
 
         if kind == "cx" {
+            // `cx.bind(…)`, `cx.call(…)` and `cx.apply(…)` are not joins: the first argument is
+            // `this`, and `bind` returns a function. They run the runtime `cx` the module's import
+            // is rebound to, and what they hold is compiled call by call.
+            if property.is_some() {
+                continue;
+            }
             let guarded_reads = guarded_reads.get_or_insert_with(read_spans);
             let scope = CxScope {
                 utf16: &utf16,
@@ -1326,8 +1332,7 @@ fn analyze_facts<'a>(
             let guarded_reads = guarded_reads.get_or_insert_with(read_spans);
             // Only a `cx()` composing the call reads what its tests ask.
             let composed = composed_by_cx(semantic.nodes(), node.id(), |outer| {
-                classify_callee(&outer.callee, scoping, &bindings, entrypoints)
-                    .is_some_and(|(kind, ..)| kind == "cx")
+                is_cx_join(outer, scoping, &bindings, entrypoints)
             });
             match style_choice::analyze(
                 &mut evaluator,
@@ -1690,8 +1695,7 @@ fn analyze_facts<'a>(
     let mut sinks = Vec::new();
     if !written.is_empty() {
         let is_cx = |outer: &oxc_ast::ast::CallExpression<'_>| {
-            classify_callee(&outer.callee, scoping, &bindings, entrypoints)
-                .is_some_and(|(kind, ..)| kind == "cx")
+            is_cx_join(outer, scoping, &bindings, entrypoints)
         };
         for (span, node) in call_nodes {
             if !written.contains(&(span.start, span.end)) {
@@ -1844,6 +1848,18 @@ fn is_statement_start(semantic: &Semantic<'_>, call: oxc_semantic::NodeId) -> bo
             _ => return false,
         }
     }
+}
+
+/// `cx(…)` itself, through an import of the css entrypoint: never `cx.bind(…)`, `cx.call(…)` or
+/// `cx.apply(…)`, whose first argument is `this` and which the runtime runs as written.
+fn is_cx_join(
+    call: &oxc_ast::ast::CallExpression<'_>,
+    scoping: &oxc_semantic::Scoping,
+    bindings: &HashMap<SymbolId, BambooBinding>,
+    entrypoints: &FoldEntrypoints<'_>,
+) -> bool {
+    classify_callee(&call.callee, scoping, bindings, entrypoints)
+        .is_some_and(|(kind, _, property)| kind == "cx" && property.is_none())
 }
 
 /// Whether the call at `call` is one a `cx()` composes with its other arguments: an argument of it,

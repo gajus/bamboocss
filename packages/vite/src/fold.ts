@@ -85,6 +85,12 @@ export interface FoldedCall {
    * or defaulted: `undefined` is written instead.
    */
   value?: string | number
+  /**
+   * A read of a style another module exports, written as its class where an element reads it. It
+   * compiles no call of this module: the class is the exporting module's, whose atoms give it its
+   * rules. So it is no compiled call to count, and it puts no module in the extraction graph.
+   */
+  imported?: true
   start: number
   end: number
 }
@@ -197,6 +203,14 @@ export interface FoldOptions {
    * the atoms: what a production build does. @see FoldResult.compounds
    */
   compoundClasses?: boolean
+  /**
+   * Whether the bundler keeps `file`'s side effects once nothing reads what it exports: `false` where
+   * its package says it has none (`sideEffects`), and drops it with whatever it imports, a stylesheet
+   * among them. An element's read of another module's style is written as its class only where every
+   * module the style was read through keeps them, since all that is left of the import then is the
+   * bare one kept beside it. Absent, every module keeps them.
+   */
+  keepsSideEffects?: (file: string) => boolean
 }
 
 /**
@@ -343,10 +357,15 @@ export { MAX_CX_COMBINATIONS }
  */
 interface Sink {
   kind: 'element' | 'binding'
+  /** A binding an element reads as written, its string reaching the page whatever is composed. */
+  elementRead: boolean
   cxReads: FoldSpan[]
 }
 
-/** The analysis's sinks, `[start, end, kind, ...reads]` each, by the call's span. */
+/**
+ * The analysis's sinks, `[start, end, kind, ...reads]` each, by the call's span: `kind` 0 for an
+ * element's, 1 for a binding an element reads as written, 2 for one no element does.
+ */
 const decodeSinks = (json: string) => {
   const sinks = new Map<string, Sink>()
   if (!json) return sinks
@@ -355,7 +374,7 @@ const decodeSinks = (json: string) => {
     for (let index = 0; index + 1 < reads.length; index += 2) {
       cxReads.push({ start: reads[index]!, end: reads[index + 1]! })
     }
-    sinks.set(`${start}:${end}`, { kind: kind === 1 ? 'binding' : 'element', cxReads })
+    sinks.set(`${start}:${end}`, { kind: kind === 0 ? 'element' : 'binding', elementRead: kind === 1, cxReads })
   }
   return sinks
 }
@@ -982,6 +1001,11 @@ export const foldSource = (options: FoldOptions): FoldResult => {
 
   /** Modules other than this one whose declarations a folded recipe call selected. */
   const foreignDependencies = new Set<string>()
+  /**
+   * Locals of imports an edit took a value read of: a style another module exports, composed or written
+   * as its class, or a component an element written out named. Each declaration is given a bare import.
+   */
+  const usedUp = new Set<string>()
 
   // The module's own recipes, then the ones it imports — by the name the file bound.
   const recipeConfigs = collectRecipeConfigs(analysis)
@@ -1021,6 +1045,8 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     styleMap?: DynamicStyleMap
     /** A closed local dictionary read by a computed property in this join. */
     lookup?: Dict[]
+    /** The `css()` of each entry `lookup` reads, which reports what is wrong with one as its own. */
+    entries?: Candidate[]
     /** Local name of the generated map helper, when the import was aliased. */
     mapHelperName?: string
     /** Set once an enclosing semantic composition owns this candidate. */
@@ -1044,6 +1070,12 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     tables?: string[]
     /** Modules another module's recipe was read from, or through. */
     foreign?: readonly string[]
+    /**
+     * Locals of styles other modules export, whose reads the replacement takes the place of. An
+     * import left with no value read is elided by the TS transform, and the module's side effects
+     * with it, so each one's declaration is given a bare import beside it.
+     */
+    imports?: readonly string[]
     /** For a `cx()` written as a runtime join of what it cannot read: those arguments, as written. */
     runtimeArguments?: FoldSpan[]
     start: number
@@ -1124,6 +1156,29 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     skipped.push({ name, reason: error.reason, start, end, detail: error.message })
   }
 
+  /**
+   * What composing reports rather than throws: a key that is no condition, or a style written in a
+   * form the compiler refuses — `{colors.red.300}` for `token(colors.red.300)` — which a `BambooError`
+   * says, as it says it where the `css()` is compiled alone. Anything else is a fault of the fold's.
+   */
+  const reportable = (error: unknown): error is UnwritableStyleError | BambooError =>
+    error instanceof UnwritableStyleError || error instanceof BambooError
+
+  const failureIn = (allocate: () => unknown) => {
+    try {
+      allocate()
+    } catch (error) {
+      if (reportable(error)) return error
+      throw error
+    }
+    return undefined
+  }
+
+  const reportFailure = (name: string, start: number, end: number, error: UnwritableStyleError | BambooError) => {
+    if (error instanceof UnwritableStyleError) reportUnwritable(name, start, end, error)
+    else skipped.push({ name, reason: 'dynamic', start, end, ...styleErrorDetail(error) })
+  }
+
   /** The native decision, each path's arguments composed as `css(a, b)` merges them. */
   const composeChoice = (tree: NativeChoice): ChoiceTree =>
     'styles' in tree
@@ -1162,21 +1217,29 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   const reportComposing = (
     composition: { name: string; start: number; end: number },
     parts: Candidate[],
-    error: UnwritableStyleError,
+    error: UnwritableStyleError | BambooError,
   ) => {
     let reported = false
+    const blame = (part: Candidate, name: () => unknown) => {
+      const failure = failureIn(name)
+      if (!failure) return
+      reportFailure(part.name, part.start, part.end, failure)
+      part.failed = true
+      reported = true
+    }
     for (const part of parts) {
-      const unknown = unwritableIn(() => {
+      // A lookup is its entries, each a `css()` of its own: one reports there, and once.
+      if (part.entries) {
+        for (const entry of part.entries) blame(entry, () => styleCompiler.className(entry.styleSet ?? {}))
+        continue
+      }
+      blame(part, () => {
         if (part.styleMap) return part.styleMap.compile()
         if (part.styleChoice) return choiceClassNames(part.styleChoice.tree)
         return styleCompiler.className(part.styleSet ?? {})
       })
-      if (!unknown) continue
-      reportUnwritable(part.name, part.start, part.end, unknown)
-      part.failed = true
-      reported = true
     }
-    if (!reported) reportUnwritable(composition.name, composition.start, composition.end, error)
+    if (!reported) reportFailure(composition.name, composition.start, composition.end, error)
   }
 
   /**
@@ -1605,6 +1668,8 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   const compileCx = (
     call: FoldCall,
     inline?: { callee: string; tests: ReadonlyMap<string, string> },
+    /** Whether a style object's lookup composes, as a product; off, it is an argument it cannot read. */
+    lookups = true,
   ): Candidate | undefined => {
     const emitted: Candidate[] = []
 
@@ -1636,6 +1701,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
             end: arg.span.end,
             styleSet: imported.styleSet,
             foreign: imported.dependencies,
+            imports: [arg.binding],
           }
         }
         if (candidate?.failed) {
@@ -1660,14 +1726,20 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         into.push({ kind: 'branch', test: arg.test, condition, then, otherwise })
         return true
       }
-      if (arg.lookup && !arg.readsBamboo && !copiesCompiledCode(arg.span)) {
+      if (lookups && arg.lookup && !arg.readsBamboo && !copiesCompiledCode(arg.span)) {
         const lookup: Dict[] = []
+        const entries: Candidate[] = []
         for (const definition of arg.lookup) {
-          const style = byRange.get(`${definition.start}:${definition.end}`)?.styleSet
-          if (!style) return false
-          lookup.push(style)
+          const entry = byRange.get(`${definition.start}:${definition.end}`)
+          if (entry?.failed) {
+            holdsFailure = true
+            return false
+          }
+          if (!entry?.styleSet) return false
+          lookup.push(entry.styleSet)
+          entries.push(entry)
         }
-        const candidate = { call, name: 'lookup', ...arg.span, lookup }
+        const candidate = { call, name: 'lookup', ...arg.span, lookup, entries }
         dynamic.push(candidate)
         into.push({ kind: 'dynamic', candidate })
         return true
@@ -1855,7 +1927,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         }
         return finish(writeCxBranches(items, leaf, testSource))
       } catch (error) {
-        if (!(error instanceof UnwritableStyleError)) throw error
+        if (!reportable(error)) throw error
         reportComposing({ name: 'cx', start: call.span.start, end: call.span.end }, matched, error)
         return undefined
       }
@@ -1929,6 +2001,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
           insert: composed.insert,
           tables: composed.tables,
           foreign: matched.flatMap((candidate) => candidate.foreign ?? []),
+          imports: matched.flatMap((candidate) => candidate.imports ?? []),
           runtimeArguments: opaque.map(({ index }) => written[index]!),
         })
         for (const pair of composed.together ?? []) runtimeJoins.push({ spans: [], atoms: new Set(pair.split(' ')) })
@@ -1956,7 +2029,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       try {
         return dynamic[0]!.styleMap!.compile(before, after)
       } catch (error) {
-        if (!(error instanceof UnwritableStyleError)) throw error
+        if (!reportable(error)) throw error
         reportComposing(
           { name: 'cx', start: call.span.start, end: call.span.end },
           styleParts.map((part) => part.candidate),
@@ -1974,7 +2047,10 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       !opaque.length &&
       !tests.length &&
       styleParts.length === parts.length &&
-      styleParts.length > 1
+      styleParts.length > 1 &&
+      // Written out, the component's selectors come first, where the element's ran before them: the
+      // product would coerce them in the other order, which an object key's `toString` can observe.
+      (inline === undefined || dynamic.length < 2)
     ) {
       const tables: string[] = []
       const ref = tableRef(tables)
@@ -2001,10 +2077,11 @@ export const foldSource = (options: FoldOptions): FoldResult => {
             tables,
             insert: helper?.insert,
             foreign: styleParts.flatMap(({ candidate }) => candidate.foreign ?? []),
+            imports: styleParts.flatMap(({ candidate }) => candidate.imports ?? []),
           }
         }
       } catch (error) {
-        if (!(error instanceof UnwritableStyleError)) throw error
+        if (!reportable(error)) throw error
         reportComposing(
           { name: 'cx', ...call.span },
           styleParts.map(({ candidate }) => candidate),
@@ -2013,6 +2090,10 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         return undefined
       }
     }
+
+    // A style object's lookup no product writes is what it was before lookups composed: an argument
+    // the fold cannot read, which the others are composed around, or an element is written out with.
+    if (lookups && dynamic.some((candidate) => candidate.lookup)) return compileCx(call, inline, false)
 
     // Opaque classes, combinations beyond the budget and conditional lookups stay runtime joins.
     if (opaque.length > 0 || needsProduct || (dynamic.length > 0 && tests.length > 0)) {
@@ -2081,6 +2162,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         insert: composed.insert,
         tables: composed.tables,
         foreign: matched.flatMap((candidate) => candidate.foreign ?? []),
+        imports: matched.flatMap((candidate) => candidate.imports ?? []),
       })
       for (const pair of composed.together ?? []) runtimeJoins.push({ spans: [], atoms: new Set(pair.split(' ')) })
       return emitted[0]
@@ -2137,6 +2219,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         insert: compiled.usesHelper ? helper.insert : undefined,
         tables,
         foreign: styleParts.flatMap((part) => part.candidate.foreign ?? []),
+        imports: styleParts.flatMap((part) => part.candidate.imports ?? []),
       })
       return emitted[0]
     }
@@ -2167,7 +2250,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       merged = styleCompiler.composeCx(...matched.map((candidate) => candidate.styleSet!))
       compiled = styleCompiler.className(merged)
     } catch (error) {
-      if (!(error instanceof UnwritableStyleError)) throw error
+      if (!reportable(error)) throw error
       reportComposing({ name: 'cx', start: call.span.start, end: call.span.end }, matched, error)
       return emitted[0]
     }
@@ -2195,6 +2278,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       literalClassNames: literalClasses(),
       styleSet: merged,
       foreign: matched.flatMap((candidate) => candidate.foreign ?? []),
+      imports: matched.flatMap((candidate) => candidate.imports ?? []),
     })
     return emitted[0]
   }
@@ -2250,7 +2334,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       if (call.cxArguments.length === 0) return { call, value: '""' }
       const key = `${call.span.start}:${call.span.end}`
       if (sink && options.compoundClasses) {
-        sinks.set(key, { kind: 'element', cxReads: [] })
+        sinks.set(key, { kind: 'element', elementRead: false, cxReads: [] })
         sinkKeys.push(key)
       }
       const tests = new Map<string, string>()
@@ -2504,6 +2588,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     }
     for (const [start, end] of edits) applied.add(start, end)
     for (const dependency of inline.dependencies) foreignDependencies.add(dependency)
+    usedUp.add(inline.name.split('.')[0]!)
     // The class of the element written out is reported where its name was, given one or not, and
     // those its template writes at their spans past the end of the module.
     for (const [index, written] of [root, ...held].entries()) {
@@ -2512,6 +2597,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       const at = index === 0 ? inline.openingName : written!.call.span
       if (candidate) {
         for (const dependency of candidate.foreign ?? []) foreignDependencies.add(dependency)
+        for (const local of candidate.imports ?? []) usedUp.add(local)
         applyInsert(candidate.insert)
         for (const table of candidate.tables ?? []) readTables.add(table)
         // Its atoms are joined with a class the build cannot see. @see FoldResult.joinedClassNames
@@ -2545,6 +2631,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     }
 
     for (const dependency of candidate.foreign ?? []) foreignDependencies.add(dependency)
+    for (const local of candidate.imports ?? []) usedUp.add(local)
 
     // A `token()` call, which becomes the value itself. No class is involved.
     if (candidate.value !== undefined || candidate.missing) {
@@ -2590,7 +2677,12 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     let replacement: string
     // Registered with `cx` unless only an element reads the string, or the call is in a component
     // nothing renders once every element is written out (`inlinedRoots`).
-    const register = !inlinedRoots?.covers(start, end) && !finalStyle(candidate)
+    const final = finalStyle(candidate)
+    const register = !inlinedRoots?.covers(start, end) && !final
+    // A binding only arguments the compiler composes read reaches no element: its class needs no
+    // rule, as a style object's entry a lookup reads is only a key its table is searched by.
+    const sink = final ? sinks.get(`${start}:${end}`) : undefined
+    const reachesNothing = sink?.kind === 'binding' && !sink.elementRead && sink.cxReads.length > 0
     try {
       if (candidate.styleChoice) {
         // A ternary per test, asked where the call asked it and only on the path that reaches it,
@@ -2628,14 +2720,13 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     }
     magic.overwrite(start, end, replacement)
     applied.add(start, end)
-    folded.push({ name, kind: 'class', className, classNames: [...classNames], start, end })
+    folded.push({ name, kind: 'class', className, classNames: reachesNothing ? [] : [...classNames], start, end })
   }
 
   // A direct element read needs the same value as its initializer. Leave every
   // other read (including a component prop) to the actual binding. The bundler
   // can then prove when no consumers of that binding remain across modules.
   if (options.compoundClasses) {
-    const keepImports = new Set<string>()
     for (const { local, elementReads } of analysis.importedStyles) {
       if (!elementReads?.length) continue
       const reads = elementReads.filter(({ start, end }) => !collides(start, end) && !withinDefinition(start, end))
@@ -2650,21 +2741,30 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         throw error
       }
       if (!compounds.has(className)) continue
+      // Where a module the style was read through has no side effects to the bundler, the bare import
+      // left would be dropped, and the module with whatever it imports. The binding read keeps it.
+      if (options.keepsSideEffects && !imported.dependencies.every(options.keepsSideEffects)) continue
       for (const dependency of imported.dependencies) foreignDependencies.add(dependency)
-      keepImports.add(local)
+      usedUp.add(local)
       for (const { start, end } of reads) {
         magic.overwrite(start, end, JSON.stringify(className))
         applied.add(start, end)
-        folded.push({ name: local, kind: 'class', className, classNames: [className], start, end })
+        folded.push({ name: local, kind: 'class', className, classNames: [className], imported: true, start, end })
       }
     }
-    // A TS transform may elide an import whose last value read was folded.
-    // Keep the module's side effects, including through a barrel.
-    if (keepImports.size) {
-      for (const declaration of analysis.imports) {
-        if (declaration.specifiers.some(({ local }) => keepImports.has(local))) {
-          magic.appendLeft(declaration.span.end, `\nimport ${JSON.stringify(declaration.module)};\n`)
-        }
+  }
+
+  // A TS transform elides an import whose last value read an edit took the place of, and the module's
+  // side effects with it — a stylesheet it imports, say. A bare import beside the declaration keeps
+  // them, through a barrel too, wherever the bundler keeps the module.
+  if (usedUp.size) {
+    for (const declaration of analysis.imports) {
+      if (declaration.typeOnly) continue
+      const locals = declaration.specifiers.filter((specifier) => !specifier.typeOnly).map(({ local }) => local)
+      if (declaration.defaultLocal !== undefined) locals.push(declaration.defaultLocal)
+      if (declaration.namespaceLocal !== undefined) locals.push(declaration.namespaceLocal)
+      if (locals.some((local) => usedUp.has(local))) {
+        magic.appendLeft(declaration.span.end, `\nimport ${JSON.stringify(declaration.module)};\n`)
       }
     }
   }
@@ -2787,7 +2887,9 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   const importedNames = [...insertedNames, ...cxImports.map(({ local }) => (local === 'cx' ? 'cx' : `cx as ${local}`))]
   const lastImport = analysis.imports.at(-1)
   if (importedNames.length > 0 && lastImport) {
-    magic.appendLeft(lastImport.span.end, `\nimport { ${importedNames.join(', ')} } from '${COMPILED_RUNTIME_ID}'`)
+    // Ended, as code can follow the last import on its line: a minified module, or
+    // `import { cx } from '…'; export const join = …` written as one line.
+    magic.appendLeft(lastImport.span.end, `\nimport { ${importedNames.join(', ')} } from '${COMPILED_RUNTIME_ID}';`)
   }
 
   /**

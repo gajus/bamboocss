@@ -3,22 +3,50 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import bamboocss from '@bamboocss/vite'
-import { build, type Rollup } from 'vite'
-import { build as build8 } from 'vite8'
+import { build, createBuilder, type InlineConfig, type Rollup } from 'vite'
+import { build as build8, createBuilder as createBuilder8 } from 'vite8'
 import { expect, onTestFinished, test, vi } from 'vitest'
+
+type Output = Array<Rollup.OutputChunk | Rollup.OutputAsset>
+
+/**
+ * `vite build`'s shape: one environment, which `buildApp` announces. Only such a run drops the rules
+ * of an export the bundler removed; a `build()` call announces nothing, and another sharing its
+ * plugins may render what it removed.
+ */
+const buildApp = async (create: typeof createBuilder, config: InlineConfig): Promise<Output> => {
+  let bundle: Rollup.OutputBundle | undefined
+  const capture = {
+    name: 'capture-bundle',
+    generateBundle: {
+      order: 'post' as const,
+      handler(_: unknown, output: Rollup.OutputBundle) {
+        bundle = output
+      },
+    },
+  }
+  const builder = await create({ ...config, plugins: [...(config.plugins ?? []), capture] }, null)
+  await builder.buildApp()
+  return Object.values(bundle!)
+}
+
+const temporaryRoot = () => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'bamboo-exports-')))
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+    rmSync(root, { recursive: true, force: true })
+  })
+  return root
+}
 
 // Exercise the tree shaker as well as the fold. A module can lose its last
 // style reader without losing its own side effects or a sibling's runtime join.
-for (const [version, run] of [
-  [7, build],
-  [8, build8],
+for (const [version, create, run] of [
+  [7, createBuilder, build],
+  [8, createBuilder8 as unknown as typeof createBuilder, build8 as unknown as typeof build],
 ] as const) {
   test(`Vite ${version} keeps only live export registrations and the rules their joins need`, async () => {
-    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'bamboo-exports-')))
-    onTestFinished(() => {
-      vi.unstubAllGlobals()
-      rmSync(root, { recursive: true, force: true })
-    })
+    const root = temporaryRoot()
     const write = (file: string, source: string) => writeFileSync(join(root, file), source)
     write('bamboo.config.mjs', `export default { include: ['./*.ts', './*.tsx'], preflight: false, hash: false }`)
     const css = `import { css } from './styled-system/css'\n`
@@ -70,7 +98,7 @@ for (const [version, run] of [
       export const merge = (extra) => join(live, extra)
     `,
     )
-    const result = (await run({
+    const output = await buildApp(create, {
       root,
       configFile: false,
       logLevel: 'silent',
@@ -82,8 +110,7 @@ for (const [version, run] of [
         minify: false,
         lib: { entry: join(root, 'entry.tsx'), formats: ['es'], fileName: 'entry' },
       },
-    })) as Rollup.RollupOutput[]
-    const output = result[0]!.output
+    })
     const sheet = output.map((part) => (part.type === 'asset' ? part.source : '')).join('')
     const js = output.map((part) => (part.type === 'chunk' ? part.code : '')).join('')
     const registered = new Map<string, string[]>()
@@ -134,4 +161,58 @@ for (const [version, run] of [
     expect(merged).toContain(entry.override)
     for (const atom of merged) expect(sheet).toContain(`.${atom.replaceAll(/[^\w-]/g, (c) => '\\' + c)}`)
   }, 60_000)
+
+  // A framework building its client and then its server with `build()`, sharing one plugin instance,
+  // as Nuxt 4 does: the first announces nothing, so it keeps the rules of every export. The second
+  // may render one the first removed, and failed the build where the first had dropped them. A
+  // client writing an SSR manifest has its server built apart, where no guard sees what it renders.
+  for (const [shape, second] of [
+    ['a second build() sharing its plugins', 'ssr'],
+    ['a vite build writing an SSR manifest', 'manifest'],
+  ] as const) {
+    test(`Vite ${version} keeps every export's rules for ${shape}`, async () => {
+      const root = temporaryRoot()
+      const write = (file: string, source: string) => writeFileSync(join(root, file), source)
+      write('bamboo.config.mjs', `export default { include: ['./*.ts', './*.tsx'], preflight: false, hash: false }`)
+      write(
+        'styles.ts',
+        `import { css } from './styled-system/css'
+        export const unused = css({ width: '[123.81px]', height: '[456.81px]' })
+        export const card = css({ width: '[123.82px]', height: '[456.82px]' })`,
+      )
+      write(
+        'entry.tsx',
+        `/** @jsx h */
+        import 'virtual:bamboo.css'
+        import { card } from './styles'
+        const h = (_, props) => props.className
+        export const element = () => <div className={card} />`,
+      )
+      write('server.ts', `export const render = () => 'server'`)
+      const plugins = [bamboocss({ cwd: root, reportSummary: false })] as never
+      const config = (entry: string, ssr: boolean): InlineConfig => ({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        ...(version === 8 ? { oxc: { jsx: { runtime: 'classic' as const, pragma: 'h' } } } : {}),
+        css: { postcss: { plugins: [] } },
+        plugins,
+        build: {
+          write: false,
+          minify: false,
+          ssr: ssr ? join(root, entry) : undefined,
+          ssrManifest: second === 'manifest' && !ssr,
+          rollupOptions: { input: join(root, entry), preserveEntrySignatures: 'exports-only' },
+        },
+      })
+      const client =
+        second === 'manifest'
+          ? await buildApp(create, config('entry.tsx', false))
+          : ((await run(config('entry.tsx', false))) as Rollup.RollupOutput).output
+      const sheet = client.map((part) => (part.type === 'asset' ? String(part.source) : '')).join('')
+      expect(sheet).toContain('123.81px')
+      expect(sheet).toContain('456.82px')
+      if (second === 'ssr') await expect(run(config('server.ts', true))).resolves.toBeDefined()
+    }, 60_000)
+  }
 }

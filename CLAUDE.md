@@ -137,23 +137,39 @@ write atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each comp
 cascade oracle, and the runtime merge against merging the atoms.
 
 **A local style object can be read one property at a time.** For `const styles = { card: css(…), row: stack(…) }`, the
-native fold follows `styles.card` and `styles['row']` like separate bindings in a production build. Each property keeps
-its own registration if a runtime join or component can read it. An export, alias, write or possible receiver call
+native fold follows `styles.card` and `styles['row']` like separate bindings in a production build, naming a numeric key
+as JavaScript does (`1e21` is `'1e+21'`). Each property keeps its own registration if a runtime join or component can
+read it. An export, alias, write, dynamic lookup other than a direct `cx()` argument or possible receiver call
 invalidates the proof for the whole object.
 
 **Small dynamic joins can select a precompiled class.** For a direct `cx(base, styles[key])` argument, every property
 must be a style call. The original property read selects a style, with an empty choice for a missing key. Two recipe
 calls can also select a combined class, each walking its own decision table in argument order. In production with
 compound classes, `packages/vite/src/compose-lookups.ts` precomputes at most `MAX_CX_COMBINATIONS` results, respecting
-`maxRecipeStates`. Larger joins and joins with opaque or conditional arguments keep runtime composition.
+`maxRecipeStates`. A lookup no product covers — beside an opaque or conditional argument, past the budget, or in the
+class of an element written out beside a second selector, whose product would coerce the component's selectors first —
+is an argument the fold cannot read, and `compileCx` composes the others around it as it did before lookups composed.
+Larger joins of recipes keep runtime composition. An entry only composed lookups read reaches no element, and its class
+is reported nowhere, so the sheet gives it no rule (`FoldSink`, kind 2). `cx.bind`, `cx.call` and `cx.apply` are no
+joins: their first argument is `this`, and they run as written.
 
 **A style exported as a single compound can carry its registration in its initializer.** The native analysis identifies
 direct `export const` styles with no local reads. Only when no other expression in that module writes the same compound
 can the bundler discard its registration with the export. A named import read directly by an intrinsic JSX element can
-become its exact class literal, with the same dependencies a composed `cx()` records. Other consumers still read the
-binding. In a single-output build the stylesheet can also drop the export's contribution when the bundler confirms
-removal. Watches, shared sheets and cached transforms keep it. `sandbox/runtime-perf/__tests__/exported-styles.test.ts`
-exercises both bundlers.
+become its exact class literal, with the same dependencies a composed `cx()` records. Intrinsic is a tag every JSX
+runtime writes as an element: Vue's resolves a lowercase one it does not know, `<ds-button>`, to a component, so only
+the HTML and SVG tags it knows count (`ELEMENT_TAGS` in `sink.rs`), for a local style's registration too. Such a read
+compiles nothing in the module making it (`FoldedCall.imported`), which may lie outside `include`. It is not made where
+a module the style was read through has no side effects to the bundler (`sideEffects` in its package,
+`packages/vite/src/side-effects.ts`, which takes a glob in a list to name nothing rather than load Vite's matcher on the
+transform path): all that is left of the import is a bare one, which the bundler drops with everything that module
+imports, a stylesheet among them. Each import an edit took the last value read of — a composed style, an element's read,
+a component written out — is given that bare import, since a TS transform elides the import otherwise. Other consumers
+still read the binding. In a single-output build the stylesheet can also drop the export's contribution when the bundler
+confirms removal, but only in a run that announced one environment through `buildApp`, as `vite build` does, and writes
+no SSR manifest: two `build()` calls sharing a plugin, as a framework building a client and then a server makes, and a
+server built apart can render what the first removed. Watches, shared sheets and cached transforms keep it.
+`sandbox/runtime-perf/__tests__/exported-styles.test.ts` exercises both bundlers.
 
 **A build writes out a component that only styles an element where it is used** (`inlineComponents`). The native
 analysis reads each JSX element's component, in the module or across imports, re-exports and default exports
@@ -370,6 +386,7 @@ Perf-sensitive code has Vitest benchmarks in `{packages,sandbox}/*/__tests__/**/
 | `vite/fold`                                     | native analysis per module, and the JS fold on top of it        |
 | `vite/recipe-lookup`                            | a compiled recipe lookup per call: `cvaMap`, `cvaJoin`, tables  |
 | `vite/output-pass`                              | the early output pass: pruning, naming and splitting a sheet    |
+| `vite/output-projection`                        | the same pass dropping the rules of exports the bundler removed |
 
 Nothing measures what the compiled output costs to _render_. `sandbox/runtime-perf/render.bench.ts` did, and went with
 `13ce729fc` — it drove the old `foldSource` signature over fixtures that commit deleted. Compilation now runs on every

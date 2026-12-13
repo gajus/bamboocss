@@ -447,11 +447,16 @@ export const lowerRecipeCall = (
    * Nothing reading it changes it.
    */
   let alone: CompiledStyleMap | undefined
+  /** What `choices` gives, kept for the same reason: each walks every state of the recipe. */
+  let chosen: ReturnType<DynamicStyleMap['choices']> | null = null
   const map: DynamicStyleMap = {
     outputKind: wholeSlots ? 'slots' : 'class',
     choices() {
-      const choices = !wholeSlots && lookups.choices(slot)
-      return choices ? { ...choices, expressions } : undefined
+      if (chosen === null) {
+        const choices = !wholeSlots && lookups.choices(slot)
+        chosen = choices ? { ...choices, expressions } : undefined
+      }
+      return chosen
     },
     compile(before = [], after = []) {
       if (before.length > 0 || after.length > 0) return compile(before, after)

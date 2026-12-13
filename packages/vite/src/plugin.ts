@@ -17,6 +17,7 @@ import { MAX_CX_COMBINATIONS } from './combinations'
 import { compoundLostIn, parseCompoundEntry } from './compound-class'
 import type { FoldResult, SkipReason, SkippedCall } from './fold'
 import { loadCssOutputModule, loadFoldModule, loadNodeModule } from './lazy-modules'
+import { createSideEffectsCheck } from './side-effects'
 import type { StaticStyleSetCompiler } from './style-set'
 import {
   commitWrittenSheets,
@@ -660,6 +661,9 @@ const literalOnly = (folded: FoldResult['folded']) => {
   }
   return [...literal].filter((className) => !named.has(className)).sort()
 }
+
+/** No module keeps its side effects: what a plugin nothing configured assumes. @see FoldOptions.keepsSideEffects */
+const keepsNone = () => false
 
 const formatSkipped = (id: string, skipped: SkippedCall[], root: string) => {
   const counts = new Map<string, number>()
@@ -2020,12 +2024,19 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
    * Subtract only that module's contribution, so an element in another module which
    * wrote the same compound, or a join needing the same atoms, still has its rules.
    * A watch, a shared sheet or several outputs can have other live consumers.
+   *
+   * So can a run that has not said it builds one environment only, as `vite build` says through
+   * `buildApp`: two `build()` calls sharing this plugin, as a framework building its client and
+   * then its server makes, announce nothing, and the second can render what the first dropped. So
+   * can a server built apart, by `vite build --ssr`, which no guard here sees: a client build
+   * writing an SSR manifest for one keeps every export's rules.
    */
   const renderedState = (state: EnvironmentTransformState, removedExport: (id: string, binding: string) => boolean) => {
     if (
       watching ||
+      ssrManifest ||
       staticSession.participatingEnvironments.size > 1 ||
-      (staticSession.expectedEnvironments?.size ?? 0) > 1
+      staticSession.expectedEnvironments?.size !== 1
     )
       return state
     let projected: EnvironmentTransformState | undefined
@@ -2561,6 +2572,13 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
    * them reads once. @see BambooVitePluginOptions.inlineComponents
    */
   let solidJsx: boolean | undefined
+  /**
+   * The build writes an SSR manifest: what a client build does whose server bundle another
+   * `vite build --ssr` makes, apart from it, rendering what this one cannot see.
+   */
+  let ssrManifest = false
+  /** @see FoldOptions.keepsSideEffects — for the build's own `treeshake`, as `configResolved` reads it. */
+  let keepsSideEffects: ((file: string) => boolean) | undefined
   /** Said once per plugin instance: `configResolved` runs for each environment of a build. */
   let solidOrderWarned = false
   let defaultEmitAssets = true
@@ -2665,6 +2683,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       // Nor where `pruneCss` is off: the output pass that gives a compound its rules is the one it
       // turns off, and it is the way out of a sheet pruned before a later environment compiled.
       compoundClasses: writeCompounds,
+      keepsSideEffects: writeCompounds ? (keepsSideEffects ?? keepsNone) : undefined,
     })
     const dependencies = result.dependencies.filter((dependency) => !isGeneratedOutput(dependency, ctx!))
     return dependencies.length === result.dependencies.length ? result : { ...result, dependencies }
@@ -2856,6 +2875,11 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     configResolved(config) {
       command = config.command
       const names = (config.plugins ?? []).map((plugin) => plugin?.name ?? '')
+      const build = config.build as
+        | { rollupOptions?: { treeshake?: unknown }; rolldownOptions?: { treeshake?: unknown }; ssrManifest?: unknown }
+        | undefined
+      keepsSideEffects = createSideEffectsCheck(build?.rolldownOptions?.treeshake ?? build?.rollupOptions?.treeshake)
+      ssrManifest = Boolean(build?.ssrManifest)
       vueJsx = names.includes('vite:vue-jsx')
       // React's plugins (`vite:react-babel`, `vite:react-swc`) and Preact's name it.
       solidJsx = names.includes('solid') ? !names.some((name) => /react/i.test(name)) : undefined
@@ -3561,14 +3585,18 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       })
     }
 
+    // A read of another module's exported style compiles nothing here: the class has its rules
+    // through that module's atoms, so it is no call to count and leaves this module outside the
+    // extraction graph — a story or decorator outside `include` may read one. @see FoldedCall.imported
+    const compiledHere = result.folded.filter((entry) => !entry.imported)
     const artifact: TransformArtifactPayload = {
       version: TRANSFORM_ARTIFACT_VERSION,
       moduleId: id,
       file: filePath,
-      folded: result.folded.length,
+      folded: compiledHere.length,
       skipped: [...skippedHere],
       survivors: survivorsHere,
-      transformedFile: result.folded.some((entry) => entry.kind === 'class' || entry.kind === 'slots'),
+      transformedFile: compiledHere.some((entry) => entry.kind === 'class' || entry.kind === 'slots'),
       classNames: [...new Set(result.folded.flatMap((entry) => entry.classNames))],
       literalClassNames: literalOnly(result.folded),
       joinedClassNames: result.joinedClassNames ?? [],
@@ -3628,7 +3656,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       return hasModuleGraph ? { code, map: null, meta } : null
     }
 
-    logger.debug('vite:transform', `Compiled ${result.folded.length} call(s) in ${filePath}`)
+    logger.debug('vite:transform', `Compiled ${compiledHere.length} call(s) in ${filePath}`)
 
     return { code: result.code, map: result.map, meta }
   }

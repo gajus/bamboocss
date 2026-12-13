@@ -233,3 +233,98 @@ describe('cx over finite lookups', () => {
     expect(mergeable).toHaveLength(1)
   })
 })
+
+describe('a lookup no product composes', () => {
+  test('is composed around, as an argument the fold cannot read', () => {
+    const { code, pick, expand, runtime, css } = compile(
+      dictionary +
+        `
+      const other = css({ color: 'blue.500' })
+      export const pick = (open, key) => cx(base, open && other, tones[key])
+    `,
+    )
+    // As before a lookup composed: the others are written out, and the lookup joined at runtime.
+    expect(code).toContain(', tones[key])')
+    expect(code).not.toContain('cx(base,')
+    for (const open of [false, true]) {
+      for (const key of ['quiet', 'loud', 'missing']) {
+        const tone =
+          key === 'quiet'
+            ? css({ color: 'gray.500', gap: '2' })
+            : key === 'loud'
+              ? css({ color: 'red.500', gap: '4' })
+              : ''
+        const expected = runtime.cx(
+          css({ display: 'flex', color: 'gray.700' }),
+          open && css({ color: 'blue.500' }),
+          tone,
+        )
+        expect(expand(pick(open, key))).toEqual(expand(expected))
+      }
+    }
+  })
+
+  test('reports an entry it cannot write once, at the entry', () => {
+    const result = createFoldFixture().foldCompound(
+      head +
+        `
+      const base = css({ display: 'flex' })
+      const tones = { quiet: css({ color: 'gray.500' }), loud: css({ color: '' }) }
+      export const A = key => <div className={cx(base, tones[key])} />`,
+    )
+    expect(result.skipped.map(({ name, reason }) => `${name}: ${reason}`)).toEqual(['css: empty-value'])
+  })
+
+  test('reports an entry written in a retired form at the entry, with its fix', () => {
+    const result = createFoldFixture().foldCompound(
+      head +
+        `
+      const base = css({ display: 'flex' })
+      const tones = { quiet: css({ color: '{colors.red.300}' }), loud: css({ color: 'red.500' }) }
+      export const A = key => <div className={cx(base, tones[key])} />`,
+    )
+    expect(result.skipped.map(({ name, reason }) => `${name}: ${reason}`)).toEqual(['css: dynamic'])
+    expect(result.skipped[0]!.detail).toContain('token(colors.red.300)')
+  })
+
+  test.each(['bind', 'call', 'apply'])('leaves cx.%s to the runtime', (method) => {
+    const args = method === 'apply' ? `null, [base, tones[key]]` : `null, base, tones[key]`
+    const { code } = createFoldFixture().foldCompound(
+      head +
+        dictionary +
+        `
+      export const A = key => <div className={cx.${method}(${args})} />
+      export const B = () => <div className={cx.${method}(${method === 'apply' ? 'null, [base]' : 'null, base'})} />`,
+    )
+    expect(code).toContain(`cx.${method}(${args})`)
+    expect(code).toContain(`cx.${method}(${method === 'apply' ? 'null, [base]' : 'null, base'})`)
+  })
+
+  test('reads a numeric key as JavaScript names it', () => {
+    const { pick, expand, runtime, css } = compile(`
+      const tones = { 1e21: css({ color: 'red.500' }), 2: css({ color: 'blue.500' }) }
+      export const pick = (key) => cx(css({ padding: '4' }), tones[key], tones['1e+21'])
+    `)
+    const red = css({ color: 'red.500' })
+    expect(expand(pick('2'))).toEqual(expand(runtime.cx(css({ padding: '4' }), css({ color: 'blue.500' }), red)))
+    expect(expand(pick('1e+21'))).toEqual(expand(runtime.cx(css({ padding: '4' }), red, red)))
+  })
+
+  test('gives an entry only a composed lookup reads no class of its own', () => {
+    const { code, compounds, classNames } = (() => {
+      const result = createFoldFixture().foldCompound(
+        head +
+          dictionary +
+          `
+        export const A = key => <div className={cx(base, tones[key])} />`,
+      )
+      return { ...result, classNames: result.folded.flatMap((entry) => entry.classNames) }
+    })()
+    const entries = [...code.matchAll(/(quiet|loud): "([^"]+)"/g)].map(([, , name]) => name!)
+    expect(entries).toHaveLength(2)
+    for (const name of entries) {
+      expect(classNames).not.toContain(name)
+      expect(compounds?.map((entry) => parseCompoundEntry(entry).name)).not.toContain(name)
+    }
+  })
+})

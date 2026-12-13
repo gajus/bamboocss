@@ -220,7 +220,7 @@ export const literal = [${rows.map((row) => `badge(${literalSelection(names, row
   // Its own helper rather than `cvaMap`'s branch: V8 keeps one record of what a function calls, and a
   // `cvaMap` that ran segments took the join with it wherever it was inlined, every table lookup too.
   test('calls cvaJoin for them, imported from the compiled runtime', () => {
-    expect(result.code).toMatch(/^import \{[^}]*\bcvaJoin\b[^}]*\} from 'virtual:bamboo\/compiled'$/m)
+    expect(result.code).toMatch(/^import \{[^}]*\bcvaJoin\b[^}]*\} from 'virtual:bamboo\/compiled';$/m)
     expect(code).toMatch(/=> cvaJoin\(\[size, tone, shape\], __bambooLookup\d+\)/)
     expect(code).not.toMatch(/\bcvaMap\(/)
   })

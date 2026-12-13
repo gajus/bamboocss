@@ -193,6 +193,72 @@ export const C = () => read(item)`
   })
 })
 
+describe('an exported style an element reads', () => {
+  const source = `export const card = css({ color: 'red', padding: '4' })\n`
+  const setup = () => {
+    const { fixture, registered } = foldCompound(source)
+    fixture.addFiles({
+      'app/src/styles.ts': head + source,
+      'app/src/barrel.ts': "export { card as tile } from './styles'",
+    })
+    return { fixture, name: [...registered][0]! }
+  }
+
+  test('is written only where the tag is an element under every JSX runtime', () => {
+    const { fixture, name } = setup()
+    const result = fixture.foldCompound(`import { tile } from './barrel'
+export const A = () => <div className={tile}><svg className={tile}><circle className={tile}/></svg><ds-button className={tile}/><my_widget className={tile}/></div>`)
+    // Vue's JSX resolves a lowercase tag it does not know as an HTML or SVG tag to a component.
+    expect(result.code).toContain(
+      `<div className={"${name}"}><svg className={"${name}"}><circle className={"${name}"}/></svg><ds-button className={tile}/><my_widget className={tile}/></div>`,
+    )
+  })
+
+  test('is no compiled call of the module reading it', () => {
+    const { fixture } = setup()
+    const result = fixture.foldCompound(`import { tile } from './barrel'
+export const A = () => <div className={tile} />`)
+    expect(result.folded.map((entry) => entry.imported)).toEqual([true])
+  })
+
+  test('keeps its binding read where a module it was read through has no side effects', () => {
+    const { fixture, name } = setup()
+    const input = `import { tile } from './barrel'
+export const A = () => <div className={tile} />`
+    const barrel = fixture.foldCompound(input, undefined, { keepsSideEffects: (file) => !file.endsWith('barrel.ts') })
+    expect(barrel.code).toBe(input)
+    expect(barrel.folded).toEqual([])
+    const kept = fixture.foldCompound(input, undefined, { keepsSideEffects: () => true })
+    expect(kept.code).toContain(`<div className={"${name}"} />`)
+    expect(kept.code).toContain(`import "./barrel";`)
+  })
+})
+
+describe('an import an edit took the last value read of', () => {
+  test('is kept for its side effects where a cx() composed it', () => {
+    const { fixture } = foldCompound('')
+    fixture.addFiles({ 'app/src/styles.ts': head + `export const card = css({ color: 'red', padding: '4' })\n` })
+    const result = fixture.foldCompound(`${head}import { card } from './styles'
+export const A = () => <div className={cx(card, css({ margin: '2' }))} />`)
+    expect(result.code).not.toContain('cx(card')
+    expect(result.code).toContain(`import { card } from './styles'\nimport "./styles";`)
+  })
+
+  test('is kept where an element written out named a default import, and not for a type', () => {
+    const fixture = createFoldFixture()
+    fixture.addFiles({
+      'app/src/side-button.tsx': `${head}export default function Button({ children }) { return <button className={css({ color: 'blue' })}>{children}</button> }\n`,
+      'app/src/side-types.ts': `export type Tone = 'quiet'\n`,
+    })
+    const result = fixture.foldInline(`import Button from './side-button'
+import type { Tone } from './side-types'
+export const A = (tone: Tone) => <div><Button>{tone}</Button></div>`)
+    expect(result.code).toContain('<button className=')
+    expect(result.code).toContain(`import Button from './side-button'\nimport "./side-button";`)
+    expect(result.code).not.toContain(`import "./side-types";`)
+  })
+})
+
 describe('which class strings are written as compounds', () => {
   test('a style written as the className of an element', () => {
     const { code, compounds, registered } = foldCompound(

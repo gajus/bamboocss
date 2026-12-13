@@ -27,6 +27,10 @@ export const composeLookups = <T extends Part>(
   const axes: Dict[][] = []
   const selectors: string[] = []
   const limit = Math.min(maxStates ?? MAX_CX_COMBINATIONS, MAX_CX_COMBINATIONS)
+  // A dictionary's states are known without walking anything: over the budget, no recipe's are walked.
+  let lookupStates = 1
+  for (const part of parts) if (part.lookup) lookupStates *= part.lookup.length + 1
+  if (lookupStates > limit) return undefined
   let states = 1
   for (const part of parts) {
     if (part.styleSet) {

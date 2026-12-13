@@ -10,7 +10,7 @@ import { createFoldFixture } from './fixture'
  * by another release or for its own config, holds a `cx` that reads none of them as atoms. The
  * module's binding is rebound to `virtual:bamboo/compiled`, so every read of it follows.
  */
-const fromPlugin = (names: string) => `import { ${names} } from '${COMPILED_RUNTIME_ID}'`
+const fromPlugin = (names: string) => `import { ${names} } from '${COMPILED_RUNTIME_ID}';`
 
 describe('cx in a compiled module', () => {
   test('is bound to the plugin’s, under the name the module gave it', () => {
@@ -129,5 +129,16 @@ describe('cx in a compiled module', () => {
     expect(first.code).toContain(fromPlugin('cx as merge'))
     expect(second.code).toBe(first.code)
     expect(second.map).toBeNull()
+  })
+})
+
+describe('the runtime import', () => {
+  test('ends its statement, so code on the line after the last import stays its own', () => {
+    const { foldCompound } = createFoldFixture()
+    const result = foldCompound(
+      `import { cx } from 'styled-system/css'; export const join = (a, b) => cx(a, b); export const x = 1\n`,
+    )
+    expect(result.code).toContain(`${fromPlugin('cx')} export const join`)
+    expect(() => new Function(result.code.replaceAll(/^import .*?;/gm, '').replaceAll('export ', ''))).not.toThrow()
   })
 })

@@ -734,6 +734,9 @@ const analyze = (code: string, filePath = nextPath(), compoundClasses = false) =
 
 const parseOnly = (code: string) => analyze(code)
 
+/** The analysis a production build asks for: the control for a fold writing compound classes. */
+const analyzeCompound = (code: string) => analyze(code, nextPath(), true)
+
 /** The analysis a production build asks for, writing out components that only style an element. */
 const analyzeInline = (code: string, filePath = nextPath(), solid?: boolean) =>
   ctx.compileModules([{ filename: filePath, source: code }], {
@@ -910,6 +913,11 @@ describe('per-module transform cost', () => {
     parseAndFold(CX_MODULE)
   })
 
+  // The control for the one below: a production build's analysis also finds the sinks.
+  bench('analyze only, compound classes (cx module)', () => {
+    analyzeCompound(CX_MODULE)
+  })
+
   bench('analyze + fold, compound classes (cx module)', () => {
     parseAndFoldCompound(CX_MODULE)
   })
@@ -919,8 +927,16 @@ describe('per-module transform cost', () => {
     parseAndFold(CX_IMPORTED_MODULE)
   })
 
+  bench('analyze only (recipe pair)', () => {
+    analyzeCompound(RECIPE_JOIN)
+  })
+
   bench('analyze + fold (recipe pair)', () => {
     parseAndFoldCompound(RECIPE_JOIN)
+  })
+
+  bench('analyze only (dynamic style key)', () => {
+    analyzeCompound(OBJECT_JOIN)
   })
 
   bench('analyze + fold (dynamic style key)', () => {
@@ -928,7 +944,7 @@ describe('per-module transform cost', () => {
   })
 
   bench('analyze only (six style objects)', () => {
-    analyze(STYLE_OBJECTS, nextPath(), true)
+    analyzeCompound(STYLE_OBJECTS)
   })
 
   bench('analyze + fold (six style objects)', () => {
@@ -936,7 +952,7 @@ describe('per-module transform cost', () => {
   })
 
   bench('analyze only (exported styles)', () => {
-    parseOnly(CX_STYLES_MODULE)
+    analyzeCompound(CX_STYLES_MODULE)
   })
 
   bench('analyze + fold (exported styles)', () => {
@@ -944,7 +960,7 @@ describe('per-module transform cost', () => {
   })
 
   bench('analyze only (36 elements reading imported styles)', () => {
-    parseOnly(ELEMENT_IMPORTS)
+    analyzeCompound(ELEMENT_IMPORTS)
   })
 
   bench('analyze + fold (36 elements reading imported styles)', () => {

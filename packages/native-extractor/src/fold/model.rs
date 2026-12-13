@@ -509,13 +509,18 @@ pub struct FoldAnalysis {
 /// `cx()` composing it is left to the runtime. @see `sink.rs`
 ///
 /// Crossed into JavaScript as JSON, `[start, end, kind, ...reads]` (`FoldAnalysis::sinks`): one
-/// object per sink, set field by field across the boundary, cost the analysis a tenth more.
+/// object per sink, set field by field across the boundary, cost the analysis a tenth more. `kind`
+/// is 0 for an element's, 1 for a binding an element reads as written, 2 for one no element does.
 pub struct FoldSink {
     /// The call.
     pub span: FoldSpan,
     /// `false`: the call is the `className` of an intrinsic element, or text joined into one.
     /// `true`: it initialises a local module-scope `const` or one of its static properties.
     pub binding: bool,
+    /// For a binding: an element reads it as written, so its string reaches the page. Where none
+    /// does, and the compiler composes every `cx()` that reads it, the string reaches nothing: a
+    /// style object's entry a lookup reads is a key its table is searched by, and no more.
+    pub element_read: bool,
     /// For a binding: the reads of it that are arguments a `cx()` composes rather than an element's
     /// class. Each reads the binding's string at runtime unless the compiler composes that `cx()`.
     pub cx_reads: Vec<FoldSpan>,
@@ -527,7 +532,12 @@ impl serde::Serialize for FoldSink {
         let mut sequence = serializer.serialize_seq(Some(3 + self.cx_reads.len() * 2))?;
         sequence.serialize_element(&self.span.start)?;
         sequence.serialize_element(&self.span.end)?;
-        sequence.serialize_element(&u8::from(self.binding))?;
+        let kind: u8 = match (self.binding, self.element_read) {
+            (false, _) => 0,
+            (true, true) => 1,
+            (true, false) => 2,
+        };
+        sequence.serialize_element(&kind)?;
         for read in &self.cx_reads {
             sequence.serialize_element(&read.start)?;
             sequence.serialize_element(&read.end)?;

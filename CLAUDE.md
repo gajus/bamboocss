@@ -138,8 +138,14 @@ cascade oracle, and the runtime merge against merging the atoms.
 
 **A local style object can be read one property at a time.** For `const styles = { card: css(…), row: stack(…) }`, the
 native fold follows `styles.card` and `styles['row']` like separate bindings in a production build. Each property keeps
-its own registration if a runtime join or component can read it. An export, alias, write, dynamic lookup or possible
-receiver call invalidates the proof for the whole object.
+its own registration if a runtime join or component can read it. An export, alias, write or possible receiver call
+invalidates the proof for the whole object.
+
+**Small dynamic joins can select a precompiled class.** For a direct `cx(base, styles[key])` argument, every property
+must be a style call. The original property read selects a style, with an empty choice for a missing key. Two recipe
+calls can also select a combined class, each walking its own decision table in argument order. In production with
+compound classes, `packages/vite/src/compose-lookups.ts` precomputes at most `MAX_CX_COMBINATIONS` results, respecting
+`maxRecipeStates`. Larger joins and joins with opaque or conditional arguments keep runtime composition.
 
 **A style exported as a single compound can carry its registration in its initializer.** The native analysis identifies
 direct `export const` styles with no local reads. Only when no other expression in that module writes the same compound

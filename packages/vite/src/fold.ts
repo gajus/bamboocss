@@ -30,6 +30,7 @@ import {
 } from './fold-recipe'
 import { MAX_CX_COMBINATIONS } from './combinations'
 import { COMPILED_RUNTIME_ID } from './compiled-runtime'
+import { composeLookups } from './compose-lookups'
 import { compoundClassName, compoundEntry, isAtomClassName } from './compound-class'
 import { createRuntimeToken, createRuntimeTokenValue } from './runtime-css'
 import type { StaticStyleSetCompiler } from './style-set'
@@ -1018,6 +1019,8 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     literalClassNames?: string[]
     /** A finite runtime recipe lookup, intentionally unallocated until semantic `cx()`. */
     styleMap?: DynamicStyleMap
+    /** A closed local dictionary read by a computed property in this join. */
+    lookup?: Dict[]
     /** Local name of the generated map helper, when the import was aliased. */
     mapHelperName?: string
     /** Set once an enclosing semantic composition owns this candidate. */
@@ -1571,6 +1574,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         for (const element of arg.elements ?? []) read(element)
         return
       }
+      if (arg.lookup) spans.push(...arg.lookup)
       if (arg.kind !== 'binding') return
       const imported = arg.binding === undefined ? undefined : importedStyleSet(arg.binding)
       if (!imported) {
@@ -1654,6 +1658,18 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         tests.push(arg.test)
         const condition = arg.condition === undefined ? undefined : conditions[arg.condition]
         into.push({ kind: 'branch', test: arg.test, condition, then, otherwise })
+        return true
+      }
+      if (arg.lookup && !arg.readsBamboo && !copiesCompiledCode(arg.span)) {
+        const lookup: Dict[] = []
+        for (const definition of arg.lookup) {
+          const style = byRange.get(`${definition.start}:${definition.end}`)?.styleSet
+          if (!style) return false
+          lookup.push(style)
+        }
+        const candidate = { call, name: 'lookup', ...arg.span, lookup }
+        dynamic.push(candidate)
+        into.push({ kind: 'dynamic', candidate })
         return true
       }
       const candidate = byRange.get(`${arg.span.start}:${arg.span.end}`)
@@ -1950,12 +1966,58 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       }
     }
 
-    // Two runtime maps cannot be reduced to a single lookup, so more than one declines the
-    // call — as does one beside a condition, whose answers would each need a lookup of their
-    // own. It is the *mix* of compiled atoms and an opaque class that is worth a separate word.
-    if (opaque.length > 0 || dynamic.length > 1 || (dynamic.length > 0 && tests.length > 0)) {
+    // A single recipe with static neighbours has its own, more compact lowering below.
+    const needsProduct = dynamic.length > 1 || dynamic[0]?.lookup !== undefined
+    if (
+      needsProduct &&
+      options.compoundClasses &&
+      !opaque.length &&
+      !tests.length &&
+      styleParts.length === parts.length &&
+      styleParts.length > 1
+    ) {
+      const tables: string[] = []
+      const ref = tableRef(tables)
+      const helper = dynamic.find((candidate) => candidate.styleMap)
+      try {
+        const joined = composeLookups(
+          styleParts.map(({ candidate }) => candidate),
+          styleCompiler,
+          maxRecipeStates,
+          (classes) => compound(classes),
+          (leaves) => compoundLeaves(leaves, undefined, !finalCall(call.span)),
+          (candidate) => code.slice(candidate.start, candidate.end),
+          ref,
+        )
+        if (joined) {
+          for (const candidate of dynamic) candidate.subsumed = true
+          return {
+            call,
+            name: 'cx',
+            ...call.span,
+            className: '',
+            classNames: joined.classNames,
+            replacement: call.statementStart && tablesAt === undefined ? `void 0, ${joined.source}` : joined.source,
+            tables,
+            insert: helper?.insert,
+            foreign: styleParts.flatMap(({ candidate }) => candidate.foreign ?? []),
+          }
+        }
+      } catch (error) {
+        if (!(error instanceof UnwritableStyleError)) throw error
+        reportComposing(
+          { name: 'cx', ...call.span },
+          styleParts.map(({ candidate }) => candidate),
+          error,
+        )
+        return undefined
+      }
+    }
+
+    // Opaque classes, combinations beyond the budget and conditional lookups stay runtime joins.
+    if (opaque.length > 0 || needsProduct || (dynamic.length > 0 && tests.length > 0)) {
       const composesStyleSet = (arg: FoldCxArgument): boolean => {
-        if (arg.kind === 'binding') return true
+        if (arg.kind === 'binding' || arg.lookup) return true
         const candidate = byRange.get(`${arg.span.start}:${arg.span.end}`)
         if (
           candidate?.styleSet ||

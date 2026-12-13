@@ -341,6 +341,22 @@ export const forwarded${index} = (active, className) => cx(base${index}, active 
 ).join('')}
 `
 
+// A pair of independent recipes and a style dictionary, both overriding earlier declarations.
+const RECIPE_JOIN = `
+import { cva, cx } from 'styled-system/css'
+const badge = cva({ base: { color: 'gray.700' }, variants: { tone: {
+  quiet: { color: 'gray.500' }, loud: { color: 'red.500' }
+} } })
+const chip = cva({ variants: { size: { sm: { padding: '2' }, md: { padding: '4', color: 'blue.500' } } } })
+export const Badge = ({ tone, size }) => <div className={cx(badge({ tone }), chip({ size }))} />
+`
+const OBJECT_JOIN = `
+import { css, cx } from 'styled-system/css'
+const base = css({ display: 'flex', padding: '4', color: 'gray.700' })
+const tones = { quiet: css({ color: 'gray.500', gap: '2' }), loud: css({ color: 'red.500', gap: '4' }) }
+export const Badge = ({ tone }) => <div className={cx(base, tones[tone])} />
+`
+
 // Six local style objects, each with a direct element read and a conditional join.
 const STYLE_OBJECTS = `
 import { css, cx } from 'styled-system/css'
@@ -901,6 +917,14 @@ describe('per-module transform cost', () => {
   // Read against the pair above: the same calls, with every binding imported from another module.
   bench('analyze + fold (cx module, imported bindings)', () => {
     parseAndFold(CX_IMPORTED_MODULE)
+  })
+
+  bench('analyze + fold (recipe pair)', () => {
+    parseAndFoldCompound(RECIPE_JOIN)
+  })
+
+  bench('analyze + fold (dynamic style key)', () => {
+    parseAndFoldCompound(OBJECT_JOIN)
   })
 
   bench('analyze only (six style objects)', () => {

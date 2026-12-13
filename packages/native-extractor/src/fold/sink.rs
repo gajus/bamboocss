@@ -204,6 +204,7 @@ pub(super) fn class_sink(
 #[derive(Default)]
 pub(super) struct StyleProperties {
     pub reads: HashMap<Span, FoldSpan>,
+    pub lookups: HashMap<Span, Vec<FoldSpan>>,
     by_call: HashMap<Span, Vec<NodeId>>,
 }
 
@@ -238,11 +239,42 @@ pub(super) fn style_properties(
             let Some(symbol) = id.symbol_id.get() else {
                 continue;
             };
-            let Some(properties) = property_reads(facts.semantic, symbol, object) else {
+            let mut lookups = Vec::new();
+            let Some(properties) = property_reads(facts.semantic, symbol, object, &mut lookups)
+            else {
                 continue;
             };
-            for (call, reads) in properties {
-                if super::style_call(call, scoping, bindings, entrypoints).is_none() {
+            // Only a closed set of style calls can answer every key. Unknown
+            // readers or a non-style sibling leave the entire object alone.
+            if !lookups.is_empty() {
+                if properties.len() != object.properties.len()
+                    || properties.len() >= super::style_choice::MAX_COMBINATIONS
+                    || properties.iter().any(|(call, _)| {
+                        super::style_call(call, scoping, bindings, entrypoints).is_none()
+                    })
+                    || lookups.iter().any(|&node| {
+                        !super::composed_by_cx(facts.semantic.nodes(), node, |outer| {
+                            super::classify_callee(&outer.callee, scoping, bindings, entrypoints)
+                                .is_some_and(|(kind, ..)| kind == "cx")
+                        })
+                    })
+                {
+                    continue;
+                }
+                for &node in &lookups {
+                    result.lookups.insert(
+                        facts.semantic.nodes().kind(node).span(),
+                        properties
+                            .iter()
+                            .map(|(call, _)| utf16.span(call.span))
+                            .collect(),
+                    );
+                }
+            }
+            for (call, mut reads) in properties {
+                if lookups.is_empty()
+                    && super::style_call(call, scoping, bindings, entrypoints).is_none()
+                {
                     continue;
                 }
                 let span = utf16.span(call.span);
@@ -251,6 +283,8 @@ pub(super) fn style_properties(
                         .reads
                         .insert(facts.semantic.nodes().kind(node).span(), span);
                 }
+                // A join that stays at runtime must keep every possible registration.
+                reads.extend_from_slice(&lookups);
                 result.by_call.insert(call.span, reads);
             }
         }
@@ -258,13 +292,13 @@ pub(super) fn style_properties(
     result
 }
 
-/// Prove the object itself never escapes and every access is a read of an
-/// own data property. A write, a receiver call (which exposes `this`), or an
-/// unknown key invalidates the proof for the entire object, even on a sibling.
+/// Prove the object never escapes and all its properties are ordinary data.
+/// A receiver call exposes `this`. Only a direct argument can be a dynamic lookup.
 fn property_reads<'a>(
     semantic: &Semantic<'_>,
     symbol: SymbolId,
     object: &'a ObjectExpression<'a>,
+    lookups: &mut Vec<NodeId>,
 ) -> Option<Vec<(&'a CallExpression<'a>, Vec<NodeId>)>> {
     if !object.properties.iter().any(|item| {
         matches!(item,
@@ -316,7 +350,15 @@ fn property_reads<'a>(
             {
                 match &access.expression {
                     Expression::StringLiteral(key) => key.value.as_str(),
-                    Expression::TemplateLiteral(key) => key.single_quasi()?.as_str(),
+                    Expression::TemplateLiteral(key) if key.expressions.is_empty() => {
+                        key.single_quasi()?.as_str()
+                    }
+                    _ if access.span.start >= object.span.end
+                        && matches!(nodes.parent_kind(member), AstKind::CallExpression(call) if call.callee.span() != access.span) =>
+                    {
+                        lookups.push(member);
+                        continue;
+                    }
                     _ => return None,
                 }
             }

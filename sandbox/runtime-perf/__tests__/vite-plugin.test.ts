@@ -5913,12 +5913,16 @@ describe.sequential('per-route stylesheets', () => {
     for (const file of [html, entry, routeA, routeB]) rmSync(file, { force: true })
   })
 
-  const buildSplit = async (run: typeof build, options: { minify?: false } = { minify: false }) => {
+  const buildSplit = async (
+    run: typeof build,
+    options: { minify?: false } = { minify: false },
+    maxRecipeStates?: number,
+  ) => {
     const result = (await run({
       root: cwd,
       logLevel: 'silent',
       css: { postcss: { plugins: [] } },
-      plugins: [bamboocss({ cwd, reportSummary: false })],
+      plugins: [bamboocss({ cwd, reportSummary: false, maxRecipeStates })],
       build: {
         write: false,
         manifest: true,
@@ -6116,7 +6120,8 @@ describe.sequential('per-route stylesheets', () => {
   }, 60_000)
 
   /**
-   * Two runtime recipe lookups in one `cx()`, which the compiler joins rather than merges.
+   * Three possible badge results and two chip results. A budget of four allows each
+   * recipe separately but leaves their six combinations to the runtime join.
    *
    * Each lookup is compiled to a class string of its own, so no string holds an answer of one
    * beside an answer of the other, though both land on the element. Here they set one property:
@@ -6125,7 +6130,7 @@ describe.sequential('per-route stylesheets', () => {
    * the entry's, where the unsplit sheet orders them by rank: the same build, styled differently
    * once split. The join is recorded, and they stay with the atom they meet.
    */
-  const buildRuntimeJoin = async (run: typeof build) => {
+  const buildRecipeJoin = async (run: typeof build, maxRecipeStates?: number) => {
     writeFileSync(
       entry,
       `import 'virtual:bamboo.css'\n` +
@@ -6145,16 +6150,25 @@ describe.sequential('per-route stylesheets', () => {
       routeB,
       `import { css } from '../styled-system/css'\n` + `export const render = () => css({ width: '[701.1px]' })\n`,
     )
-    const { sheets, source, entrySheet } = await buildSplit(run)
+    const { sheets, source, entrySheet } = await buildSplit(run, { minify: false }, maxRecipeStates)
     return { entryCss: source(entrySheet!), routeSheets: sheets.filter((sheet) => sheet !== entrySheet).map(source) }
   }
 
   test('keeps the atoms a runtime join of compiled calls puts on one element in one sheet', async () => {
-    const { entryCss, routeSheets } = await buildRuntimeJoin(build)
+    const { entryCss, routeSheets } = await buildRecipeJoin(build, 4)
 
     for (const value of ['701.1px', '701.2px', '702.1px']) {
       expect(entryCss, `w_[${value}]`).toContain(value)
       for (const sheet of routeSheets) expect(sheet, `w_[${value}] in no route sheet`).not.toContain(value)
+    }
+  }, 60_000)
+
+  test('a compiled recipe join lets exclusive widths load with their route', async () => {
+    const { entryCss, routeSheets } = await buildRecipeJoin(build)
+    expect(entryCss).toContain('701.1px')
+    for (const value of ['701.2px', '702.1px']) {
+      expect(entryCss).not.toContain(value)
+      expect(routeSheets.filter((sheet) => sheet.includes(value))).toHaveLength(1)
     }
   }, 60_000)
 

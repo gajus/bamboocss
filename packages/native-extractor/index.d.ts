@@ -186,6 +186,8 @@ export interface FoldCxArgument {
   condition?: number
   /** For a `binding` declared in this module: the style call it is initialised with. */
   definition?: FoldSpan
+  /** Possible style calls for a local object indexed directly in a `cx` argument. */
+  lookup?: FoldSpan[]
   /** For a `binding` imported from another module: the local name `importedStyles` is keyed by. */
   binding?: string
   /**

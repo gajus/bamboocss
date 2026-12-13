@@ -48,10 +48,15 @@ for (const [version, run] of [
       'entry.tsx',
       `/** @jsx h */
       import 'virtual:bamboo.css'
-      import { css, cx } from './styled-system/css'
+      import { css, cva, cx } from './styled-system/css'
       import { tile, base } from './barrel'
       import { live } from './active'
       const h = (_, props) => props.className
+      const tones = { quiet: css({ width: '[120.12px]', height: '[210.12px]' }), loud: css({ width: '[120.13px]', height: '[210.13px]' }) }
+      const size = cva({ variants: { big: { true: { width: '[120.14px]' } } } })
+      const badge = cva({ base: { height: '[210.15px]' }, variants: { loud: { true: { width: '[120.15px]' } } } })
+      export const byKey = (key) => <i className={cx(tones[key], css({ width: '[120.16px]' }))} />
+      export const byRecipe = (loud, big) => <i className={cx(badge({ loud }), size({ big }))} />
       const styles = {
         local: css({ width: '[123.98px]', height: '[456.98px]' }),
         wider: css({ width: '[123.95px]' }),
@@ -85,6 +90,8 @@ for (const [version, run] of [
     vi.stubGlobal('__bambooCompounds', registered)
     vi.stubGlobal('loadedStyles', false)
     const entry = (await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`)) as {
+      byKey(key: string): string
+      byRecipe(loud: boolean, big: boolean): string
       element(): string
       local(): string
       alsoMerged(): string
@@ -98,6 +105,22 @@ for (const [version, run] of [
       expect(registered.has(name)).toBe(false)
       expect(sheet).toContain(`.${name}`)
     }
+    for (const value of [
+      entry.byKey('quiet'),
+      entry.byKey('loud'),
+      entry.byKey('missing'),
+      entry.byRecipe(true, true),
+      entry.byRecipe(true, false),
+      entry.byRecipe(false, false),
+    ]) {
+      for (const name of value.split(' ')) {
+        expect(registered.has(name)).toBe(false)
+        expect(sheet).toContain(`.${name.replaceAll(/[^\w-]/g, (c) => '\\' + c)}`)
+      }
+    }
+    expect(entry.byRecipe(true, true)).toBe(entry.byRecipe(false, true))
+    expect(entry.byRecipe(true, true)).not.toBe(entry.byRecipe(true, false))
+    expect(entry.byKey('quiet')).not.toBe(entry.byKey('loud'))
     expect(sheet).not.toContain('123.91px')
     expect(sheet).not.toContain('456.91px')
     expect(sheet).not.toContain('123.93px')

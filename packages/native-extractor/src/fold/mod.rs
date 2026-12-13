@@ -1222,7 +1222,7 @@ fn analyze_facts<'a>(
                 utf16: &utf16,
                 scoping,
                 styles: &style_symbols,
-                properties: &properties.reads,
+                properties: &properties,
                 imported_styles: &imported_style_symbols,
                 guarded_reads,
             };
@@ -1427,7 +1427,7 @@ fn analyze_facts<'a>(
             utf16: &utf16,
             scoping,
             styles: &style_symbols,
-            properties: &properties.reads,
+            properties: &properties,
             imported_styles: &imported_style_symbols,
             guarded_reads,
         };
@@ -2049,7 +2049,7 @@ struct CxScope<'s> {
     scoping: &'s Scoping,
     /// A module-scope binding of a style call → the call.
     styles: &'s HashMap<SymbolId, FoldSpan>,
-    properties: &'s HashMap<Span, FoldSpan>,
+    properties: &'s sink::StyleProperties,
     /// An import of a style binding declared in another module → its local name.
     imported_styles: &'s HashMap<SymbolId, String>,
     /// Byte spans of the reads a condition may not hold, sorted by start.
@@ -2168,6 +2168,7 @@ fn cx_leaf(span: FoldSpan, kind: &str) -> FoldCxArgument {
         test: None,
         condition: None,
         definition: None,
+        lookup: None,
         binding: None,
         written: None,
         reads_bamboo: false,
@@ -2197,13 +2198,16 @@ fn cx_expression<'a>(
         | Expression::NullLiteral(_)
         | Expression::NumericLiteral(_) => cx_leaf(span, "ignored"),
         Expression::StaticMemberExpression(_) | Expression::ComputedMemberExpression(_) => {
-            if let Some(definition) = scope.properties.get(&expression.span()) {
+            if let Some(definition) = scope.properties.reads.get(&expression.span()) {
                 FoldCxArgument {
                     definition: Some(*definition),
                     ..cx_leaf(span, "binding")
                 }
             } else {
-                cx_leaf(span, "expression")
+                FoldCxArgument {
+                    lookup: scope.properties.lookups.get(&expression.span()).cloned(),
+                    ..cx_leaf(span, "expression")
+                }
             }
         }
         Expression::Identifier(identifier) if identifier.name == "undefined" => {

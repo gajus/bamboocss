@@ -17,7 +17,7 @@ use super::{
 /// The most combinations of answers one call is compiled to, as `MAX_CX_COMBINATIONS` bounds a
 /// `cx()`: each is written out whole, so what the call compiles to doubles with each independent
 /// choice. Past this the call is dynamic.
-const MAX_COMBINATIONS: usize = 32;
+pub(super) const MAX_COMBINATIONS: usize = 32;
 
 /// What the call's arguments style on each path through its tests, and the tests, which the fold
 /// copies into what it writes: a ternary per test, asked where the call was and only on the path

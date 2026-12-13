@@ -176,6 +176,7 @@ export interface CompiledStyleMap {
 export interface DynamicStyleMap {
   outputKind: 'class' | 'slots'
   compile(before?: Dict[], after?: Dict[]): CompiledStyleMap
+  choices(): { styles: Dict[]; indices: string; expressions: string[] } | undefined
 }
 
 /**
@@ -448,6 +449,10 @@ export const lowerRecipeCall = (
   let alone: CompiledStyleMap | undefined
   const map: DynamicStyleMap = {
     outputKind: wholeSlots ? 'slots' : 'class',
+    choices() {
+      const choices = !wholeSlots && lookups.choices(slot)
+      return choices ? { ...choices, expressions } : undefined
+    },
     compile(before = [], after = []) {
       if (before.length > 0 || after.length > 0) return compile(before, after)
       return (alone ??= compile())

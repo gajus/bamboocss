@@ -381,5 +381,21 @@ export const createRecipeLookups = ({
     return table
   }
 
-  return { classes, slots }
+  /**
+   * Small lookups can be composed with other lookups. Keep their distinct style sets and
+   * let the normal recipe walk return a string index into a precomposed result. Each walk
+   * still coerces its own selectors before the next argument is evaluated.
+   */
+  const choices = (slot: string | undefined) => {
+    if (jointStates > Math.min(segmentAbove, maxRecipeStates)) return undefined
+    const decision = buildTable<Dict>(
+      every,
+      (assignment) => styleCompiler.resolveRecipe(config, { ...selection, ...assignment }, slot) ?? {},
+      (styles) => styleCompiler.className(styles),
+    )
+    const [root, nodes, styles]: [Ref, Node[], Dict[]] = isRecord(decision) ? [-1, [], [decision]] : decision
+    return { styles, indices: JSON.stringify([root, nodes, styles.map((_, i) => String(i))]) }
+  }
+
+  return { classes, slots, choices }
 }

@@ -243,6 +243,8 @@ pub struct FoldCxArgument {
     /// For a `binding` declared in this module: the style call it is initialised with, which is
     /// where the fold finds its declarations.
     pub definition: Option<FoldSpan>,
+    /// All possible style calls for a local object indexed directly in a `cx` argument.
+    pub lookup: Option<Vec<FoldSpan>>,
     /// For a `binding` imported from another module: the local name, which `imported_styles`
     /// is keyed by.
     pub binding: Option<String>,

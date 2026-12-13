@@ -1,5 +1,49 @@
 # @bamboocss/node
 
+## 1.67.2
+
+### Patch Changes
+
+- 8740a1e: Fix four ways a production build could compile a module wrongly.
+  - `cx.bind(…)`, `cx.call(…)` and `cx.apply(…)` are left as written. Their arguments were composed as a `cx()` join's,
+    though the first is `this` and `bind` returns a function.
+  - The import of the compiler's runtime ends its statement, so a module with code after its last import on the same
+    line, minified or written as one line, still parses.
+  - An import whose last value read was composed into a class, or whose component was written out where it is used,
+    keeps a bare import beside it. A TypeScript transform elided the whole import, and with it its module's side
+    effects, such as a stylesheet it imports.
+  - Under Vue's JSX, a style a custom element such as `<ds-button>` reads keeps its runtime registration: Vue resolves a
+    tag it does not know as HTML or SVG to a component, which may merge the class with `cx`.
+
+- c1505b7: Production builds can precompute small `cx()` joins of multiple dynamic recipes and local style lookups such
+  as `cx(base, styles[variant])`. The generated code selects an already merged class for each combination. Larger
+  combinations and objects that might be mutated keep the runtime join.
+- 8f2c7c6: Production builds skip runtime class registrations for unread local styles and for local components whose
+  uses the compiler has fully inlined. Styles and components that can still reach a runtime `cx()` keep their
+  registrations.
+
+  Stylesheet pruning now checks required classes using the selectors it already parsed, saving a second pass.
+
+- 9c48cea: Bamboo can now compose static properties of local style objects in production builds. For example,
+  `cx(styles.card, active && styles.active)` can become a choice between precompiled classes. Properties read only by
+  elements or fully compiled joins no longer need runtime registrations.
+- 5d0fa4f: Production builds can drop an exported style's runtime registration when the bundler removes the export.
+  Bamboo writes the compiled class directly where an intrinsic JSX element reads an exact imported style, unless the
+  style is read through a package whose `sideEffects` lets the bundler drop it. Styles passed to components or merged at
+  runtime keep their registrations and the CSS rules they need. A `vite build` of one environment that writes no SSR
+  manifest also drops the rules only a removed export needed; a run of several `build()` calls sharing the plugin keeps
+  them, since a later build can render what an earlier one removed.
+  - @bamboocss/config@1.67.2
+  - @bamboocss/core@1.67.2
+  - @bamboocss/generator@1.67.2
+  - @bamboocss/logger@1.67.2
+  - @bamboocss/plugin-svelte@1.67.2
+  - @bamboocss/plugin-vue@1.67.2
+  - @bamboocss/reporter@1.67.2
+  - @bamboocss/shared@1.67.2
+  - @bamboocss/token-dictionary@1.67.2
+  - @bamboocss/types@1.67.2
+
 ## 1.67.1
 
 ### Patch Changes

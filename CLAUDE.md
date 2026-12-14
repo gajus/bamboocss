@@ -212,9 +212,21 @@ under `Jsx::Mixed` too, where Solid's plugin shares the build with React's and R
 out and kept, and compares what it renders on the server and how it updates in the browser as a signal changes. A
 component reached through a `node_modules` link is read where the link leads (`own_module`), so a workspace design
 system is the project's own and one installed there keeps its components. The module rendering one depends on every
-module it was read from (`FoldInline.dependencies`). The dev server keeps every component, so a mistake here reaches
-builds only: `packages/vite/__tests__/fold-inline.test.ts` checks the classes written against what the runtime `cx`
-composes from the components' styles.
+module it was read from (`FoldInline.dependencies`). A function of the component's module that it hands an element,
+`onKeyDown={handleKeyDown}`, is named as it is where the element is in that module. In another module it is named only
+in an app's production build (`exportBindings`, off for `build.lib`, whose exports are an API). There the element's
+module imports it straight from the declaring file (`FoldInline.imports`), which exports it as `__bambooFn_<name>`
+(`FoldAnalysis.bindingExports`). An import the declaring module does not export fails the build, so what it exports is
+read off its own text alone (`attribute_functions`): every such function an attribute names in a top-level statement its
+exports reach through the names each statement reads. That is more than any importer names, whatever it makes of the
+components' styles, so a watch rebuilding one of the two modules and not the other cannot part them, and React's
+compiler memoizing a component ahead of this plugin changes none of it. The function must be a function declaration with
+a body that nothing reassigns, in a script naming an entrypoint, with no `'use client'` or `'use server'`, and not a
+story or fixture, whose exports Storybook and Cosmos enumerate. Both sides decide this with `exports_functions`, which
+spells `node_modules` as the plugin's skip does, and a build whose fold of the declaring module throws still writes the
+export (`owe`, in `compileWith`). The dev server keeps every component, so a mistake here reaches builds only:
+`packages/vite/__tests__/fold-inline.test.ts` checks the classes written against what the runtime `cx` composes from the
+components' styles.
 
 **Cross-file answers are cached across native calls.** Each transform builds a fresh `ProjectEvaluator`, so without it a
 module importing from a large barrel re-parsed the barrel's members every time. `evaluate_export`, the imported-recipe

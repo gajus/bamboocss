@@ -38,6 +38,9 @@ pub(crate) use inline::Jsx;
 /// Entrypoints the fold recognises, by kind.
 pub struct FoldEntrypoints<'e> {
     pub compound_classes: bool,
+    /// An element written out may name a function of another module, which that module exports
+    /// for it. See `inline::Inliner::binding_exports`.
+    pub export_bindings: bool,
     pub css: &'e [String],
     pub tokens: &'e [String],
     pub recipes: &'e [String],
@@ -772,6 +775,7 @@ fn empty_analysis(errors: Vec<String>) -> FoldAnalysis {
         sinks: String::new(),
         inlined_roots: None,
         inlines: Vec::new(),
+        binding_exports: None,
         errors,
     }
 }
@@ -1432,6 +1436,7 @@ fn analyze_facts<'a>(
     // Elements whose component is written out where they are used, and the styles the classes
     // composed there name. Only where asked: a production build.
     let mut inlined_roots = None;
+    let mut binding_exports = None;
     let (inlines, inline_styles, inline_recipes) = if let Some(jsx) = inline {
         let guarded_reads = guarded_reads.get_or_insert_with(read_spans);
         let scope = CxScope {
@@ -1526,6 +1531,8 @@ fn analyze_facts<'a>(
             reactive_children: false,
             targets: HashMap::new(),
             copied: Vec::new(),
+            binding_locals: HashMap::new(),
+            binding_imports: Vec::new(),
         };
         // What the walk reads to find a component is a probe; each element reports the modules it
         // was written out from.
@@ -1533,6 +1540,9 @@ fn analyze_facts<'a>(
         let roots = inliner.inlined_roots(&inlines);
         if !roots.is_empty() {
             inlined_roots = Some(roots);
+        }
+        if entrypoints.export_bindings {
+            binding_exports = Some(inliner.binding_exports());
         }
         cx_imported_styles.extend(inliner.named);
         (inlines, inliner.styles, inliner.recipes)
@@ -1725,6 +1735,7 @@ fn analyze_facts<'a>(
         local_exports,
         vue_exposures: vue.exposures,
         inlined_roots,
+        binding_exports: binding_exports.filter(|exports: &Vec<_>| !exports.is_empty()),
         sinks: if sinks.is_empty() {
             String::new()
         } else {

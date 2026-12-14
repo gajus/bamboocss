@@ -6,6 +6,6 @@
  * until a transform actually attempts to compile source.
  */
 export { resolveTsPathPattern } from '@bamboocss/config/ts-path'
-export { foldSource } from './fold'
+export { bindingExportStatement, foldSource } from './fold'
 export { createRuntimeCss } from './runtime-css'
 export { createStaticStyleSetCompiler } from './style-set'

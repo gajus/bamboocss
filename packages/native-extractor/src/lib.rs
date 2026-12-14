@@ -1198,6 +1198,11 @@ pub struct NativeFoldOptions {
     pub class_prefix: Option<String>,
     /// Write out the elements of components that only style an element. See `FoldInline`.
     pub inline: Option<bool>,
+    /// Let an element written out name a function of the module declaring its component, which
+    /// that module exports for it (`FoldAnalysis::binding_exports`, `FoldInline::imports`). Only
+    /// where every module of the build is folded with it: a production build of an app, whose
+    /// modules' exports are nobody's API.
+    pub export_bindings: Option<bool>,
     /// Whether Solid compiles the modules' JSX: `true` where it compiles every module's, so an
     /// element's props are getters, and `false` where it may compile some. Unset where it compiles
     /// none. See `fold::Jsx`.
@@ -1281,6 +1286,7 @@ pub fn compile_modules(
     let no_variants = HashMap::new();
     let fold_entrypoints = fold::FoldEntrypoints {
         compound_classes: options.compound_classes.unwrap_or(false),
+        export_bindings: options.export_bindings.unwrap_or(false),
         css: &options.css_modules,
         tokens: &options.token_modules,
         recipes: &options.recipe_modules,

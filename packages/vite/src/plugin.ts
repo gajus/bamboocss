@@ -2556,6 +2556,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
 
   let ctx: CompilationGeneration['context'] | undefined
   let foldSourceImpl: (typeof import('./fold'))['foldSource'] | undefined
+  let bindingExportStatementImpl: (typeof import('./fold'))['bindingExportStatement'] | undefined
   let resolveTsPathImpl: (typeof import('./fold-module'))['resolveTsPathPattern'] | undefined
   let styleCompiler: StaticStyleSetCompiler | undefined
   let command: 'build' | 'serve' = 'build'
@@ -2572,6 +2573,11 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
    * them reads once. @see BambooVitePluginOptions.inlineComponents
    */
   let solidJsx: boolean | undefined
+  /**
+   * A library build, whose modules' exports are its API: one an element written out in another
+   * module names a function of is given none to import it by. @see NativeFoldOptions.exportBindings
+   */
+  let libraryBuild = false
   /**
    * The build writes an SSR manifest: what a client build does whose server bundle another
    * `vite build --ssr` makes, apart from it, rendering what this one cannot see.
@@ -2637,6 +2643,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
 
     ctx = generation.context
     foldSourceImpl = fold.foldSource
+    bindingExportStatementImpl = fold.bindingExportStatement
     resolveTsPathImpl = fold.resolveTsPathPattern
     styleCompiler = derivedStyleCompiler
     derivedGeneration = generation.id
@@ -2650,8 +2657,17 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
    * compiler and the stylesheet never disagree about a dependency. Nothing is installed
    * anywhere — the analysis is a pure function of these bytes and the project's files, which
    * is what lets a transform of a rewritten module run without displacing the checkout.
+   *
+   * `owe` is handed the statement exporting what modules writing out this one's components import
+   * from it (`FoldAnalysis.bindingExports`) before the fold runs, which a build writes even where the
+   * fold then fails: those modules were folded by their own reading of this one, which did not.
    */
-  const compileWith = (code: string, parsePath: string, reportSurvivors: boolean): FoldResult => {
+  const compileWith = (
+    code: string,
+    parsePath: string,
+    reportSurvivors: boolean,
+    owe?: (statement: string) => void,
+  ): FoldResult => {
     if (!ctx || !foldSourceImpl || !styleCompiler) throw new Error('bamboo: the compiler is not initialized')
     // A single-file component's script exists nowhere on disk: the framework plugin hands it
     // over compiled. Held as an overlay under its synthetic path so a module importing a recipe
@@ -2664,11 +2680,15 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       compoundClasses: writeCompounds,
       references: reportSurvivors,
       inline: inlineComponents && command === 'build' && !vueJsx,
+      exportBindings: inlineComponents && command === 'build' && !vueJsx && !libraryBuild,
       solid: solidJsx,
     })
     if (!analysis) throw new Error(`bamboo: no analysis for ${parsePath}`)
     if (analysis.errors.length && analysis.calls.length === 0 && analysis.imports.length === 0) {
       throw new Error(`bamboo: could not parse ${parsePath}:\n${analysis.errors.join('\n')}`)
+    }
+    if (owe && bindingExportStatementImpl && analysis.bindingExports?.length) {
+      owe(bindingExportStatementImpl(analysis.bindingExports))
     }
     const result = foldSourceImpl({
       ctx,
@@ -2880,6 +2900,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
         | undefined
       keepsSideEffects = createSideEffectsCheck(build?.rolldownOptions?.treeshake ?? build?.rollupOptions?.treeshake)
       ssrManifest = Boolean(build?.ssrManifest)
+      libraryBuild = Boolean(config.build?.lib)
       vueJsx = names.includes('vite:vue-jsx')
       // React's plugins (`vite:react-babel`, `vite:react-swc`) and Preact's name it.
       solidJsx = names.includes('solid') ? !names.some((name) => /react/i.test(name)) : undefined
@@ -3488,6 +3509,8 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     const state = environmentState(this)
     state.transformedModulesThisRun.add(id)
     let inputDigest: string | undefined
+    /** What the module exports for the modules writing out its components, where it has any. */
+    let owedExports: string | undefined
 
     let result: FoldResult
     try {
@@ -3504,7 +3527,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
         // or by a framework re-driving the same update.
         if (memoized?.reportedSurvivors) return memoized.result
 
-        const folded = compileWith(code, parsePath, true)
+        const folded = compileWith(code, parsePath, true, (statement) => (owedExports = statement))
         if (memoKey) foldMemoByContent.set(memoKey, { result: folded, reportedSurvivors: true })
         return folded
       })
@@ -3549,7 +3572,8 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
         // sets, in the one mode where the user is watching the terminal for it.
         throw asError(error, `failed to compile ${filePath}`)
       }
-      return null
+      // Appended, so nothing written before it moves, and the map is the one it had.
+      return owedExports ? { code: code + owedExports, map: null } : null
     }
 
     const skippedHere = new Map<SkipReason, number>()

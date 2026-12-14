@@ -475,7 +475,13 @@ export class BambooContext extends Generator {
    */
   compileModules = (
     sources: NativeSource[],
-    options: { references: boolean; inline?: boolean; solid?: boolean; compoundClasses?: boolean },
+    options: {
+      references: boolean
+      inline?: boolean
+      solid?: boolean
+      compoundClasses?: boolean
+      exportBindings?: boolean
+    },
   ): FoldAnalysis[] => {
     const { baseUrl, paths = {} } = this.project.resolutionOptions
     const own = new Set(sources.map((source) => source.filename.replaceAll('\\', '/')))
@@ -507,6 +513,7 @@ export class BambooContext extends Generator {
         compoundClasses: options.compoundClasses,
         classPrefix: this.utility.prefix || undefined,
         inline: options.inline,
+        exportBindings: options.exportBindings,
         solid: options.solid,
       },
       this.nativeTokens,

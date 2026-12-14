@@ -12,7 +12,8 @@
 //! composes one written so. `cx(a, cx(b, c))` is `cx(a, b, c)`, which is what makes that sound.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
+    path::Path,
     sync::Arc,
 };
 
@@ -32,7 +33,7 @@ use oxc_ast::{
     },
 };
 use oxc_ast_visit::{Visit, walk};
-use oxc_semantic::{Scoping, SemanticBuilder};
+use oxc_semantic::{Scoping, Semantic, SemanticBuilder};
 use oxc_span::{GetSpan, Span};
 use oxc_syntax::{
     node::NodeId,
@@ -52,9 +53,9 @@ use super::{
 use crate::cache::SharedCache;
 use crate::evaluator::{FileEvaluator, ProjectEvaluator, normalize_path};
 use crate::fold::model::{
-    FoldCall, FoldCondition, FoldCxArgument, FoldImportedRecipe, FoldImportedStyle, FoldInline,
-    FoldInlineAttribute, FoldSelection, FoldSelectionProperty, FoldSpan, FoldTemplate,
-    FoldTemplatePart,
+    FoldBindingExport, FoldCall, FoldCondition, FoldCxArgument, FoldImportedRecipe,
+    FoldImportedStyle, FoldInline, FoldInlineAttribute, FoldInlineImport, FoldSelection,
+    FoldSelectionProperty, FoldSpan, FoldTemplate, FoldTemplatePart,
 };
 use crate::offsets::Utf16;
 
@@ -282,6 +283,164 @@ struct Binding {
     /// Where its value is there: `0` for a function declaration, hoisted, and the end of its
     /// declaration for a `const`, whose value is read too early before.
     from: u32,
+    /// A function declaration with a body, which an element in another module may name where the
+    /// build lets the module export it for that (`binding_exports`). Initialized when the module
+    /// is, so read through an import it is there even in a cycle, which a `const` is not.
+    exportable: bool,
+}
+
+/// The name a module exports one of its functions by for a module writing out one of its
+/// components to import, `__bambooFn_handleKeyDown`. See `Inliner::binding_exports`.
+fn binding_export_name(name: &str) -> String {
+    format!("__bambooFn_{name}")
+}
+
+/// Whether a module importing a function `file` declares, to name it in an element written out
+/// from one of its components, finds it exported for that: the module is one the compiler folds as
+/// it folds its importers, an ES module naming a Bamboo entrypoint, which runs wherever they do.
+/// What the Vite plugin folds is narrower than what this reads, so it is spelled as the plugin
+/// spells it: a path holding `node_modules` anywhere is not folded, and would export nothing.
+///
+/// Not a module saying where it runs, `'use client'` or `'use server'`, which would hand a server
+/// component a reference to a function it cannot pass an element. Nor a story or a fixture, whose
+/// every export Storybook and Cosmos render as one: nothing else imports their components anyway.
+fn exports_functions(file: &str, program: &Program<'_>, names_entrypoint: bool) -> bool {
+    let path = Path::new(file);
+    let script = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| matches!(extension, "js" | "jsx" | "ts" | "tsx" | "mjs" | "mts"));
+    let enumerated = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            [".stories.", ".story.", ".fixture."]
+                .iter()
+                .any(|kind| name.contains(kind))
+        })
+        || path
+            .components()
+            .any(|component| component.as_os_str() == "__fixtures__");
+    script
+        && names_entrypoint
+        && !enumerated
+        && !file.contains("node_modules")
+        && !file.contains(".__bamboo__.")
+        && !program
+            .directives
+            .iter()
+            .any(|directive| matches!(directive.directive.as_str(), "use client" | "use server"))
+}
+
+/// A function declared at the top of the module with a body, which no code ever reassigns: what
+/// `Reader::binding` reads, as a function declaration.
+fn declared_function(semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
+    let scoping = semantic.scoping();
+    scoping.symbol_scope_id(symbol) == scoping.root_scope_id()
+        && !scoping.symbol_is_mutated(symbol)
+        && matches!(
+            semantic.nodes().kind(scoping.symbol_declaration(symbol)),
+            AstKind::Function(function)
+                if function.is_declaration() && function.body.is_some() && !function.declare
+        )
+}
+
+/// The functions a module may export for a module writing one of its components out: each a
+/// function its top declares (`declared_function`), which an attribute names as it is, in a
+/// top-level statement reached from what it exports through the names each such statement reads.
+///
+/// Read off the text alone, it holds every function a module writing a component of it out names
+/// (`Flow::Export`): that module reaches the component from an export, and its element, template,
+/// what it renders and what it wraps (`memo(Tabs)`) through names, all within this, whatever it
+/// then makes of the component's styles. So what this module exports hangs on no other module,
+/// which a watch rebuilding one and not the other would otherwise part. It holds more where a
+/// component no module writes out, a stateful one or one only its own module renders, names one;
+/// an export nothing imports, which a bundle drops.
+fn attribute_functions(semantic: &Semantic<'_>, program: &Program<'_>) -> BTreeSet<String> {
+    let scoping = semantic.scoping();
+    let nodes = semantic.nodes();
+    let root = scoping.root_scope_id();
+    let body = &program.body;
+    // The index of the top-level statement holding a span.
+    let statement = |span: Span| {
+        let index = body.partition_point(|statement| statement.span().end <= span.start);
+        body.get(index)
+            .is_some_and(|statement| statement.span().start <= span.start)
+            .then_some(index)
+    };
+    let declaring = |symbol: SymbolId| {
+        statement(
+            nodes
+                .get_node(scoping.symbol_declaration(symbol))
+                .kind()
+                .span(),
+        )
+    };
+    let mut named: HashMap<usize, Vec<&str>> = HashMap::new();
+    for node in nodes.iter() {
+        let AstKind::JSXAttribute(attribute) = node.kind() else {
+            continue;
+        };
+        let Some(JSXAttributeValue::ExpressionContainer(container)) = &attribute.value else {
+            continue;
+        };
+        let Some(Expression::Identifier(identifier)) =
+            container.expression.as_expression().map(unwrap)
+        else {
+            continue;
+        };
+        if let Some(symbol) = resolve(scoping, identifier)
+            && declared_function(semantic, symbol)
+            && let Some(at) = statement(attribute.span)
+        {
+            named.entry(at).or_default().push(identifier.name.as_str());
+        }
+    }
+    if named.is_empty() {
+        return BTreeSet::new();
+    }
+    // What each statement reads of those declaring the module's names.
+    let mut reads: HashMap<usize, Vec<usize>> = HashMap::new();
+    for symbol in scoping.iter_bindings_in(root) {
+        let Some(declared) = declaring(symbol) else {
+            continue;
+        };
+        for reference in scoping.get_resolved_references(symbol) {
+            if let Some(from) = statement(nodes.get_node(reference.node_id()).kind().span())
+                && from != declared
+            {
+                reads.entry(from).or_default().push(declared);
+            }
+        }
+    }
+    let (_, exports, ..) = table(program);
+    let mut pending: Vec<usize> = exports
+        .values()
+        .filter_map(|local| match local.as_str() {
+            // `export * as ns`, which names no statement of this module.
+            "" => None,
+            DEFAULT => body
+                .iter()
+                .position(|statement| matches!(statement, Statement::ExportDefaultDeclaration(_))),
+            local => scoping.get_binding(root, local.into()).and_then(declaring),
+        })
+        .collect();
+    let mut seen = HashSet::new();
+    let mut functions = BTreeSet::new();
+    while let Some(at) = pending.pop() {
+        if !seen.insert(at) {
+            continue;
+        }
+        functions.extend(
+            named
+                .get(&at)
+                .into_iter()
+                .flatten()
+                .map(|name| name.to_string()),
+        );
+        pending.extend(reads.get(&at).into_iter().flatten().copied());
+    }
+    functions
 }
 
 enum Attribute {
@@ -454,7 +613,7 @@ fn held(
     nodes: &[Node],
     bound: &dyn Fn(&str) -> Flow,
     sites: &[Site<'_>],
-    consumer: bool,
+    naming: Naming<'_>,
 ) -> Option<Vec<Held>> {
     let mut out = Vec::new();
     for node in nodes {
@@ -470,7 +629,7 @@ fn held(
                 for attribute in attributes {
                     let (name, flow) = match attribute {
                         Attribute::Value { name, value } => {
-                            (name.clone(), flow_of(value, bound, sites, consumer)?)
+                            (name.clone(), flow_of(value, bound, sites, naming)?)
                         }
                         Attribute::Class { name, parts } => {
                             (name.clone(), Flow::Class(items(parts, bound, sites)?))
@@ -483,7 +642,7 @@ fn held(
                 Held::Element {
                     tag: tag.clone(),
                     attributes: written,
-                    content: held(content, bound, sites, consumer)?,
+                    content: held(content, bound, sites, naming)?,
                     closes: *closes,
                 }
             }
@@ -495,20 +654,20 @@ fn held(
             },
             Node::Prop(key) => Held::Prop(bound(key)),
             Node::Test(test) => {
-                Held::Prop(flow_of(&Value::Test(test.clone()), bound, sites, consumer)?)
+                Held::Prop(flow_of(&Value::Test(test.clone()), bound, sites, naming)?)
             }
         });
     }
     Some(out)
 }
 
-/// What a value a component writes is, its props bound to what they are given. A binding of the
-/// module is named only where the element is in it, the `consumer`.
+/// What a value a component writes is, its props bound to what they are given. A function of the
+/// module is named as `naming` says.
 fn flow_of(
     value: &Value,
     bound: &dyn Fn(&str) -> Flow,
     sites: &[Site<'_>],
-    consumer: bool,
+    naming: Naming<'_>,
 ) -> Option<Flow> {
     Some(match value {
         Value::Lit(value) => Flow::Lit(value.clone()),
@@ -518,8 +677,23 @@ fn flow_of(
             Test::Lit(value) => Flow::Lit(value),
             test => Flow::Test(test),
         },
-        Value::Binding(binding) if consumer => Flow::Binding(binding.clone()),
-        Value::Binding(_) => return None,
+        Value::Binding(binding) => match naming {
+            Naming::Local => Flow::Binding(binding.clone()),
+            // Not where the module already exports something by the name: what it is, the module
+            // says, and a second export of it would not parse.
+            Naming::Imported(module)
+                if binding.exportable
+                    && !module
+                        .exports
+                        .contains_key(&binding_export_name(&binding.name)) =>
+            {
+                Flow::Export {
+                    file: module.file.clone(),
+                    name: binding.name.clone(),
+                }
+            }
+            Naming::Imported(_) | Naming::Refused => return None,
+        },
     })
 }
 
@@ -820,6 +994,7 @@ impl<'a> Reader<'_, 'a, '_, '_, '_> {
             name: identifier.name.to_string(),
             symbol,
             from,
+            exportable: declared_function(semantic, symbol),
         })
     }
 
@@ -1600,6 +1775,9 @@ pub(super) struct Module {
     /// The module whose elements are written out, where a component it does not write out can
     /// still be named.
     consumer: bool,
+    /// A module importing one of its functions finds it exported for that, where the build lets it.
+    /// See `exports_functions`.
+    exports_functions: bool,
 }
 
 /// Import and export names of `program`, as `Module` holds them.
@@ -1831,6 +2009,7 @@ fn module_uncached(
             .collect::<HashMap<_, _>>()
     });
     Some(Module {
+        exports_functions: exports_functions(file, &parsed.program, !bindings.is_empty()),
         file: file.to_string(),
         components,
         imports,
@@ -1857,6 +2036,7 @@ pub(super) fn consumer(file: &str, program: &Program<'_>, declared: &[Declared])
         stars: Vec::new(),
         reads: Vec::new(),
         consumer: true,
+        exports_functions: false,
     })
 }
 
@@ -1888,6 +2068,24 @@ enum Flow {
     Test(Test<Read>),
     /// A function of the element's own module. See `Binding`.
     Binding(Binding),
+    /// A function another module declares, by its file and its name there, which that module
+    /// exports for the element's to import. See `Inliner::binding_exports`.
+    Export {
+        file: String,
+        name: String,
+    },
+}
+
+/// How an element written out names a function of the module declaring its component.
+#[derive(Clone, Copy)]
+enum Naming<'m> {
+    /// As the module does: the element is in it.
+    Local,
+    /// Imported from the module, which exports it for that: the build lets it, and the module is
+    /// one that does (`Module::exports_functions`).
+    Imported(&'m Module),
+    /// Not at all: the component stays one.
+    Refused,
 }
 
 /// What the written-out element reads of what its element writes.
@@ -2220,6 +2418,11 @@ pub(super) struct Inliner<'i, 'a, 'p> {
     /// source as written, so an element in one renders its component wherever the copy is,
     /// whatever is written where the attribute itself is.
     pub copied: Vec<FoldSpan>,
+    /// The name the module imports each function another declares by, by that module's file and
+    /// the function's name there: `__bambooFn0`, lengthened until the module never spells it.
+    pub binding_locals: HashMap<(String, String), String>,
+    /// The functions the element being written out imports. See `FoldInline::imports`.
+    pub binding_imports: Vec<FoldInlineImport>,
 }
 
 impl<'a> Inliner<'_, 'a, '_> {
@@ -2511,12 +2714,80 @@ impl<'a> Inliner<'_, 'a, '_> {
         }
     }
 
+    /// The name the module imports `name` of `file` by, for the element being written out, which
+    /// imports it. Under a stem the module never spells, so it shadows nothing and nothing shadows
+    /// it wherever the element is.
+    fn binding_import(&mut self, file: &str, name: &str) -> String {
+        let key = (file.to_string(), name.to_string());
+        let local = if let Some(local) = self.binding_locals.get(&key) {
+            local.clone()
+        } else {
+            let mut stem = String::from("__bambooFn");
+            while self.facts.source.contains(stem.as_str()) {
+                stem.push('_');
+            }
+            let local = format!("{stem}{}", self.binding_locals.len());
+            self.binding_locals.insert(key, local.clone());
+            local
+        };
+        if !self
+            .binding_imports
+            .iter()
+            .any(|import| import.local == local)
+        {
+            self.binding_imports.push(FoldInlineImport {
+                file: file.to_string(),
+                exported: binding_export_name(name),
+                local: local.clone(),
+            });
+        }
+        local
+    }
+
+    /// The functions of the module a module writing one of its components out may name, each to
+    /// export by `binding_export_name` for that module to import (`Flow::Export`), as
+    /// `attribute_functions` finds them. Only where the build lets it, which it lets every module
+    /// alike.
+    ///
+    /// Found in the text folded here, the bundler's, while the module importing it reads its file.
+    /// A plugin ahead of this one may rewrite what that text says of the components, as React's
+    /// compiler memoizes a component's body, which then reads as none, but keeps what this reads:
+    /// the attributes, the names each statement reads, what the module exports. One that compiles
+    /// the JSX away, as Solid's listed first does, compiles every module's, and no module writes
+    /// a component out to import anything. A function the text does not declare, or already
+    /// exports by that name, is not exported: what it is, that text says.
+    pub(super) fn binding_exports(&self) -> Vec<FoldBindingExport> {
+        if !self.entrypoints.export_bindings
+            || !exports_functions(
+                &self.module.file,
+                self.facts.program,
+                !self.bindings.is_empty(),
+            )
+        {
+            return Vec::new();
+        }
+        attribute_functions(self.facts.semantic, self.facts.program)
+            .into_iter()
+            .filter(|function| {
+                !self
+                    .module
+                    .exports
+                    .contains_key(&binding_export_name(function))
+            })
+            .map(|function| FoldBindingExport {
+                exported: binding_export_name(&function),
+                local: function,
+            })
+            .collect()
+    }
+
     /// The element written out, and whether it is written out to an intrinsic element.
     fn inline(
         &mut self,
         element: &'a JSXElement<'a>,
         scope: ScopeId,
     ) -> Option<(FoldInline, bool)> {
+        self.binding_imports.clear();
         let opening = &element.opening_element;
         let JSXElementName::IdentifierReference(reference) = &opening.name else {
             return None;
@@ -2652,6 +2923,16 @@ impl<'a> Inliner<'_, 'a, '_> {
                         name,
                     });
                 }
+                Flow::Export {
+                    file,
+                    name: function,
+                } => {
+                    let local = self.binding_import(&file, &function);
+                    attributes.push(FoldInlineAttribute {
+                        text: Some(format!("{name}={{{local}}}")),
+                        name,
+                    });
+                }
                 Flow::Defaulted(index, default) => {
                     copies[index] += 2;
                     classed[index] = false;
@@ -2772,6 +3053,7 @@ impl<'a> Inliner<'_, 'a, '_> {
             sink,
             recipes: std::mem::take(&mut self.recipe_calls),
             template,
+            imports: std::mem::take(&mut self.binding_imports),
             dependencies,
         };
         Some((inline, intrinsic))
@@ -2810,7 +3092,11 @@ impl<'a> Inliner<'_, 'a, '_> {
                                 default.source()
                             )
                         }
-                        Flow::Text(_) | Flow::Class(_) | Flow::Children | Flow::Binding(_) => {
+                        Flow::Text(_)
+                        | Flow::Class(_)
+                        | Flow::Children
+                        | Flow::Binding(_)
+                        | Flow::Export { .. } => {
                             return None;
                         }
                     };
@@ -2854,6 +3140,13 @@ impl<'a> Inliner<'_, 'a, '_> {
                                     return None;
                                 }
                                 writing.parts.text(&format!(" {name}={{{}}}", binding.name));
+                            }
+                            Flow::Export {
+                                file,
+                                name: function,
+                            } => {
+                                let local = self.binding_import(file, function);
+                                writing.parts.text(&format!(" {name}={{{local}}}"));
                             }
                             Flow::Defaulted(index, default) => {
                                 writing.copied(*index, 2);
@@ -3125,13 +3418,19 @@ impl<'a> Inliner<'_, 'a, '_> {
             return None;
         }
         let bound = |key: &str| bound(component, &incoming, key, sites);
+        let naming = if module.consumer {
+            Naming::Local
+        } else if self.entrypoints.export_bindings && module.exports_functions {
+            Naming::Imported(module)
+        } else {
+            Naming::Refused
+        };
         let mut attributes: Vec<(String, Flow)> = Vec::new();
         for attribute in &component.attributes {
             match attribute {
-                Attribute::Value { name, value } => attributes.push((
-                    name.clone(),
-                    flow_of(value, &bound, sites, module.consumer)?,
-                )),
+                Attribute::Value { name, value } => {
+                    attributes.push((name.clone(), flow_of(value, &bound, sites, naming)?))
+                }
                 Attribute::Class { name, parts } => {
                     attributes.push((name.clone(), Flow::Class(items(parts, &bound, sites)?)));
                 }
@@ -3180,7 +3479,7 @@ impl<'a> Inliner<'_, 'a, '_> {
         }
         let template = match &component.template {
             None => None,
-            Some(nodes) => Some(held(nodes, &bound, sites, module.consumer)?),
+            Some(nodes) => Some(held(nodes, &bound, sites, naming)?),
         };
         match &component.tag {
             Tag::Intrinsic(tag) => Some(Written {
@@ -3651,7 +3950,7 @@ fn reactive(flow: &Flow, sites: &[Site<'_>], children: bool) -> bool {
         Flow::Test(test) => test_reactive(test, sites),
         Flow::Class(items) => items_reactive(items, sites),
         Flow::Children => children,
-        Flow::Lit(_) | Flow::Text(_) | Flow::Binding(_) => false,
+        Flow::Lit(_) | Flow::Text(_) | Flow::Binding(_) | Flow::Export { .. } => false,
     }
 }
 
@@ -3717,7 +4016,8 @@ fn items(parts: &[Part], bound: &dyn Fn(&str) -> Flow, sites: &[Site<'_>]) -> Op
                 | Flow::Children
                 | Flow::Defaulted(..)
                 | Flow::Test(_)
-                | Flow::Binding(_) => return None,
+                | Flow::Binding(_)
+                | Flow::Export { .. } => return None,
             },
             Part::When(test, value) => {
                 let value = items(value, bound, sites)?;
@@ -3750,7 +4050,8 @@ fn items(parts: &[Part], bound: &dyn Fn(&str) -> Flow, sites: &[Site<'_>]) -> Op
                             | Flow::Class(_)
                             | Flow::Children
                             | Flow::Test(_)
-                            | Flow::Binding(_) => return None,
+                            | Flow::Binding(_)
+                            | Flow::Export { .. } => return None,
                         },
                     };
                     choices.push((key.clone(), choice));
@@ -3791,7 +4092,11 @@ fn substitute(
             },
             Flow::Defaulted(index, default) => Test::Leaf(Read::Defaulted(index, default)),
             Flow::Test(test) => test,
-            Flow::Text(_) | Flow::Class(_) | Flow::Children | Flow::Binding(_) => return None,
+            Flow::Text(_)
+            | Flow::Class(_)
+            | Flow::Children
+            | Flow::Binding(_)
+            | Flow::Export { .. } => return None,
         },
         Test::Not(value) => Test::Not(inner(value)?),
         Test::Equal(left, right, negated) => Test::Equal(inner(left)?, inner(right)?, *negated),

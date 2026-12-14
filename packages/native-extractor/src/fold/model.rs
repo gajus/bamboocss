@@ -309,9 +309,31 @@ pub struct FoldInline {
     /// What the element holds besides what it is given between its tags, where the component
     /// writes more there than its `children`: written around them.
     pub template: Option<FoldTemplate>,
+    /// The functions of other modules the written-out element names, `onKeyDown={__bambooFn0}` for
+    /// a component writing `onKeyDown={handleKeyDown}`, each imported under its `local` name from
+    /// the module declaring it, which exports it for that (`FoldAnalysis::binding_exports`).
+    pub imports: Vec<FoldInlineImport>,
     /// The modules the written-out element depends on besides this one: where each component is
     /// declared, every module a route to it crossed, and whatever its styles were read from.
     pub dependencies: Vec<String>,
+}
+
+/// A function another module declares that an element written out names: imported from `file`,
+/// which exports it as `exported`, under `local`, a name this module never spells.
+#[napi(object)]
+pub struct FoldInlineImport {
+    /// The module declaring it, as the project resolves it.
+    pub file: String,
+    pub exported: String,
+    pub local: String,
+}
+
+/// A function of the module, exported as `exported` for a module writing out one of its components
+/// to import. See `FoldAnalysis::binding_exports`.
+#[napi(object)]
+pub struct FoldBindingExport {
+    pub local: String,
+    pub exported: String,
 }
 
 /// What a written-out element holds around what it is given: `<li><button>` before it, and
@@ -508,6 +530,11 @@ pub struct FoldAnalysis {
     pub inlined_roots: Option<Vec<FoldSpan>>,
     /// Elements whose component the fold writes out, outermost first. Empty unless asked for.
     pub inlines: Vec<FoldInline>,
+    /// Functions the module declares at its top that a component of its, written out in another
+    /// module, names in an attribute: `onKeyDown={handleKeyDown}`. The module exports each for that
+    /// module to import (`FoldInline::imports`), which it can do only where every module of the
+    /// build is folded alike. Absent unless asked for (`NativeFoldOptions::export_bindings`).
+    pub binding_exports: Option<Vec<FoldBindingExport>>,
     pub errors: Vec<String>,
 }
 

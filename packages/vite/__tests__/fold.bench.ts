@@ -518,6 +518,41 @@ export const Page = ({ items, onPick }) => (
 `
 
 /**
+ * A tab list whose components name functions of their module, `onKeyDown={handleKeyDown}`: a page
+ * in another module writes them out where a build lets this one export the functions for it to
+ * import, and keeps them where not.
+ */
+const TABS_WRAPPERS_MODULE = `
+import { css, cx } from 'styled-system/css'
+
+function handleKeyDown(event) { event.currentTarget.focus() }
+function select(event) { event.currentTarget.setAttribute('aria-selected', 'true') }
+export const Tabs = ({ className, children }) => (
+  <div role="tablist" onKeyDown={handleKeyDown} className={cx(css({ display: 'flex', gap: '2' }), className)}>{children}</div>
+)
+export const Tab = ({ className, children }) => (
+  <button type="button" role="tab" onClick={select} className={cx(css({ padding: '2', borderRadius: 'md' }), className)}>{children}</button>
+)
+`
+
+const TABS_PAGE_MODULE = `
+import { css } from 'styled-system/css'
+import { Tab, Tabs } from './bench-tabs'
+
+export const Page = () => (
+  <main>
+    ${Array.from(
+      { length: 12 },
+      (_, index) => `<Tabs className={css({ margin: '${index % 4}' })}>
+      <Tab>One ${index}</Tab>
+      <Tab className={css({ color: 'blue.500' })}>Two ${index}</Tab>
+    </Tabs>`,
+    ).join('\n    ')}
+  </main>
+)
+`
+
+/**
  * The same, its components selecting a recipe's variants by what the page passes: a recipe of the
  * config and a `cva()` of the module. Literals select a class where the page is written; an
  * expression is looked up where it is read.
@@ -716,6 +751,9 @@ const mixinCompiler = createStaticStyleSetCompiler(mixinCtx, createRuntimeCss(mi
 ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-cx-styles.ts'), CX_STYLES_MODULE)
 // And where `PAGE_MODULE` finds its components.
 ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-wrappers.tsx'), WRAPPERS_MODULE)
+// And `TABS_PAGE_MODULE` its tabs, under a path of their own, which their module is analyzed at.
+const TABS_PATH = join(ctx.config.cwd, 'app/src/bench-tabs.tsx')
+ctx.project.overlaySource(TABS_PATH, TABS_WRAPPERS_MODULE)
 // And `RECIPE_PAGE_MODULE` its recipe wrappers.
 ctx.project.overlaySource(join(ctx.config.cwd, 'app/src/bench-recipe-wrappers.tsx'), RECIPE_WRAPPERS_MODULE)
 // And `SPLIT_PAGE_MODULE` the same, splitting their props.
@@ -737,12 +775,16 @@ const parseOnly = (code: string) => analyze(code)
 /** The analysis a production build asks for: the control for a fold writing compound classes. */
 const analyzeCompound = (code: string) => analyze(code, nextPath(), true)
 
-/** The analysis a production build asks for, writing out components that only style an element. */
+/**
+ * The analysis a production build of an app asks for, writing out components that only style an
+ * element, and naming the functions of another module they name.
+ */
 const analyzeInline = (code: string, filePath = nextPath(), solid?: boolean) =>
   ctx.compileModules([{ filename: filePath, source: code }], {
     references: true,
     compoundClasses: true,
     inline: true,
+    exportBindings: true,
     solid,
   })[0]!
 
@@ -1040,6 +1082,25 @@ describe('per-module transform cost', () => {
 
   bench('analyze + fold, components written out (page of wrappers)', () => {
     parseAndFoldInline(PAGE_MODULE)
+  })
+
+  bench('analyze only (page of tabs)', () => {
+    parseOnly(TABS_PAGE_MODULE)
+  })
+
+  // Written out, each element importing the function its component names, where the build lets it.
+  bench('analyze, components written out (page of tabs)', () => {
+    analyzeInline(TABS_PAGE_MODULE)
+  })
+
+  bench('analyze + fold, components written out (page of tabs)', () => {
+    parseAndFoldInline(TABS_PAGE_MODULE)
+  })
+
+  // The module exporting what the page imports, its components read once already, as the page
+  // transformed before it in a build has.
+  bench('analyze, components written out (module of tabs)', () => {
+    analyzeInline(TABS_WRAPPERS_MODULE, TABS_PATH)
   })
 
   if (!parseAndFoldInline(LOCAL_CHAIN_MODULE).code.includes('<main><button')) {

@@ -343,6 +343,58 @@ export const Page = ({ i, active, even }) => (
       expect(kept.pages[1]).toContain('Total:<!-- -->1<!-- -->units<!-- --> <!-- -->left')
     }, 120_000)
 
+    test('a function of the module declaring it, which an app build imports from that module', async () => {
+      writeFileSync(
+        wrappers,
+        `import { css } from '../styled-system/css'
+function handleKeyDown(event) { event.currentTarget.dataset.key = event.key }
+export const Tabs = ({ children }) => <ul role="tablist" onKeyDown={handleKeyDown} className={css({ display: 'flex', margin: '[16.16px]' })}>{children}</ul>
+`,
+      )
+      writeFileSync(
+        entry,
+        `import 'virtual:bamboo.css'
+import { Tabs } from './__inline-wrappers'
+export const Page = () => <main><Tabs><li>a</li></Tabs></main>
+`,
+      )
+      const sandboxRequire = createRequire(join(cwd, 'package.json'))
+      // An app's, which no library's importers read the exports of.
+      const app = async (options: Parameters<typeof bamboocss>[0] = {}) => {
+        const result = (await run({
+          root: cwd,
+          logLevel: 'silent',
+          css: { postcss: { plugins: [] } },
+          plugins: [bamboocss({ cwd, reportSummary: false, ...options })],
+          build: {
+            write: false,
+            minify: false,
+            rollupOptions: { input: entry, preserveEntrySignatures: 'exports-only', external: [/^react/] },
+          },
+        })) as Rollup.RollupOutput | Rollup.RollupOutput[]
+        const [{ output }] = Array.isArray(result) ? result : [result]
+        const js = output.map((file) => ('code' in file ? file.code : '')).join('\n')
+        const linked = js.replace(
+          /(from\s*|import\s*)(["'])(react(?:\/[\w-]+)?)\2/g,
+          (_, keyword, quote, specifier) =>
+            `${keyword}${quote}${pathToFileURL(sandboxRequire.resolve(specifier)).href}${quote}`,
+        )
+        const { Page } = (await import(`data:text/javascript;base64,${Buffer.from(linked).toString('base64')}`)) as {
+          Page: () => { props: { children: { type: unknown; props: Record<string, unknown> } } }
+        }
+        return { js, list: Page().props.children }
+      }
+      const written = await app()
+      expect(written.list.type).toBe('ul')
+      expect(written.js).not.toMatch(/\bTabs\b/)
+      // The function itself, as the component handed it to the element.
+      const target = { dataset: {} as Record<string, string> }
+      ;(written.list.props.onKeyDown as (event: unknown) => void)({ currentTarget: target, key: 'ArrowRight' })
+      expect(target.dataset.key).toBe('ArrowRight')
+      // A library's modules export nothing for this: there, the component renders it.
+      expect((await bundle()).js).toMatch(/\bTabs\b/)
+    }, 120_000)
+
     test('kept where turned off, and where Vue’s JSX plugin is in the build', async () => {
       expect((await bundle({ inlineComponents: false })).js).toContain('GhostButton')
       expect((await bundle({}, [{ name: 'vite:vue-jsx' }])).js).toContain('GhostButton')

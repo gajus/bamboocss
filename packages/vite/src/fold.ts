@@ -2,6 +2,7 @@ import { resolveTsPathPattern } from '@bamboocss/config/ts-path'
 import type { Context } from '@bamboocss/core'
 import type {
   FoldAnalysis,
+  FoldBindingExport,
   FoldCall,
   FoldCondition,
   FoldCxArgument,
@@ -14,6 +15,7 @@ import type {
 import { BambooError, viewTransitionClassName } from '@bamboocss/shared'
 import type { Dict } from '@bamboocss/types'
 import MagicString from 'magic-string'
+import { posix } from 'node:path'
 import {
   AMBIGUOUS,
   collectRecipeConfigs,
@@ -664,6 +666,24 @@ const unspelledName = (code: string, stem: string) => {
   let name = stem
   while (code.includes(name)) name += '_'
   return name
+}
+
+/**
+ * The statement exporting a module's functions for the modules writing out its components to import
+ * (`FoldAnalysis.bindingExports`). Written last, on lines of its own, where nothing can follow it.
+ */
+export const bindingExportStatement = (exports: readonly FoldBindingExport[]) =>
+  `\nexport { ${exports.map(({ local, exported }) => `${local} as ${exported}`).join(', ')} };\n`
+
+/**
+ * How the module at `from` imports the one at `to`: by a path relative to it, as a module there
+ * would write it, or by `to` itself where none leads there, as across Windows drives.
+ */
+const moduleSpecifier = (from: string, to: string) => {
+  const target = to.replaceAll('\\', '/')
+  const relative = posix.relative(posix.dirname(from.replaceAll('\\', '/')), target)
+  if (relative.includes(':')) return target
+  return relative.startsWith('../') ? relative : `./${relative}`
 }
 
 export const foldSource = (options: FoldOptions): FoldResult => {
@@ -2466,6 +2486,8 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     candidates.length === 0 &&
     !(options.compoundClasses && analysis.importedStyles.some((style) => style.elementReads?.length)) &&
     inlined.length === 0 &&
+    // What a module writing out its components imports from it, which it must export whatever else it folds.
+    !analysis.bindingExports?.length &&
     recipeDefinitions.length === 0 &&
     analysis.vueExposures.length === 0 &&
     cxImports.length === 0 &&
@@ -2561,6 +2583,8 @@ export const foldSource = (options: FoldOptions): FoldResult => {
 
   // Elements written out first: a call in an attribute one no longer writes overlaps it, and goes.
   let writtenElements = 0
+  /** The functions of other modules the elements written out name, by the name each is imported by. */
+  const bindingImports = new Map<string, FoldInline['imports'][number]>()
   for (const { inline, root, held } of inlined) {
     const edits = inlineEdits(inline)
     if (edits.some(([start, end]) => collides(start, end))) {
@@ -2568,6 +2592,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       continue
     }
     writtenElements++
+    for (const imported of inline.imports) bindingImports.set(imported.local, imported)
     const attributes = inline.attributes
       .map((attribute) => ` ${attribute.text ?? `${attribute.name}=${root?.value ?? '""'}`}`)
       .join('')
@@ -2899,6 +2924,17 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     // `import { cx } from '…'; export const join = …` written as one line.
     magic.appendLeft(lastImport.span.end, `\nimport { ${importedNames.join(', ')} } from '${COMPILED_RUNTIME_ID}';`)
   }
+  // Each from the module declaring it, which exports it for this (`FoldInline.imports`), by a path to
+  // that module itself: a barrel between could export another function of the same name.
+  if (bindingImports.size > 0 && lastImport) {
+    let declarations = ''
+    for (const { file, exported, local } of bindingImports.values()) {
+      declarations += `\nimport { ${exported} as ${local} } from ${JSON.stringify(moduleSpecifier(options.filePath, file))};`
+    }
+    magic.appendLeft(lastImport.span.end, declarations)
+  }
+  // The functions a component of this module names, which a module writing it out imports.
+  if (analysis.bindingExports?.length) magic.append(bindingExportStatement(analysis.bindingExports))
 
   /**
    * Bindings from a bamboo module still referenced once every rewrite is applied.

@@ -74,6 +74,7 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
     inline?: boolean,
     solid?: boolean,
     keepsSideEffects?: (file: string) => boolean,
+    exportBindings?: boolean,
   ) => {
     const path = pathOf(filePath)
     extract(path, code)
@@ -81,6 +82,7 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
       references: reportSurvivors,
       compoundClasses,
       inline,
+      exportBindings,
       solid,
     })
     return foldSource({
@@ -124,8 +126,9 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
       compoundClasses = true,
       reportSurvivors = false,
       solid,
-    }: { compoundClasses?: boolean; reportSurvivors?: boolean; solid?: boolean } = {},
-  ) => compile(code, filePath, reportSurvivors, undefined, compoundClasses, true, solid)
+      exportBindings = true,
+    }: { compoundClasses?: boolean; reportSurvivors?: boolean; solid?: boolean; exportBindings?: boolean } = {},
+  ) => compile(code, filePath, reportSurvivors, undefined, compoundClasses, true, solid, undefined, exportBindings)
 
   /** Fold recipes to globally shared utility atoms, as the strict production compiler does. */
   const foldStyleSets = (code: string, filePath = FILE_PATH, maxRecipeStates?: number): FoldResult =>

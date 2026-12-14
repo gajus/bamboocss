@@ -242,8 +242,28 @@ export interface FoldInline {
    * more there than its `children`: written around them.
    */
   template?: FoldTemplate
+  /**
+   * The functions of other modules the written-out element names, `onKeyDown={__bambooFn0}` for a
+   * component writing `onKeyDown={handleKeyDown}`: each imported under `local` from the module
+   * declaring it, which exports it for that (`FoldAnalysis.bindingExports`).
+   */
+  imports: FoldInlineImport[]
   /** The modules the written-out element depends on besides this one. */
   dependencies: string[]
+}
+
+/** A function another module declares, imported from `file`, which exports it as `exported`, under `local`. */
+export interface FoldInlineImport {
+  /** The module declaring it, as the project resolves it. */
+  file: string
+  exported: string
+  local: string
+}
+
+/** A function of the module, exported as `exported` for a module writing out one of its components to import. */
+export interface FoldBindingExport {
+  local: string
+  exported: string
 }
 
 /**
@@ -562,6 +582,12 @@ export interface FoldAnalysis {
   inlinedRoots?: FoldSpan[]
   /** Elements whose component the fold writes out, outermost first. Empty unless `inline` is set. */
   inlines: FoldInline[]
+  /**
+   * Functions the module declares at its top that a component of its, written out in another module,
+   * names in an attribute. The module exports each for that module to import (`FoldInline.imports`).
+   * Absent unless `exportBindings` is set.
+   */
+  bindingExports?: FoldBindingExport[]
   errors: string[]
 }
 
@@ -584,6 +610,12 @@ export interface NativeFoldOptions {
   classPrefix?: string
   /** Write out the elements of components that only style an element. See `FoldInline`. */
   inline?: boolean
+  /**
+   * Let an element written out name a function of the module declaring its component, which that
+   * module exports for it (`FoldAnalysis.bindingExports`). Only where every module of the build is
+   * folded with it: a production build of an app, whose modules' exports are nobody's API.
+   */
+  exportBindings?: boolean
   /**
    * Whether Solid compiles the modules' JSX: `true` where it compiles every module's, so an
    * element's props are getters, and `false` where it may compile some. Unset where it compiles

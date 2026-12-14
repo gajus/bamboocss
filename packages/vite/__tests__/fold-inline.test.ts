@@ -1,9 +1,11 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { describe, expect, test } from 'vitest'
+import { logger } from '@bamboocss/logger'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { parseCompoundEntry } from '../src/compound-class'
 import type { FoldResult } from '../src/fold'
+import { bamboocss } from '../src/plugin'
 import { compiledRuntime, createFoldFixture } from './fixture'
 
 /**
@@ -590,15 +592,284 @@ export const F = () => <main><Late>f</Late></main>
 const late = () => {}
 `,
       'app/src/inline-binding/app.tsx',
+      // As a library builds, whose modules export nothing for another to import.
+      { exportBindings: false },
     )
     expect(code).toMatch(/<main><ul onKeyDown=\{onKey\} onClick=\{handler\} className=\{"[^"]+"\}>a<\/ul><\/main>/)
     expect(code).toContain('<main><List>b</List></main>')
     expect(code).toContain('<main><Reassigned>c</Reassigned></main>')
-    // Another module's function, which this one cannot name.
+    // Another module's function, which this one cannot name where that module exports it for none.
     expect(code).toContain('<main><Remote>d</Remote></main>')
     // Made as the module runs, before \`late\` is; in a component, once it has.
     expect(code).toContain('<main><Late>e</Late></main>')
     expect(code).toMatch(/<main><ul onClick=\{late\} className=\{"[^"]+"\}>f<\/ul><\/main>/)
+  })
+
+  describe('a function of the module declaring the component, which another writes it out', () => {
+    const parts = `${head}function handleKeyDown(event) { event.currentTarget.focus() }
+export const Tabs = ({ className, children }) => <div role="tablist" onKeyDown={handleKeyDown} className={cx(css({ display: 'flex', gap: '2' }), className)}>{children}</div>
+`
+
+    test('is imported from that module, which exports it for that', () => {
+      const fixture = createFoldFixture()
+      fixture.addFiles({ 'app/src/inline-fn/parts.tsx': parts })
+      const { code, dependencies } = fixture.foldInline(
+        `import { Tabs } from './parts'
+export const A = () => <main><Tabs>a</Tabs><Tabs className="x">b</Tabs></main>
+`,
+        'app/src/inline-fn/app.tsx',
+      )
+      // One import for both elements, from the module itself, under a name nothing here spells.
+      expect(code.match(/__bambooFn_handleKeyDown/g)).toHaveLength(1)
+      expect(code).toContain(`import { __bambooFn_handleKeyDown as __bambooFn0 } from "./parts.tsx";`)
+      expect(code).toMatch(
+        /<main><div role="tablist" onKeyDown=\{__bambooFn0\} className=\{"[^"]+"\}>a<\/div><div role="tablist" onKeyDown=\{__bambooFn0\} className=\{[^}]+\}>b<\/div><\/main>/,
+      )
+      expect(dependencies.map((path) => path.replaceAll('\\', '/'))).toContainEqual(
+        expect.stringMatching(/\/inline-fn\/parts\.tsx$/),
+      )
+      const declaring = fixture.foldInline(parts, 'app/src/inline-fn/parts.tsx')
+      expect(declaring.code).toMatch(/\nexport \{ handleKeyDown as __bambooFn_handleKeyDown \};\n$/)
+      // A second fold of what the first wrote exports it once.
+      const again = fixture.foldInline(declaring.code, 'app/src/inline-fn/parts.tsx')
+      expect(again.code.match(/as __bambooFn_handleKeyDown/g)).toHaveLength(1)
+    })
+
+    test("where a plugin ahead of this one rewrote the component, as React's compiler memoizes it", () => {
+      const fixture = createFoldFixture()
+      fixture.addFiles({ 'app/src/inline-fn-memoized/parts.tsx': parts })
+      const { code } = fixture.foldInline(
+        `import { Tabs } from './parts'\nexport const A = () => <main><Tabs>a</Tabs></main>\n`,
+        'app/src/inline-fn-memoized/app.tsx',
+      )
+      expect(code).toContain(`import { __bambooFn_handleKeyDown as __bambooFn0 } from "./parts.tsx";`)
+      // What the bundler hands this plugin where React's runs first: the module importing it reads
+      // the file, and a component, while this reads none, but the same attributes, names and exports.
+      const memoized = `${head}import { c as _c } from 'react/compiler-runtime'
+function handleKeyDown(event) { event.currentTarget.focus() }
+export const Tabs = (t0) => {
+  const $ = _c(3)
+  const { className, children } = t0
+  let t1
+  if ($[0] !== children || $[1] !== className) {
+    t1 = <div role="tablist" onKeyDown={handleKeyDown} className={cx(css({ display: 'flex', gap: '2' }), className)}>{children}</div>
+    $[0] = children
+    $[1] = className
+    $[2] = t1
+  } else {
+    t1 = $[2]
+  }
+  return t1
+}
+`
+      expect(fixture.foldInline(memoized, 'app/src/inline-fn-memoized/parts.tsx').code).toContain(
+        '\nexport { handleKeyDown as __bambooFn_handleKeyDown };\n',
+      )
+    })
+
+    test('whatever the styles another module declares are, which a watch can change without folding it again', () => {
+      const fixture = createFoldFixture()
+      const declaring = `${head}import { tone } from './tone'
+function handleKeyDown(event) { event.currentTarget.focus() }
+export const Tabs = ({ children }) => <div onKeyDown={handleKeyDown} className={tone}>{children}</div>
+`
+      fixture.addFiles({
+        'app/src/inline-fn-watch/tone.ts': `export const tone = globalThis.tone\n`,
+        'app/src/inline-fn-watch/parts.tsx': declaring,
+      })
+      const app = `import { Tabs } from './parts'\nexport const A = () => <main><Tabs>a</Tabs></main>\n`
+      expect(fixture.foldInline(app, 'app/src/inline-fn-watch/app.tsx').code).toContain('<main><Tabs>a</Tabs></main>')
+      // Its component reads as none where the module importing it is, and it exports the function all the same,
+      expect(fixture.foldInline(declaring, 'app/src/inline-fn-watch/parts.tsx').code).toContain(
+        '\nexport { handleKeyDown as __bambooFn_handleKeyDown };\n',
+      )
+      // which that module imports once the style is one, with nothing to fold this one again.
+      fixture.addFiles({ 'app/src/inline-fn-watch/tone.ts': `${head}export const tone = css({ display: 'flex' })\n` })
+      expect(fixture.foldInline(app, 'app/src/inline-fn-watch/app.tsx').code).toContain(
+        '<main><div onKeyDown={__bambooFn0} className=',
+      )
+    })
+
+    test('of a component the module exports as its default, named or not', () => {
+      const fixture = createFoldFixture()
+      const declare = (name: string) => `${head}function handleKeyDown(event) { event.currentTarget.focus() }
+export default function ${name}({ children }) { return <div onKeyDown={handleKeyDown} className={css({ display: 'flex' })}>{children}</div> }
+`
+      const modules = { named: declare('Tabs'), anonymous: declare('') }
+      for (const [file, source] of Object.entries(modules)) {
+        fixture.addFiles({ [`app/src/inline-fn-default/${file}.tsx`]: source })
+      }
+      const { code } = fixture.foldInline(
+        `import Named from './named'
+import Anonymous from './anonymous'
+export const A = () => <main><Named>a</Named><Anonymous>b</Anonymous></main>
+`,
+        'app/src/inline-fn-default/app.tsx',
+      )
+      expect(code).toContain(`import { __bambooFn_handleKeyDown as __bambooFn0 } from "./named.tsx";`)
+      expect(code).toContain(`import { __bambooFn_handleKeyDown as __bambooFn1 } from "./anonymous.tsx";`)
+      expect(code).toMatch(
+        /<main><div onKeyDown=\{__bambooFn0\} className=\{"[^"]+"\}>a<\/div><div onKeyDown=\{__bambooFn1\} className=\{"[^"]+"\}>b<\/div><\/main>/,
+      )
+      for (const [file, source] of Object.entries(modules)) {
+        expect(fixture.foldInline(source, `app/src/inline-fn-default/${file}.tsx`).code).toContain(
+          '\nexport { handleKeyDown as __bambooFn_handleKeyDown };\n',
+        )
+      }
+    })
+
+    test('as Solid compiles every module, whose elements are DOM', () => {
+      const fixture = createFoldFixture()
+      fixture.addFiles({
+        'app/src/inline-fn-solid/parts.tsx': `${head}function handleKeyDown(event) { event.currentTarget.focus() }
+export const Tabs = (props) => <div role="tablist" onKeyDown={handleKeyDown} class={cx(css({ display: 'flex' }), props.class)}>{props.children}</div>
+`,
+      })
+      const { code } = fixture.foldInline(
+        `import { Tabs } from './parts'\nexport const A = (props) => <main><Tabs>{props.label}</Tabs></main>\n`,
+        'app/src/inline-fn-solid/app.tsx',
+        { solid: true },
+      )
+      expect(code).toContain(`import { __bambooFn_handleKeyDown as __bambooFn0 } from "./parts.tsx";`)
+      expect(code).toMatch(
+        /<main><div role="tablist" onKeyDown=\{__bambooFn0\} class=\{"[^"]+"\}>\{props\.label\}<\/div><\/main>/,
+      )
+    })
+
+    test('straight from the module declaring it, past a barrel and a component rendering it', () => {
+      const fixture = createFoldFixture()
+      const declaring = `${head}function select(event) { event.currentTarget.ariaSelected = 'true' }
+const Tab = ({ className, children }) => <li className={cx(css({ listStyle: 'none' }), className)}><button type="button" onClick={select}>{children}</button></li>
+export const WideTab = ({ children }) => <Tab className={css({ flex: '1' })}>{children}</Tab>
+`
+      fixture.addFiles({
+        'app/src/inline-fn-barrel/ui/tab.tsx': declaring,
+        'app/src/inline-fn-barrel/ui/index.ts': `export * from './tab'\n`,
+      })
+      const { code } = fixture.foldInline(
+        `const __bambooFn0 = 'taken'
+import { WideTab } from './ui'
+export const A = () => <ul><WideTab>a</WideTab></ul>
+`,
+        'app/src/inline-fn-barrel/app.tsx',
+      )
+      expect(code).toContain(`import { __bambooFn_select as __bambooFn_0 } from "./ui/tab.tsx";`)
+      expect(code).toMatch(
+        /<ul><li className=\{"[^"]+"\}><button type="button" onClick=\{__bambooFn_0\}>a<\/button><\/li><\/ul>/,
+      )
+      // `Tab` is not exported, but `WideTab` renders it.
+      expect(fixture.foldInline(declaring, 'app/src/inline-fn-barrel/ui/tab.tsx').code).toContain(
+        '\nexport { select as __bambooFn_select };\n',
+      )
+    })
+
+    test.each([
+      ['a const', parts.replace('function handleKeyDown(event) {', 'const handleKeyDown = (event) => {')],
+      ['a module saying where it runs', `'use client'\n${parts}`],
+      ['a story', parts, 'parts.stories.tsx'],
+      ['a name the module already exports', `${parts}export const __bambooFn_handleKeyDown = 1\n`],
+    ])('not where the function is %s', (_, source, file = 'parts.tsx') => {
+      const fixture = createFoldFixture()
+      fixture.addFiles({ [`app/src/inline-fn-refused/${file}`]: source })
+      const specifier = `./${file.replace(/\.tsx$/, '')}`
+      const { code } = fixture.foldInline(
+        `import { Tabs } from '${specifier}'\nexport const A = () => <main><Tabs>a</Tabs></main>\n`,
+        'app/src/inline-fn-refused/app.tsx',
+      )
+      expect(code).toContain('<main><Tabs>a</Tabs></main>')
+      expect(code).not.toContain('__bambooFn0')
+      const declaring = fixture.foldInline(source, `app/src/inline-fn-refused/${file}`).code
+      expect(declaring).not.toContain('as __bambooFn_handleKeyDown')
+    })
+
+    test('nor where the build exports none, as a library does', () => {
+      const fixture = createFoldFixture()
+      fixture.addFiles({ 'app/src/inline-fn-lib/parts.tsx': parts })
+      const options = { exportBindings: false }
+      const { code } = fixture.foldInline(
+        `import { Tabs } from './parts'\nexport const A = () => <main><Tabs>a</Tabs></main>\n`,
+        'app/src/inline-fn-lib/app.tsx',
+        options,
+      )
+      expect(code).toContain('<main><Tabs>a</Tabs></main>')
+      expect(fixture.foldInline(parts, 'app/src/inline-fn-lib/parts.tsx', options).code).not.toContain('export {')
+    })
+
+    test('exported where the fold of the module declaring it throws, which a build logs and goes on past', async () => {
+      // Outside the checkout, so the native resolver cannot meet it from an unrelated test.
+      const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'bamboo-inline-fn-')))
+      onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+      writeFileSync(
+        join(root, 'bamboo.config.ts'),
+        `export default { preflight: false, include: ['./src/**/*.tsx'], outdir: 'styled-system' }\n`,
+      )
+      mkdirSync(join(root, 'src'))
+      // A retired token spelling in a recipe, which throws as the fold compiles it.
+      const code = `import { css, cva } from '../styled-system/css'
+function handleKeyDown(event) { event.currentTarget.focus() }
+export const Tabs = ({ children }) => <div onKeyDown={handleKeyDown} className={css({ display: 'flex' })}>{children}</div>
+export const retired = cva({ base: { boxShadow: '0 0 0 2px {colors.red.300/35}' } })
+`
+      const file = join(root, 'src/tabs.tsx')
+      writeFileSync(file, code)
+      const caught = vi.spyOn(logger, 'caughtError').mockImplementation(() => undefined)
+      onTestFinished(() => caught.mockRestore())
+      const plugin = bamboocss({ cwd: root, reportSummary: false }).find((p) => p.name === 'bamboocss:compiler')!
+      const hookOf = <T>(hook: T | { handler: T } | undefined) =>
+        typeof hook === 'function' ? hook : (hook as { handler: T } | undefined)?.handler
+      await hookOf(plugin.buildStart)?.call({} as never, {} as never)
+      const result = await hookOf(plugin.transform)?.call({ addWatchFile: () => {} } as never, code, file, {} as never)
+      expect(caught).toHaveBeenCalledWith('vite:transform', expect.stringContaining('tabs.tsx'), expect.anything())
+      expect(result).toEqual({ code: `${code}\nexport { handleKeyDown as __bambooFn_handleKeyDown };\n`, map: null })
+    })
+
+    test('exported where the module folds nothing else', () => {
+      const fixture = createFoldFixture()
+      // Its only style is another module's, which nothing here calls or joins.
+      const declaring = `import { css } from 'styled-system/css'
+import { tabs } from './styles'
+function handleKeyDown(event) { event.currentTarget.focus() }
+export const Tabs = ({ children }) => <div onKeyDown={handleKeyDown} className={tabs}>{children}</div>
+`
+      fixture.addFiles({
+        'app/src/inline-fn-bare/styles.ts': `${head}export const tabs = css({ display: 'flex', gap: '2' })\n`,
+        'app/src/inline-fn-bare/parts.tsx': declaring,
+      })
+      const options = { compoundClasses: false }
+      const { code } = fixture.foldInline(
+        `import { Tabs } from './parts'\nexport const A = () => <main><Tabs>a</Tabs></main>\n`,
+        'app/src/inline-fn-bare/app.tsx',
+        options,
+      )
+      expect(code).toContain('onKeyDown={__bambooFn0}')
+      const declared = fixture.foldInline(declaring, 'app/src/inline-fn-bare/parts.tsx', options)
+      expect(declared.code).toBe(`${declaring}\nexport { handleKeyDown as __bambooFn_handleKeyDown };\n`)
+    })
+
+    test('nor a function only a component no export reaches names', () => {
+      const fixture = createFoldFixture()
+      const { code } = fixture.foldInline(
+        `${head}import { createRoot } from 'react-dom/client'
+function handleKeyDown() {}
+const Tabs = ({ children }) => <div onKeyDown={handleKeyDown} className={css({ display: 'flex' })}>{children}</div>
+createRoot(document.body).render(<main><Tabs>a</Tabs></main>)
+`,
+        'app/src/inline-fn-local/parts.tsx',
+      )
+      expect(code).toContain('<main><div onKeyDown={handleKeyDown}')
+      expect(code).not.toContain('__bambooFn')
+      // Where an export reaches it, it is exported, read off the text alone: more than a module
+      // writing `A` out could name, which a bundle drops where nothing imports it.
+      const page = fixture.foldInline(
+        `${head}function handleKeyDown() {}
+const Tabs = ({ children }) => <div onKeyDown={handleKeyDown} className={css({ display: 'flex' })}>{children}</div>
+export const A = () => <main><Tabs>a</Tabs></main>
+`,
+        'app/src/inline-fn-local/page.tsx',
+      )
+      expect(page.code).toContain('<main><div onKeyDown={handleKeyDown}')
+      expect(page.code).toContain('\nexport { handleKeyDown as __bambooFn_handleKeyDown };\n')
+    })
   })
 
   test('Array.from()’s callback reaches the page as .map()’s does, where Array is the global', () => {

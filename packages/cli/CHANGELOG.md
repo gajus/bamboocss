@@ -1,5 +1,18 @@
 # @bamboocss/dev
 
+## 1.67.4
+
+### Patch Changes
+
+- Updated dependencies [ef32f20]
+  - @bamboocss/node@1.67.4
+  - @bamboocss/logger@1.67.4
+  - @bamboocss/preset-bamboo@1.67.4
+  - @bamboocss/preset-base@1.67.4
+  - @bamboocss/shared@1.67.4
+  - @bamboocss/token-dictionary@1.67.4
+  - @bamboocss/types@1.67.4
+
 ## 1.67.3
 
 ### Patch Changes

@@ -7,11 +7,11 @@ import { VIRTUAL_CSS_ID } from '../src/css'
 import { bamboocss } from '../src/plugin'
 
 /**
- * What the early output pass costs a build that drops the rules of the exports its bundler removed
- * (`renderedState` in the plugin), which no other bench reaches: 200 modules of five exported
- * styles each, every export's registration tied to its initializer, and a bundle rendering one
- * export of each. Read against the same pass over a bundle rendering every export, where the
- * projection asks the same questions and removes nothing.
+ * What the early output pass costs a build that drops the rules of the exports its bundler removed,
+ * and of every class its chunks no longer write (`renderedState` in the plugin), which no other bench
+ * reaches: 200 modules of five exported styles each, every export's registration tied to its
+ * initializer, and a bundle rendering one export of each. Read against the same pass over a bundle
+ * rendering every export, where the projection asks the same questions and removes nothing.
  *
  * The hooks are driven as Vite calls them, as `output-lifecycle.test.ts` does, for one announced
  * environment: the only kind of run whose pass projects.
@@ -81,11 +81,38 @@ const [startMarker] = output.plugins
 await hookOf(css.buildStart).call(context, {})
 await hookOf(compiler.buildStart).call(context, {})
 const sheet = (await hookOf(css.load).call(context, resolvedCss, {})) as string
-for (const module of modules) await hookOf(compiler.transform).call(context, module.code, module.id, {})
+/** Each module as compiled: one line per export, its registration and its compound. */
+const compiled = new Map<string, string>()
+for (const module of modules) {
+  const result = await hookOf(compiler.transform).call(context, module.code, module.id, {})
+  compiled.set(module.id, typeof result === 'string' ? result : ((result as { code: string } | null)?.code ?? ''))
+}
 hookOf(compiler.buildEnd).call(context, undefined)
 
 const SHEET_NAME = 'assets/style-ORIGINAL.css'
 const bindings = Array.from({ length: EXPORTS }, (_, binding) => `c${binding}`)
+
+/**
+ * What the chunk holds: the lines declaring the exports it renders, which the pass reads to tell
+ * which classes are still written, beside a megabyte of other code with an underscore in about every
+ * 190 characters, near what Vite's output of a React or Solid app has (3.6 to 5.8 in 1,000).
+ */
+const FILLER = Array.from(
+  { length: 5500 },
+  (_, index) =>
+    `function f${index}(t,e){var n=t.items[${index % 97}],r=n&&n.key===e?n.value:null;if(r==null)return t.fallback(e,${index});` +
+    `for(var o=0;o<r.length;o++)if(r[o]===e)return o;return t._index+${index}}`,
+).join('\n')
+const chunkCode = (rendered: number) =>
+  [
+    FILLER,
+    ...modules.flatMap(({ id }) =>
+      compiled
+        .get(id)!
+        .split('\n')
+        .filter((line) => bindings.slice(0, rendered).some((binding) => line.startsWith(`export const ${binding} `))),
+    ),
+  ].join('\n')
 
 /**
  * The pass over a fresh bundle whose chunk renders `rendered` of each module's exports, each after a
@@ -111,7 +138,7 @@ const pass = async (rendered: number) => {
           },
         ]),
       ),
-      code: 'export const x = 1\n',
+      code: chunkCode(rendered),
       viteMetadata: { importedCss: new Set<string>() },
     },
     [SHEET_NAME]: { type: 'asset', fileName: SHEET_NAME, names: [], originalFileNames: [], source: sheet },

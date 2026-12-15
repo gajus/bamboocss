@@ -779,6 +779,38 @@ describe('the stylesheet a compound is used with', () => {
     expect(result).toContain(':is(._aaaaaa\\:1,._cmpnd01)+:is(._aaaaaa\\:1,._cmpnd01){margin-top:4px}')
   })
 
+  // Such a selector names other classes, so the prune keeps it whole: the `:is()` is where an atom no
+  // element carries can go, an alternative that matches nothing wherever it stands.
+  test('leaves an atom no element carries out of the :is() naming it beside its compounds', () => {
+    const session = createStaticCompilationSession()
+    session.compoundAtoms.set('_cmpnd01', ['_aaaaaa:1', '_bbbbbb:2', '_cccccc:3'])
+    session.compoundAtoms.set('_cmpnd02', ['_bbbbbb:2'])
+    session.usedClasses.add('_cmpnd01')
+    session.usedClasses.add('_cmpnd02')
+    session.usedClasses.add('_cccccc\\:3')
+    for (const atom of ['_aaaaaa\\:1', '_bbbbbb\\:2', '_cccccc\\:3']) session.prunableClasses.add(atom)
+    const css =
+      `@layer utilities{._aaaaaa\\:1._aaaaaa\\:1{margin-top:4px}` +
+      `._bbbbbb\\:2+._bbbbbb\\:2{color:red}` +
+      `._cccccc\\:3:not(._cccccc\\:3+._cccccc\\:3){margin:0}}` +
+      `@layer base{._aaaaaa\\:1~._aaaaaa\\:1{gap:0}}${SENTINEL}`
+    const result = pruneStaticCss(css, session)
+    // Named by one compound, an atom is written as that class, which has the specificity of `:is()`.
+    expect(result).toContain('._cmpnd01._cmpnd01{margin-top:4px}')
+    expect(result).toContain(':is(._cmpnd01,._cmpnd02)+:is(._cmpnd01,._cmpnd02){color:red}')
+    expect([...session.prunedClasses]).toEqual(expect.arrayContaining(['_aaaaaa:1', '_bbbbbb:2']))
+    // An element carries this one by itself.
+    expect(result).toContain(
+      ':is(._cccccc\\:3,._cmpnd01):not(:is(._cccccc\\:3,._cmpnd01)+:is(._cccccc\\:3,._cmpnd01)){margin:0}',
+    )
+    // Outside the utilities, nothing is pruned.
+    expect(result).toContain(':is(._aaaaaa\\:1,._cmpnd01)~:is(._aaaaaa\\:1,._cmpnd01){gap:0}')
+    // Nor by a pass that prunes nothing.
+    expect(pruneStaticCss(css, session, { prune: false })).toContain(
+      ':is(._aaaaaa\\:1,._cmpnd01):is(._aaaaaa\\:1,._cmpnd01){margin-top:4px}',
+    )
+  })
+
   test('gives rules to a compound it is required to have, though nothing it counts as used names it', () => {
     const session = createStaticCompilationSession()
     session.compoundAtoms.set('_cmpnd01', ['_aaaaaa:1', '_bbbbbb:2'])

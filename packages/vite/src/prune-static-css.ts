@@ -27,6 +27,11 @@ const SLOT = '__bamboo_compound_slot__'
  *
  * Every rule naming an atom, in whatever layer: the compound stands for the atom wherever it is named.
  *
+ * An atom `unwritten` says no element carries is left out of the `:is()` naming it, and an `:is()`
+ * left naming one compound is written as that class: an alternative nothing matches changes no
+ * match wherever it stands, even under `:not()`. That is the one place pruning can reach such an
+ * atom, as the selector names other classes. A sibling keeps it, for the prune to judge.
+ *
  * A sheet can be given its compounds twice: a framework copies one environment's pruned sheet into
  * another, whose output pass prunes the copy again. The atoms the first pass dropped are gone from
  * the copy, and the compounds it gave rules have them still, so a selector already in a rule is not
@@ -34,7 +39,12 @@ const SLOT = '__bamboo_compound_slot__'
  *
  * Returns the atoms each compound found a rule for, and the compounds the sheet named already.
  */
-const aliasCompoundClasses = (root: postcss.Root, session: StaticCompilationSession, used: ReadonlySet<string>) => {
+const aliasCompoundClasses = (
+  root: postcss.Root,
+  session: StaticCompilationSession,
+  used: ReadonlySet<string>,
+  unwritten?: (rule: postcss.Rule, atom: string) => boolean,
+) => {
   const found = new Map<string, Set<string>>()
   const given = new Set<string>()
   /** Escape-free atom → the compounds in use standing for it. */
@@ -117,7 +127,13 @@ const aliasCompoundClasses = (root: postcss.Root, session: StaticCompilationSess
       let merged = text
       for (const [index, { atom, spelled }] of slots.entries()) {
         const names = byAtom.get(atom)!
-        merged = merged.replace(`.${SLOT}${index}`, `:is(${[spelled, ...names.map((name) => `.${name}`)].join(',')})`)
+        const alternatives = names.map((name) => `.${name}`)
+        if (unwritten?.(rule, atom)) session.prunedClasses.add(atom)
+        else alternatives.unshift(spelled)
+        merged = merged.replace(
+          `.${SLOT}${index}`,
+          alternatives.length === 1 ? alternatives[0]! : `:is(${alternatives.join(',')})`,
+        )
         for (const name of names) found.get(name)!.add(atom)
       }
       selectors[selectors.length - 1] = merged
@@ -195,7 +211,13 @@ export const pruneStaticCss = (
   // read off different environments' states.
   const giving = new Set(used)
   for (const className of requiredClasses ?? []) if (session.compoundAtoms.has(className)) giving.add(className)
-  const aliased = aliasCompoundClasses(root, session, giving)
+  // An atom no element carries, by the test a selector naming it alone is pruned by below.
+  const aliased = aliasCompoundClasses(
+    root,
+    session,
+    giving,
+    prune ? (rule, atom) => isUtilityRule(rule) && prunable.has(atom) && !used.has(atom) : undefined,
+  )
   // So a later environment can tell a compound this sheet gives no rules. @see compoundLostIn
   if (session.compoundClasses) {
     session.prunedClasses.add(COMPOUND_LEDGER)

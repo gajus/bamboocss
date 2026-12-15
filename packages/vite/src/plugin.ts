@@ -18,6 +18,7 @@ import { compoundLostIn, parseCompoundEntry } from './compound-class'
 import type { FoldResult, SkipReason, SkippedCall } from './fold'
 import { loadCssOutputModule, loadFoldModule, loadNodeModule } from './lazy-modules'
 import { createSideEffectsCheck } from './side-effects'
+import { writtenClasses } from './written-classes'
 import type { StaticStyleSetCompiler } from './style-set'
 import {
   commitWrittenSheets,
@@ -2020,18 +2021,53 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     transformStateByEnvironment.get(environment)?.transformArtifactsByModule.get(moduleId)?.joinGroups
 
   /**
-   * Tree shaking can remove a registration with the exported constant it belongs to.
-   * Subtract only that module's contribution, so an element in another module which
-   * wrote the same compound, or a join needing the same atoms, still has its rules.
-   * A watch, a shared sheet or several outputs can have other live consumers.
-   *
-   * So can a run that has not said it builds one environment only, as `vite build` says through
-   * `buildApp`: two `build()` calls sharing this plugin, as a framework building its client and
-   * then its server makes, announce nothing, and the second can render what the first dropped. So
-   * can a server built apart, by `vite build --ssr`, which no guard here sees: a client build
-   * writing an SSR manifest for one keeps every export's rules.
+   * Every class the artifacts of `state` count as used: what they write, and each registered compound
+   * with the atoms a `cx` may write back for it.
    */
-  const renderedState = (state: EnvironmentTransformState, removedExport: (id: string, binding: string) => boolean) => {
+  const classesCounted = (state: EnvironmentTransformState) => {
+    const classNames = new Set<string>()
+    for (const artifact of state.transformArtifactsByModule.values()) {
+      for (const entry of artifact.classNames) {
+        for (const token of entry.split(/\s+/)) if (token) classNames.add(token)
+      }
+      if (!artifact.mergeable.length) continue
+      const mergeable = new Set(artifact.mergeable)
+      for (const entry of artifact.compounds) {
+        const { name, atoms } = parseCompoundEntry(entry)
+        if (!mergeable.has(name)) continue
+        classNames.add(name)
+        for (const atom of atoms) classNames.add(atom)
+      }
+    }
+    return classNames
+  }
+
+  /**
+   * The environment's contribution as its bundle left it: each module's, less the classes only code
+   * the bundler removed wrote.
+   *
+   * What a module's transform wrote is counted before tree shaking. A component written out at every
+   * element using it goes, and so does a module-scope style's registration with its initializer, an
+   * export nothing imports and a branch a constant decides. A class only that code wrote is on no
+   * element, and an atom only a registration the bundler removed named is one no runtime `cx` can
+   * write back. So a class counts only where the emitted chunks still write it. @see writtenClasses
+   *
+   * Tree shaking can also remove a registration with the exported constant it belongs to, which the
+   * bundler reports: that export's class strings go, and only that module's, so an element in another
+   * module which wrote the same compound, or a join needing the same atoms, still has its rules.
+   *
+   * A watch, a shared sheet or several outputs can have other live consumers. So can a run that has
+   * not said it builds one environment only, as `vite build` says through `buildApp`: two `build()`
+   * calls sharing this plugin, as a framework building its client and then its server makes,
+   * announce nothing, and the second can render what the first dropped. So can a server built apart,
+   * by `vite build --ssr`, which no guard here sees: a client build writing an SSR manifest for one
+   * keeps every rule its transforms counted.
+   */
+  const renderedState = (
+    state: EnvironmentTransformState,
+    removedExport: (id: string, binding: string) => boolean,
+    bundle: object,
+  ) => {
     if (
       watching ||
       ssrManifest ||
@@ -2039,26 +2075,51 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       staticSession.expectedEnvironments?.size !== 1
     )
       return state
+    const generation = host.current()
+    const codes = Object.values(bundle as Record<string, { type?: string; code?: unknown }>).flatMap((output) =>
+      output.type === 'chunk' && typeof output.code === 'string' ? [output.code] : [],
+    )
+    const written = generation
+      ? writtenClasses(codes, classesCounted(state), generation.context.utility.prefix)
+      : () => true
     let projected: EnvironmentTransformState | undefined
     for (const [id, artifact] of state.transformArtifactsByModule) {
-      const registrations = exportRegistrations.get(artifact)
-      if (!registrations) continue
       const removed = new Set<string>()
-      for (const [name, binding] of registrations) {
+      for (const [name, binding] of exportRegistrations.get(artifact) ?? []) {
         if (removedExport(id, binding)) removed.add(name)
       }
-      if (!removed.size) continue
+      let changed = false
+      const classNames: string[] = []
+      for (const entry of artifact.classNames) {
+        const tokens = removed.has(entry) ? [] : entry.split(/\s+/).filter(Boolean)
+        const kept = tokens.filter(written)
+        if (kept.length === tokens.length && tokens.length) classNames.push(entry)
+        else {
+          changed = true
+          if (kept.length) classNames.push(kept.join(' '))
+        }
+      }
+      // A compound's atoms are a runtime `cx`'s to write back only while its registration, which names
+      // them all, is in the bundle.
+      const atomsOf = new Map(
+        artifact.mergeable.length
+          ? artifact.compounds.map((entry) => {
+              const { name, atoms } = parseCompoundEntry(entry)
+              return [name, atoms] as const
+            })
+          : [],
+      )
+      const mergeable = artifact.mergeable.filter(
+        (name) => !removed.has(name) && written(name) && (atomsOf.get(name) ?? []).every(written),
+      )
+      if (!changed && mergeable.length === artifact.mergeable.length) continue
       projected ??= {
         ...state,
         transformArtifactsByModule: new Map(state.transformArtifactsByModule),
         usedClassCounts: new Map(state.usedClassCounts),
         transformedFileCounts: new Map(state.transformedFileCounts),
       }
-      replaceTransformArtifact(projected, {
-        ...artifact,
-        classNames: artifact.classNames.filter((name) => !removed.has(name)),
-        mergeable: artifact.mergeable.filter((name) => !removed.has(name)),
-      })
+      replaceTransformArtifact(projected, { ...artifact, classNames, mergeable })
     }
     return projected ?? state
   }
@@ -2114,7 +2175,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     const original = generation.epoch.state
     const rendered =
       generation.outputTokens.size === 1 && replacesGeneratedStylesheet && exportRemoved
-        ? renderedState(original, exportRemoved)
+        ? renderedState(original, exportRemoved, bundle)
         : original
     rebuildStaticTransformContributions(environment, rendered)
     const requiredClasses = requiredClassesForProjection(

@@ -125,7 +125,9 @@ own `styled-system` answers wrong.
 
 **A build writes every compiled class string as one compound class.** The fold names it by a hash of its atoms
 (`compound-class.ts`) and reports it in `FoldResult.compounds`; `pruneStaticCss` adds it beside every selector of its
-atoms before pruning, so it matches the same rules in the same sublayers and order. The runtime `cx` merges by reading
+atoms before pruning, so it matches the same rules in the same sublayers and order. A selector naming an atom twice gets
+`:is(.atom,.compound…)` at each place, with the atom left out where no element carries it: the prune keeps a selector
+naming several classes whole, so that `:is()` is the only place such an atom can go. The runtime `cx` merges by reading
 atoms, so a compound it may meet is registered with it: the module writing it calls `cxCompound` (served from
 `virtual:bamboo/compiled`, written by `generateCxRuntime`) before anything else runs, `cx` merges it as its atoms and
 writes it back whole where none was overridden, and its atoms keep rules of their own (`FoldResult.mergeable`). The
@@ -172,12 +174,17 @@ which takes a glob in a list to name nothing rather than load Vite's matcher on 
 the import is a bare one, which the bundler drops with everything that module imports, a stylesheet among them. Each
 import an edit took the last value read of — a composed style, an element's read, a component written out — is given
 that bare import, since a TS transform elides the import otherwise. Other consumers still read the binding. In a
-single-output build the stylesheet can also drop the contribution of a direct export nothing else references
-(`FoldAnalysis.styleExports`) when the bundler confirms removal; it reports no local binding's, so those rules stay.
-That happens only in a run that announced one environment through `buildApp`, as `vite build` does, and writes no SSR
-manifest: two `build()` calls sharing a plugin, as a framework building a client and then a server makes, and a server
-built apart can render what the first removed. Watches, shared sheets and cached transforms keep it.
-`sandbox/runtime-perf/__tests__/exported-styles.test.ts` exercises both bundlers.
+single-output build the stylesheet also drops what the bundler removed. A direct export nothing else references
+(`FoldAnalysis.styleExports`) loses its module's contribution when the bundler confirms removal. Any other class counts
+only where the emitted chunks still write it (`packages/vite/src/written-classes.ts`), so a component written out
+everywhere, a registration gone with its initializer and a dropped branch take their rules along. The scan judges only
+compiler-shaped classes (`_` and six more characters past the prefix, nothing a string or attribute would escape), takes
+any occurrence as written, and reads chunks' `code` alone, not maps or HTML. A surviving registration keeps its atoms:
+the registry is global, and another build's `cx` on the page may read it. All of it happens only in a run that announced
+one environment through `buildApp`, as `vite build` does, and writes no SSR manifest: two `build()` calls sharing a
+plugin, as a framework building a client and then a server makes, and a server built apart can render what the first
+removed. Watches, shared sheets and cached transforms keep it. `sandbox/runtime-perf/__tests__/exported-styles.test.ts`
+exercises both bundlers.
 
 **A build writes out a component that only styles an element where it is used** (`inlineComponents`). The native
 analysis reads each JSX element's component, in the module or across imports, re-exports and default exports

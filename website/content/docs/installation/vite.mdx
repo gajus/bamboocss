@@ -220,6 +220,13 @@ the dev server never prunes. Turning it off ships the whole extracted stylesheet
 It also stands down the assertion that every compiled class has a rule, since that check exists to catch this pass
 removing too much, so `pruneCss: false` is a true escape hatch — it cannot fail a build over reachability.
 
+What the bundler kept decides it too, in a `vite build` of one environment and one output: a class keeps its rules only
+where the emitted JavaScript still writes it. A component written out at every element using it, an export nothing
+imports and a branch a constant decides leave classes no element carries, and their rules go with them. A server built
+in a run of its own can still render code the client bundle dropped, so a client build writing an SSR manifest
+(`--ssrManifest`, as Vite's SSR guide builds one) keeps every rule its modules wrote, and so do a watch and a run
+building several environments or outputs.
+
 The pruned stylesheet is also renamed to a hash of its own bytes, and that is deliberately not a setting of its own.
 `[hash]` is expanded before Bamboo prunes, so the name Vite assigned describes the sheet as it was _before_ pruning.
 Leaving that name on pruned bytes is how a stale stylesheet outlives a deploy — a change to reachability alone, which is

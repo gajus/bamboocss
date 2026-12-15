@@ -203,7 +203,77 @@ for (const [version, create, run] of [
     const [overridden, other] = registered.get(kept)!
     const override = overridden!.replace(/:.*/, ':v_override')
     expect(entry.used(override).split(' ').sort()).toEqual([other, override].sort())
+    // And the dropped style's rules went with the code writing it, its atoms with the registration.
+    const sheet = output.map((part) => (part.type === 'asset' ? String(part.source) : '')).join('')
+    expect(sheet).toContain('123.72px')
+    expect(sheet).toContain('456.72px')
+    expect(sheet).not.toContain('123.71px')
+    expect(sheet).not.toContain('456.71px')
   }, 60_000)
+
+  // The classes a transform wrote are counted before the bundler removes anything. A component every
+  // caller writes out goes, and what was left of its style is the compound on each element written in
+  // its place: the atoms a runtime `cx` would have written back are on no element, now that the
+  // registration naming them went with its initializer. A class only a lazily loaded chunk writes is
+  // as written as any. A class is looked for as the compiler writes it, past the config's prefix.
+  test.each(['', 'ui'])(
+    `Vite ${version} keeps a rule only for a class the emitted chunks still write, prefix %j`,
+    async (prefix) => {
+      const root = temporaryRoot()
+      const write = (file: string, source: string) => writeFileSync(join(root, file), source)
+      write(
+        'bamboo.config.mjs',
+        `export default { include: ['./*.ts', './*.tsx'], preflight: false, hash: false, prefix: ${JSON.stringify(prefix)} }`,
+      )
+      write(
+        'later.ts',
+        `import { css } from './styled-system/css'
+      export const later = css({ width: '[123.51px]' })`,
+      )
+      write(
+        'box.tsx',
+        `import { css, cx } from './styled-system/css'
+      const box = css({ width: '[123.61px]', height: '[456.61px]' })
+      export const Box = ({ className, children }) => <div className={cx(box, className)}>{children}</div>`,
+      )
+      write(
+        'entry.tsx',
+        `import 'virtual:bamboo.css'
+      import { Box } from './box'
+      export const Page = () => <main><Box>Save</Box></main>
+      export const lazy = () => import('./later').then((module) => module.later)`,
+      )
+      const output = await buildApp(create, {
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        css: { postcss: { plugins: [] } },
+        plugins: [bamboocss({ cwd: root, reportSummary: false })] as never,
+        build: {
+          write: false,
+          minify: false,
+          lib: { entry: join(root, 'entry.tsx'), formats: ['es'], fileName: 'entry' },
+          rollupOptions: { external: [/^react/] },
+        },
+      })
+      const chunks = output.filter((part): part is Rollup.OutputChunk => part.type === 'chunk')
+      expect(chunks).toHaveLength(2)
+      const js = chunks.find((chunk) => chunk.isEntry)!.code
+      // Written out, the component is gone, and the registration with it.
+      expect(js).not.toMatch(/\bBox\b|cxCompound\(/)
+      const [, compound] = /\(\s*"div",\s*\{\s*className:\s*"([^"]+)"/.exec(js) ?? []
+      expect(compound, js).toMatch(new RegExp(`^${prefix ? `${prefix}-` : ''}_[\\w-]{7}$`))
+      const sheet = output.map((part) => (part.type === 'asset' ? String(part.source) : '')).join('')
+      const selectorsSetting = (value: string) =>
+        [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+          .filter(([, , body]) => body!.includes(value))
+          .flatMap(([, selector]) => selector!.split(',').map((part) => part.trim()))
+      expect(selectorsSetting('123.61px')).toEqual([`.${compound}`])
+      expect(selectorsSetting('456.61px')).toEqual([`.${compound}`])
+      expect(selectorsSetting('123.51px')).toHaveLength(1)
+    },
+    60_000,
+  )
 
   // A framework building its client and then its server with `build()`, sharing one plugin instance,
   // as Nuxt 4 does: the first announces nothing, so it keeps the rules of every export. The second
@@ -219,9 +289,11 @@ for (const [version, create, run] of [
       write('bamboo.config.mjs', `export default { include: ['./*.ts', './*.tsx'], preflight: false, hash: false }`)
       write(
         'styles.ts',
-        `import { css } from './styled-system/css'
+        `import { css, cx } from './styled-system/css'
+        const joined = css({ width: '[123.83px]', height: '[456.83px]' })
         export const unused = css({ width: '[123.81px]', height: '[456.81px]' })
-        export const card = css({ width: '[123.82px]', height: '[456.82px]' })`,
+        export const card = css({ width: '[123.82px]', height: '[456.82px]' })
+        export const join = (extra) => cx(joined, extra)`,
       )
       write(
         'entry.tsx',
@@ -255,6 +327,9 @@ for (const [version, create, run] of [
       const sheet = client.map((part) => (part.type === 'asset' ? String(part.source) : '')).join('')
       expect(sheet).toContain('123.81px')
       expect(sheet).toContain('456.82px')
+      // Nor does it drop what only removed code wrote: the server may still write it.
+      expect(sheet).toContain('123.83px')
+      expect(sheet).toContain('456.83px')
       if (second === 'ssr') await expect(run(config('server.ts', true))).resolves.toBeDefined()
     }, 60_000)
   }

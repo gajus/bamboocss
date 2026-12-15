@@ -37,7 +37,6 @@ import {
   mapToJson,
   opacityPercent,
   opacitySlash,
-  referenceOf,
 } from './utils'
 import { expandTokenReferences, tokenReferencePaths } from './expand-token-references'
 
@@ -572,36 +571,6 @@ export class TokenDictionary {
     return expandReferences(value, (key) => this.getByName(key)?.value)
   }
 
-  /**
-   * Resolve token references to their actual raw value (recursively resolves references)
-   */
-  deepResolveReference(originalValue: string) {
-    const stack = [originalValue]
-    while (stack.length) {
-      const next = stack.pop()!
-
-      if (next.startsWith('token(')) {
-        const resolved = this.resolveReference(next)
-        // A reference that resolves to itself would loop forever. The curly predecessor could
-        // not: `{}` was a match with an empty path, where `token()` and an unclosed `token(x`
-        // are both shapes the reference regex declines, so they come back unchanged.
-        if (resolved === next) return next
-        stack.push(resolved)
-        continue
-      }
-
-      if (next.startsWith('var(')) {
-        const ref = this.view.nameByVar.get(next)
-        if (ref) {
-          stack.push(this.resolveReference(referenceOf(ref)))
-          continue
-        }
-      }
-
-      return next
-    }
-  }
-
   isDeprecated(name: string) {
     return this.deprecated.has(name)
   }
@@ -655,14 +624,13 @@ export class TokenDictionaryView {
     const valuesByCategory = new Map<TokenCategory, Map<VarName, TokenValue>>()
     const flatValues = new Map<TokenName, VarRef>()
     const rawValues = new Map<TokenName, TokenValue>()
-    const nameByVar = new Map<VarRef, TokenName>()
     const vars = new Map<ConditionName, Map<VarName, TokenValue>>()
 
     this.dictionary.allTokens.forEach((token) => {
       this.processCondition(token, conditionMap)
       this.processColorPalette(token, colorPalettes, colorPaletteTokens, this.dictionary.byName)
       this.processCategory(token, categoryMap)
-      this.processValue(token, valuesByCategory, flatValues, rawValues, nameByVar)
+      this.processValue(token, valuesByCategory, flatValues, rawValues)
       this.processVars(token, vars)
     })
 
@@ -673,7 +641,6 @@ export class TokenDictionaryView {
       colorPalettes,
       vars,
       values: flatValues,
-      nameByVar: nameByVar,
       json,
       valuesByCategory,
       get: memo((path: string, fallback?: string | number) => {
@@ -769,7 +736,6 @@ export class TokenDictionaryView {
     byCategory: Map<string, Map<string, string>>,
     flatValues: Map<string, string>,
     rawValues: Map<string, string>,
-    nameByVar: Map<string, string>,
   ) {
     const { category, prop, varRef, isNegative, isVirtual, condition } = token.extensions
     if (!category) return
@@ -778,7 +744,6 @@ export class TokenDictionaryView {
     const value = isNegative ? (token.extensions.condition !== 'base' ? token.originalValue : token.value) : varRef
     byCategory.get(category)!.set(prop, value)
     flatValues.set(token.name, value)
-    nameByVar.set(value, token.name)
 
     // Store raw value matching runtime behavior:
     // Use varRef for virtual tokens or non-base conditions, otherwise use raw token.value

@@ -39,8 +39,17 @@ describe('artifact invalidation', () => {
     const next = { theme: { tokens: { colors: { a: { value: 'y' } } } } }
 
     expect([...artifactsFor(prev, next)]).toEqual(
-      expect.arrayContaining(['design-tokens', 'types', 'css-fn', 'themes', 'static-css']),
+      expect.arrayContaining(['design-tokens', 'types-styles', 'css-fn', 'themes']),
     )
+  })
+
+  /** The diff names `theme`, which contains none of the paths below it that artifacts watch. */
+  test('creating a section the config did not have rebuilds what watches below it', () => {
+    const affected = [...artifactsFor({}, { theme: { recipes: { button: { className: 'button' } } } })]
+
+    expect(affected).toEqual(expect.arrayContaining(['recipes', 'recipes-index', 'package.json', 'types-styles']))
+    // Named, `recipes.button` would narrow the rewrite to its files, when the whole kind is new.
+    expect(affected.filter((id) => id.includes('.'))).toEqual(['package.json'])
   })
 
   test('an unchanged config rebuilds nothing', () => {

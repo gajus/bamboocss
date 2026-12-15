@@ -1,7 +1,6 @@
 import {
   atomKey,
   atomKeyCode,
-  BambooError,
   deepSet,
   esc,
   getOrCreateSet,
@@ -31,8 +30,6 @@ import type {
 import type { Context } from './context'
 import { sortStyleRules } from './sort-style-rules'
 import { type EncoderScope, StyleEncoder, type WrittenOrder } from './style-encoder'
-
-import { Recipes } from './recipes'
 
 export class StyleDecoder {
   constructor(private context: Pick<Context, 'conditions' | 'utility' | 'recipes' | 'hash'>) {}
@@ -743,43 +740,6 @@ export class StyleDecoder {
     scope.recipes_base.forEach((key) => push(byRecipeKey.get(key)))
 
     return out
-  }
-
-  getConfigRecipeResult = (recipeName: string) => {
-    return {
-      atomic: this.atomic,
-      base: this.recipes_base.get(recipeName)!,
-      variants: this.recipes.get(recipeName)!,
-    }
-  }
-
-  getConfigSlotRecipeResult = (recipeName: string) => {
-    const recipeConfig = this.context.recipes.getConfigOrThrow(recipeName)
-
-    if (!Recipes.isSlotRecipeDefinition(recipeConfig)) {
-      throw new BambooError('UNKNOWN_RECIPE', `Recipe "${recipeName}" is not a slot recipe`)
-    }
-
-    const base: Dict = {}
-
-    recipeConfig.slots.map((slot) => {
-      const recipeKey = this.context.recipes.getSlotKey(recipeName, slot)
-      base[slot] = this.recipes_base.get(recipeKey)!
-    })
-
-    return {
-      atomic: this.atomic,
-      base,
-      variants: this.recipes.get(recipeName)!,
-    }
-  }
-
-  getRecipeResult = (recipeName: string) => {
-    if (this.context.recipes.isSlotRecipe(recipeName)) {
-      return this.getConfigSlotRecipeResult(recipeName)
-    }
-
-    return this.getConfigRecipeResult(recipeName)
   }
 }
 

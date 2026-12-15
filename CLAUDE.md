@@ -679,7 +679,6 @@ Brief description of the change and its impact.
 
 @bamboocss/core
   ├─ postcss (CSS processing)
-  ├─ browserslist (browser targets)
   └─ postcss-* plugins (optimization)
 
 @bamboocss/plugin-lightningcss     # not a core dependency — installed and

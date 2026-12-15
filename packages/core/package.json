@@ -44,7 +44,6 @@
     "@bamboocss/shared": "workspace:*",
     "@bamboocss/token-dictionary": "workspace:*",
     "@bamboocss/types": "workspace:*",
-    "browserslist": "4.28.7",
     "css-tree": "3.2.1",
     "lodash.merge": "4.6.2",
     "outdent": "0.8.0",

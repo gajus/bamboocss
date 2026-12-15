@@ -48,20 +48,16 @@
     "@bamboocss/plugin-vue": "workspace:*",
     "@bamboocss/reporter": "workspace:*",
     "@bamboocss/shared": "workspace:*",
-    "@bamboocss/token-dictionary": "workspace:*",
     "@bamboocss/types": "workspace:*",
     "chokidar": "5.0.0",
     "fast-glob": "3.3.3",
-    "lodash.merge": "4.6.2",
     "look-it-up": "2.1.0",
     "matcher": "6.0.0",
     "outdent": " ^0.8.0",
     "p-limit": "5.0.0",
     "package-manager-detector": "1.6.0",
     "perfect-debounce": "1.0.0",
-    "picomatch": "4.0.5",
-    "pluralize": "8.0.0",
-    "ts-pattern": "5.9.0"
+    "picomatch": "4.0.5"
   },
   "devDependencies": {
     "@astrojs/compiler": "3.0.1",

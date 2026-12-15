@@ -1,5 +1,4 @@
 import { createContext } from '@bamboocss/fixture'
-import { getRecipeIdentity } from '@bamboocss/shared'
 import type { Config } from '@bamboocss/types'
 import { describe, expect, test } from 'vitest'
 import { checkNamingAgreement } from '../src/naming-agreement'
@@ -81,8 +80,6 @@ describe('checkNamingAgreement', () => {
 
   test.each(configs)('a compound selects on classes the build emitted: %s', (_name, config) => {
     const ctx = createContext(config)
-    const name = getRecipeIdentity(COMPOUND_RECIPE as never)
-    ctx.recipes.registerInline(name, COMPOUND_RECIPE as never)
     ctx.encoder.withScope(() => ctx.encoder.processAtomicRecipe(COMPOUND_RECIPE as never))
     ctx.decoder.collect(ctx.encoder)
 

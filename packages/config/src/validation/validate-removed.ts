@@ -17,15 +17,6 @@ const JSX_FACTORY_GONE = (key: string) => () =>
   `\`${key}\` configured the JSX factory, which is gone: \`styled-system/jsx\` is not generated, and a recipe component is an ordinary one calling the recipe. Delete it.`
 
 const REMOVED: Record<string, (value: unknown) => string> = {
-  pruneUnusedTokens: (value) =>
-    value === 'strict'
-      ? `\`pruneUnusedTokens: 'strict'\` is now \`prune: { tokens: true, unresolvedPath: 'error' }\`.`
-      : `\`pruneUnusedTokens\` is now \`prune: { tokens: ${value === false ? 'false' : 'true'} }\`.`,
-  pruneUnusedKeyframes: (value) =>
-    `\`pruneUnusedKeyframes\` is now \`prune: { keyframes: ${value === false ? 'false' : 'true'} }\`.`,
-  prunePreflight: (value) =>
-    `\`prunePreflight\` is now \`preflight: { prune: ${value === false ? 'false' : 'true'} }\`.`,
-
   globalCss: () => `\`globalCss\` is now \`global: { css }\`.`,
   globalFontface: () => `\`globalFontface\` is now \`global: { fontface }\`.`,
   globalPositionTry: () => `\`globalPositionTry\` is now \`global: { positionTry }\`.`,
@@ -80,12 +71,6 @@ const COMPOSITION_MOVED = (old: string, prop: string) => () =>
   `\`theme.${old}\` is now \`theme.mixins\`, applied through \`css({ mixin: '…' })\` rather than \`css({ ${prop}: '…' })\`. The three keys ran through one registration and differed only in which properties the value could set — an arbitrary partition that cost a bundle spanning two of them a second key and a second application.`
 
 const REMOVED_NESTED: Record<string, Record<string, (value: unknown) => string>> = {
-  prune: {
-    preflight: (value) =>
-      `\`prune.preflight\` is now \`preflight: { prune: ${value === false ? 'false' : 'true'} }\`. It was a second key named \`preflight\` one level away from the one that emits the reset, so a config asked for a reset in one place and reshaped it in another — and pruning a scoped reset already had to read \`preflight.scope\` to work at all.`,
-    unresolved: (value) =>
-      `\`prune.unresolved\` is now \`prune.unresolvedPath\` — write \`prune: { tokens: true, unresolvedPath: '${value === 'error' ? 'error' : 'warn'}' }\`. The accounting pass it used to switch on runs by default now, so this only decides whether an unfollowable path is reported.`,
-  },
   theme: {
     textStyles: COMPOSITION_MOVED('textStyles', 'textStyle'),
     layerStyles: COMPOSITION_MOVED('layerStyles', 'layerStyle'),
@@ -160,22 +145,6 @@ export function validateRemovedOptions(
 
     const message = retired[value]
     if (message) addError('config', message)
-  }
-
-  // `prune.tokens` was a boolean, then three strategies, and is a boolean again. A string is not
-  // an unknown key, so nothing else reports it — it would fail to match any branch and silently
-  // take the default, which for `'off'` means pruning a project that asked not to be pruned.
-  if (typeof dict.prune?.tokens === 'string') {
-    const strategy = dict.prune.tokens
-    const replacement = strategy === 'off' ? 'false' : 'true'
-    const note =
-      strategy === 'reachable'
-        ? ` \`true\` accounts for each token path individually rather than keeping every declaration the moment javascript reaches for one, so it prunes at least as much and usually far more.`
-        : strategy === 'accounted'
-          ? ` That is what \`true\` does now; it stopped being something to opt into. Reporting moved to \`prune: { unresolvedPath: 'warn' }\`, which \`'accounted'\` used to imply.`
-          : ''
-
-    addError('config', `\`prune.tokens\` takes a boolean now, not a strategy — write \`${replacement}\`.${note}`)
   }
 
   // The JSX factory's module, in an import map: nothing is generated there, and nothing imported

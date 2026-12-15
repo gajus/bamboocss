@@ -1,11 +1,29 @@
 import { createGeneratorContext } from '@bamboocss/fixture'
 import type { Dict } from '@bamboocss/types'
 import { describe, expect, test } from 'vitest'
+import { Recipes } from '../src/recipes'
 import { createRuleProcessor } from './fixture'
 
 /* -----------------------------------------------------------------------------
  * Test Setup
  * -----------------------------------------------------------------------------*/
+
+/**
+ * What `store` holds for one config recipe: every atom, the recipe's base — one per slot, for a
+ * slot recipe — and its variants.
+ */
+const recipeResult = <T>(
+  store: { atomic: T; recipes: Map<string, unknown>; recipes_base: Map<string, unknown> },
+  recipes: Recipes,
+  name: string,
+) => {
+  const config = recipes.isSlotRecipe(name) ? recipes.getConfigOrThrow(name) : undefined
+  const base =
+    config && Recipes.isSlotRecipeDefinition(config)
+      ? Object.fromEntries(config.slots.map((slot) => [slot, store.recipes_base.get(recipes.getSlotKey(name, slot))]))
+      : store.recipes_base.get(name)
+  return { atomic: store.atomic, base, variants: store.recipes.get(name) }
+}
 
 const css = (styles: Dict) => {
   const ctx = createGeneratorContext()
@@ -18,7 +36,7 @@ const recipe = (name: string, styles: Dict) => {
   const ctx = createGeneratorContext()
   ctx.encoder.processRecipe(name, styles)
   ctx.decoder.collect(ctx.encoder)
-  return ctx.decoder.getRecipeResult(name)
+  return recipeResult(ctx.decoder, ctx.recipes, name)
 }
 
 const cva = (styles: Dict) => {

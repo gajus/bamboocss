@@ -236,8 +236,7 @@ describe('import map', () => {
 
     const file = ctx.imports.file(imports)
 
-    expect(file.isEmpty()).toBeFalsy()
-    expect(file.toString()).toMatchInlineSnapshot('"css, sva"')
+    expect(file.imports.map((item) => item.alias)).toEqual(['css', 'sva'])
 
     expect(file.find('css')).toBeTruthy()
     // cx is not imported
@@ -255,9 +254,7 @@ describe('import map', () => {
 
     const file = ctx.imports.file(imports)
 
-    // no imports for styled-system found
-    expect(file.isEmpty()).toMatchInlineSnapshot('false')
-    expect(file.toString()).toMatchInlineSnapshot('"render, App"')
+    expect(file.imports.map((item) => item.alias)).toEqual(['render', 'App'])
 
     // css is not imported
     expect(file.find('css')).toBeFalsy()

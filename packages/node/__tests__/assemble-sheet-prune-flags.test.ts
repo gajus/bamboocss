@@ -73,11 +73,11 @@ describe('assembleExtractedSheet prune flags', () => {
     expect(run({ prune: { tokens: false, keyframes: false } })).toEqual(['atomize', 'properties'])
   })
 
-  test('pruneUnusedKeyframes alone still prunes keyframes', () => {
+  test('prune.keyframes alone still prunes keyframes', () => {
     expect(run({ prune: { tokens: false, keyframes: true } })).toEqual(['atomize', 'properties', 'keyframes'])
   })
 
-  test('pruneUnusedTokens alone does not prune keyframes', () => {
+  test('prune.tokens alone does not prune keyframes', () => {
     expect(run({ prune: { tokens: true, keyframes: false } })).toEqual(['atomize', 'tokens'])
   })
 

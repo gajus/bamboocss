@@ -34,11 +34,19 @@ const tokens: ConfigPath[] = [
 
 const common = tokens.concat(format)
 
+/**
+ * What each artifact is written from. `config-edit-rebuild.test.ts` (in `@bamboocss/node`) edits
+ * each path an artifact reads and fails on any file the selective rebuild leaves stale.
+ *
+ * The type artifacts were one `types` artifact once, and its paths stayed under that id when it
+ * was split: nothing produced `types`, so a token, keyframe or utility edit left
+ * `types/prop-type.d.ts` stale until the next full codegen, as `keyframes` and `static-css`, two
+ * stylesheets codegen no longer writes, left the paths they watched rebuilding nothing.
+ */
 const artifactConfigDeps: Record<ArtifactId, ConfigPath[]> = {
   helpers: [],
-  keyframes: ['theme.keyframes', 'layers'],
-  'design-tokens': ['layers', '!utilities.*.className'].concat(tokens),
-  types: ['!utilities.*.className'].concat(common),
+  // `hash` and `prefix` name each token's variable; `theme.colorPalette` adds the palette's.
+  'design-tokens': ['layers', 'hash', 'prefix', 'theme.colorPalette', '!utilities.*.className'].concat(tokens),
   'css-fn': common,
   cva: [],
   sva: [],
@@ -49,9 +57,34 @@ const artifactConfigDeps: Record<ArtifactId, ConfigPath[]> = {
   'patterns-index': ['patterns'],
   patterns: ['patterns'],
   'css-index': [],
-  'package.json': ['forceConsistentTypeExtension', 'outExtension'],
-  'types-styles': ['shorthands'],
-  'types-conditions': ['conditions'],
+  // It exports `recipes`, `patterns` and `themes` once the config has one.
+  'package.json': [
+    'forceConsistentTypeExtension',
+    'outExtension',
+    'patterns',
+    'theme.recipes',
+    'theme.slotRecipes',
+    'theme.variants',
+  ],
+  // Each property's values: tokens, keyframes, mixins, font faces, `@position-try` rules and the
+  // variables `global.vars` declares.
+  'types-styles': [
+    'theme.keyframes',
+    'theme.mixins',
+    'theme.colorPalette',
+    'global.vars',
+    'global.fontface',
+    'global.positionTry',
+    '!utilities.*.className',
+  ].concat(common),
+  // A condition for each breakpoint, container and theme variant, beside those `conditions` names.
+  'types-conditions': [
+    'conditions',
+    'theme.breakpoints',
+    'theme.containerNames',
+    'theme.containerSizes',
+    'theme.variants',
+  ],
   'types-entry': [],
   'types-gen': [],
   'types-gen-system': [],
@@ -59,9 +92,7 @@ const artifactConfigDeps: Record<ArtifactId, ConfigPath[]> = {
   // matched nothing, so editing a variant's tokens rebuilt no artifact at all — and an empty
   // affected set is not "rebuild everything", it is `ids.includes()` filtering every artifact
   // out. A watch rebuild kept serving the previous `theme-*.json`.
-  themes: ['theme.variants'].concat(tokens),
-  // staticCss depends on tokens (for wildcards) and recipes (for recipe rules)
-  'static-css': ['staticCss', 'patterns', 'theme.recipes', 'theme.slotRecipes'].concat(tokens),
+  themes: ['theme.variants', 'hash', 'prefix'].concat(tokens),
 }
 
 /**

@@ -15,8 +15,6 @@
     "@bamboocss/preset-bamboo": "workspace:*",
     "@bamboocss/preset-base": "workspace:*",
     "@bamboocss/shared": "workspace:^",
-    "@bamboocss/token-dictionary": "workspace:^",
-    "@bamboocss/types": "workspace:*",
-    "postcss": "8.5.26"
+    "@bamboocss/types": "workspace:*"
   }
 }

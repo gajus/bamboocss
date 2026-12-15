@@ -36,9 +36,7 @@
     "test:coverage": "vitest run --coverage.enabled --coverage.provider=v8 --coverage.reporter=text --coverage.reporter=json-summary --coverage.reporter=json --coverage.include='packages/*/src/**/*.{ts,tsx,js,jsx}'"
   },
   "dependencies": {
-    "@changesets/changelog-github": "0.5.2",
     "@changesets/cli": "2.29.8",
-    "@projectwallace/format-css": "^2.0.0",
     "@typescript/native": "npm:typescript@7.0.2",
     "chokidar": "5.0.0",
     "cross-env": "10.1.0",

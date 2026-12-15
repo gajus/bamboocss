@@ -111,7 +111,7 @@ Across styles, a later one overrides an earlier one, its mixin included: a recip
 compound variant's overrides the variants it matches, `css(a, b)` lets the mixin in `b` override `a`, and `cx()` keeps
 what an earlier mixin sets that a later one does not. A spread's properties are the style's own, so to apply a mixin
 over a shared style, pass the two separately: `css(shared, { mixin: 'card' })`, not `css({ ...shared, mixin: 'card' })`.
-`globalCss` and a recipe's own classes apply a mixin the same way.
+`global.css` and a recipe's own classes apply a mixin the same way.
 
 Wherever it is applied, alone too, a mixin compiles to the same classes as its declarations written out, so they rank
 against every other class on the element as those declarations would: under a selector by its specificity, under a

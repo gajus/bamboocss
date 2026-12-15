@@ -334,7 +334,6 @@ describe('Conditions', () => {
       const css = new Conditions({ conditions: { busted: query }, breakpoints: {} })
       expect(css.has('_busted')).toBe(false)
       expect(css.getRaw(query)).toBeUndefined()
-      expect(() => css.getSortedKeys()).not.toThrow()
       expect(() => css.saveOne('busted', query)).not.toThrow()
     }
   })

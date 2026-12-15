@@ -129,7 +129,7 @@ export class Recipes {
 
   private deprecated = new Set<string>()
 
-  /** Inline recipes this context has already normalized. See `registerInline`. */
+  /** Inline recipes this context has already normalized. See `commitInline`. */
   private inlineRegistered = new Set<string>()
 
   /**
@@ -679,31 +679,6 @@ export class Recipes {
     this.inlineRegistered.add(name)
   }
 
-  registerInline = (name: string, config: InlineRecipeConfig) => {
-    if (this.inlineRegistered.has(name) && sameValue(this.inlineState.inlineConfigs.get(name), config)) return false
-    const prepared = this.prepareInline(name, config)
-    for (const key of prepared.keys) {
-      const owner = this.inlineState.keyOwners.get(key)
-      if (owner !== undefined && owner !== name) {
-        throw new BambooError(
-          'INVALID_RECIPE',
-          `Inline recipe "${name}" conflicts with normalized unit "${key}" owned by "${owner}"`,
-        )
-      }
-    }
-    for (const className of prepared.classNames.values()) {
-      const owner = this.inlineState.classOwners.get(className)
-      if (owner !== undefined && owner !== name) {
-        throw new BambooError(
-          'INVALID_RECIPE',
-          `Inline recipe "${name}" conflicts with emitted class "${className}" owned by "${owner}"`,
-        )
-      }
-    }
-    this.commitInline(prepared)
-    return true
-  }
-
   unregisterInline = (name: string, expected: InlineRecipeConfig) => {
     if (!this.inlineRegistered.has(name)) return false
     // Without key order: an owner that joined another's registration holds it in its own order.
@@ -782,28 +757,7 @@ export class Recipes {
   }
 }
 
-const sameValue = (left: unknown, right: unknown): boolean => {
-  if (Object.is(left, right)) return true
-  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
-  if (Array.isArray(left) || Array.isArray(right)) {
-    return (
-      Array.isArray(left) &&
-      Array.isArray(right) &&
-      left.length === right.length &&
-      left.every((value, index) => sameValue(value, right[index]))
-    )
-  }
-  const leftRecord = left as Record<string, unknown>
-  const rightRecord = right as Record<string, unknown>
-  const leftKeys = Object.keys(leftRecord)
-  const rightKeys = Object.keys(rightRecord)
-  return (
-    leftKeys.length === rightKeys.length &&
-    leftKeys.every((key, index) => rightKeys[index] === key && sameValue(leftRecord[key], rightRecord[key]))
-  )
-}
-
-/** `sameValue` with object keys in any order, as an inline recipe's name is derived. */
+/** Deep equality with object keys in any order, as an inline recipe's name is derived. */
 const sameValueIgnoringObjectOrder = (left: unknown, right: unknown): boolean => {
   if (Object.is(left, right)) return true
   if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false

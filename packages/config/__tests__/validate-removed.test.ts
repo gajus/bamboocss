@@ -5,9 +5,9 @@ import { validateConfig } from '../src/validate-config'
  * Options that were removed have to *fail the build*, because nothing else notices them.
  *
  * An unknown config key is otherwise ignored in silence — there is no schema walk, so a config
- * still setting `pruneUnusedTokens: 'strict'` would build clean, prune by the default instead,
- * and stop enforcing the assertion it asked for. That is the failure this exists to prevent, and
- * it is the reason the three flags could be renamed at all.
+ * still setting `lightningcss: true` would build clean, optimize through PostCSS instead, and never
+ * say that the setting stopped being read. That is the failure this exists to prevent, and it is
+ * the reason an option can be renamed or removed at all.
  *
  * These removals ship in minor versions, which is what settles the severity: a warning is the
  * thing an automated dependency upgrade merges without a person reading it.
@@ -26,7 +26,7 @@ const linesFor = (config: object) => (errorFor(config) ?? '').split('\n').filter
 
 describe('removed config options', () => {
   test('names the replacement rather than reporting an unknown key', () => {
-    expect(errorFor({ pruneUnusedTokens: 'strict' })).toContain(`prune: { tokens: true, unresolvedPath: 'error' }`)
+    expect(errorFor({ globalCss: {} })).toContain('`global: { css }`')
   })
 
   /**
@@ -42,60 +42,27 @@ describe('removed config options', () => {
     expect(errorFor({ plugins: [{ name: 'x', hooks: {} }] })).toBeUndefined()
   })
 
-  /** The value carries over, so the message is the edit rather than a description of one. */
+  /** The value decides the edit: `true` asked for something that moved, `false` for the default. */
   test.each([
-    [{ pruneUnusedTokens: false }, 'prune: { tokens: false }'],
-    [{ pruneUnusedKeyframes: false }, 'prune: { keyframes: false }'],
-    [{ prunePreflight: true }, 'preflight: { prune: true }'],
+    [{ eject: true }, '`eject: true` is now `presets: []`'],
+    [{ eject: false }, '`eject: false` was the default'],
+    [{ lightningcss: true }, '`plugins: [pluginLightningcss()]`'],
+    [{ lightningcss: false }, '`lightningcss: false` was the default'],
   ])('%o reports its replacement', (config, expected) => {
     expect(errorFor(config)).toContain(expected)
   })
 
   test('reports each removed option a config still sets', () => {
-    expect(linesFor({ pruneUnusedTokens: true, prunePreflight: true })).toHaveLength(2)
+    expect(linesFor({ globalCss: {}, themes: {} })).toHaveLength(2)
   })
 
   test('says nothing about the option that replaced them', () => {
-    expect(errorFor({ prune: { tokens: false, unresolvedPath: 'error' } })).toBeUndefined()
+    expect(errorFor({ global: { css: {} } })).toBeUndefined()
   })
 
   /** The nested rename, which the top-level scan cannot see. */
-  test('reports `prune.unresolved`, which moved and split', () => {
-    expect(errorFor({ prune: { unresolved: 'error' } })).toContain(`prune: { tokens: true, unresolvedPath: 'error' }`)
-  })
-
-  /**
-   * `prune.preflight` is the one a config is most likely to still be carrying, and the one
-   * whose silence would be least visible: the reset keeps being emitted either way, just
-   * unpruned, so nothing about the output says the setting stopped being read.
-   */
-  test('reports `prune.preflight`, which moved onto `preflight`', () => {
-    expect(errorFor({ prune: { preflight: true } })).toContain('preflight: { prune: true }')
-  })
-
-  test('says nothing about the option that replaced it', () => {
-    expect(errorFor({ preflight: { scope: '.app', prune: true } })).toBeUndefined()
-  })
-
-  /**
-   * A value change rather than a key removal, so nothing else would notice it either. `prune.tokens`
-   * was a boolean, then three strategies, and is a boolean again — and a leftover string is the
-   * dangerous direction, because `'off'` asked for no pruning and would silently get the opposite.
-   */
-  test.each([
-    ['off', 'false'],
-    ['reachable', 'true'],
-    ['accounted', 'true'],
-  ])('reports the `%s` strategy `prune.tokens` took, naming `%s`', (strategy, replacement) => {
-    const error = errorFor({ prune: { tokens: strategy } })
-
-    expect(error).toContain('takes a boolean now')
-    expect(error).toContain(`\`${replacement}\``)
-  })
-
-  test('says nothing about a boolean, which is what it takes', () => {
-    expect(errorFor({ prune: { tokens: true } })).toBeUndefined()
-    expect(errorFor({ prune: { tokens: false } })).toBeUndefined()
+  test('reports `theme.textStyles`, which became a mixin', () => {
+    expect(errorFor({ theme: { textStyles: {} } })).toContain('`theme.textStyles` is now `theme.mixins`')
   })
 
   test("reports `validation: 'none'`, which is now 'off'", () => {
@@ -110,9 +77,7 @@ describe('removed config options', () => {
    * the build reverts to the default and says nothing — the upgrade the check exists to prevent.
    */
   test.each(['off', 'warn', 'error'] as const)('throws under validation: %s', (validation) => {
-    expect(() => validateConfig({ pruneUnusedTokens: 'strict', validation } as never)).toThrow(
-      /prune: \{ tokens: true, unresolvedPath: 'error' \}/,
-    )
+    expect(() => validateConfig({ globalCss: {}, validation } as never)).toThrow(/global: \{ css \}/)
   })
 
   /**
@@ -124,11 +89,11 @@ describe('removed config options', () => {
    */
   test('throws before the ordinary findings are collected', () => {
     const message = errorFor({
-      prunePreflight: true,
+      globalCss: {},
       theme: { breakpoints: { sm: '640px', md: '48em' } },
     })
 
-    expect(message).toContain('preflight: { prune: true }')
+    expect(message).toContain('global: { css }')
     expect(message).not.toContain('breakpoints')
   })
 })

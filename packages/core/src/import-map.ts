@@ -14,9 +14,7 @@ export class ImportMap {
   matchers = {} as Record<keyof ImportMapOutput | 'fallback' | 'viewTransition', ImportMatcher>
   outdir: string
 
-  constructor(private context: Pick<Context, 'jsx' | 'config' | 'conf' | 'isValidProperty' | 'recipes' | 'patterns'>) {
-    const { jsx } = this.context
-
+  constructor(private context: Pick<Context, 'config' | 'conf' | 'recipes' | 'patterns'>) {
     this.outdir = this.getOutdir()
 
     const importMap = this.buildImportMap(context.config.importMap)
@@ -27,16 +25,11 @@ export class ImportMap {
     // would be read as a `css()` call and silently emit nothing.
     this.matchers.fallback = this.createMatcher(importMap.css, ['fallback'])
     // Same reasoning as `fallback`, and the same entrypoint. This is what makes a file
-    // whose only bamboo import is `viewTransition` register as one worth parsing; the
-    // parser dispatches through `FileMatcher.isViewTransitionFn` instead, which is scoped
-    // to the module rather than matching the name anywhere it appears.
+    // whose only bamboo import is `viewTransition` register as one worth parsing.
     this.matchers.viewTransition = this.createMatcher(importMap.css, ['viewTransition'])
     this.matchers.tokens = this.createMatcher(importMap.tokens, ['token'])
     this.matchers.recipe = this.createMatcher(importMap.recipe)
     this.matchers.pattern = this.createMatcher(importMap.pattern)
-
-    if (jsx.isEnabled) {
-    }
 
     this.value = importMap
   }
@@ -54,12 +47,11 @@ export class ImportMap {
    *   css: ['@acme/org/css'],
    *   recipe: ['@acme/org/recipes'],
    *   pattern: ['@acme/org/patterns'],
-   *   jsx: ['@acme/org/jsx'],
    *   tokens: ['@acme/org/tokens'],
    * }
    * ```
    *
-   * @exammple
+   * @example
    * importMap: ['@acme/org', '@foo/org', '@bar/org']
    * ```
    *
@@ -69,7 +61,6 @@ export class ImportMap {
    *   css: ['@acme/org/css', '@foo/org/css', '@bar/org/css'],
    *   recipe: ['@acme/org/recipes', '@foo/org/recipes', '@bar/org/recipes'],
    *   pattern: ['@acme/org/patterns', '@foo/org/patterns', '@bar/org/patterns'],
-   *   jsx: ['@acme/org/jsx', '@foo/org/jsx', '@bar/org/jsx'],
    *   tokens: ['@acme/org/tokens', '@foo/org/tokens', '@bar/org/tokens'],
    * }
    * ```

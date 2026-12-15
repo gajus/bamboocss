@@ -285,16 +285,17 @@ function setupThemes(ctx: Context): Artifact | undefined {
 const getAffectedArtifacts = (ids?: string[]): AffectedArtifacts | undefined => {
   if (!ids) return
 
-  const hasSpecificArtifacts = ids.some(
-    (id) => id.startsWith('recipes.') || id.startsWith('slot-recipes.') || id.startsWith('patterns.'),
-  )
-  if (!hasSpecificArtifacts) return
+  const recipes = ids
+    .filter((id) => id.startsWith('recipes.') || id.startsWith('slot-recipes.'))
+    .map((id) => id.replace('slot-recipes.', '').replace('recipes.', ''))
+  const patterns = ids.filter((id) => id.startsWith('patterns.')).map((id) => id.replace('patterns.', ''))
+  if (!recipes.length && !patterns.length) return
 
+  // A kind with no name is left whole. An empty list would select none of its files: the recipes
+  // of a config gaining its first recipe in the same save as a pattern edit were never written.
   return {
-    recipes: ids
-      .filter((id) => id.startsWith('recipes.') || id.startsWith('slot-recipes.'))
-      .map((id) => id.replace('slot-recipes.', '').replace('recipes.', '')),
-    patterns: ids.filter((id) => id.startsWith('patterns.')).map((id) => id.replace('patterns.', '')),
+    ...(recipes.length ? { recipes } : {}),
+    ...(patterns.length ? { patterns } : {}),
   }
 }
 

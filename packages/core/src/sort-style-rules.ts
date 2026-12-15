@@ -330,8 +330,8 @@ const flattenedStates = (conds: Array<ConditionDetails>): States => {
  *
  * `sortStyleRules` does not go through here — it flattens each rule once up front and compares
  * the results directly, because a comparator runs on the order of N log N times and flattening
- * inside it allocated two arrays per comparison. This spelling stays for callers that hold one
- * pair and have nothing to hoist the work out of.
+ * inside it allocated two arrays per comparison. This spelling takes one pair, which is how the
+ * tests read the comparison.
  */
 export const compareAtRuleOrMixed = (a: WithConditions, b: WithConditions) =>
   compareFlattened(flatten(a.conditions!) as Array<ConditionDetails>, flatten(b.conditions!) as Array<ConditionDetails>)

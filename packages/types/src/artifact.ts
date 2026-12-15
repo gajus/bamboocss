@@ -5,9 +5,7 @@ export interface ArtifactContent {
 
 export type ArtifactId =
   | 'helpers'
-  | 'keyframes'
   | 'design-tokens'
-  | 'types'
   | 'css-fn'
   | 'cva'
   | 'sva'
@@ -24,7 +22,6 @@ export type ArtifactId =
   | 'types-conditions'
   | 'types-gen'
   | 'types-gen-system'
-  | 'static-css'
   | `recipes.${string}`
   | `patterns.${string}`
 
@@ -36,9 +33,10 @@ export type Artifact = {
   files: ArtifactContent[]
 }
 
+/** The recipes and patterns a config edit changed, by name. A kind it names none of is written whole. */
 export interface AffectedArtifacts {
-  recipes: string[]
-  patterns: string[]
+  recipes?: string[]
+  patterns?: string[]
 }
 
 export interface ArtifactFilters {

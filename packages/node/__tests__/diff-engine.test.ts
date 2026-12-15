@@ -54,10 +54,9 @@ describe('DiffEngine affecteds', () => {
     expect(affecteds.artifacts).toMatchInlineSnapshot(`
       Set {
         "design-tokens",
-        "types",
         "css-fn",
+        "types-styles",
         "themes",
-        "static-css",
       }
     `)
     expect(affecteds.diffs).toMatchInlineSnapshot(`
@@ -116,10 +115,9 @@ describe('DiffEngine affecteds', () => {
     expect(affectedsAfterReset.artifacts).toMatchInlineSnapshot(`
       Set {
         "design-tokens",
-        "types",
         "css-fn",
+        "types-styles",
         "themes",
-        "static-css",
       }
     `)
     expect(affectedsAfterReset.diffs).toMatchInlineSnapshot(`
@@ -234,10 +232,9 @@ describe('DiffEngine affecteds', () => {
     expect(affecteds.artifacts).toMatchInlineSnapshot(`
       Set {
         "design-tokens",
-        "types",
         "css-fn",
+        "types-styles",
         "themes",
-        "static-css",
       }
     `)
     expect(affecteds.diffs).toMatchInlineSnapshot(`
@@ -382,7 +379,7 @@ describe('DiffEngine affecteds', () => {
         "recipes-index",
         "recipes.new-recipe",
         "recipes",
-        "static-css",
+        "package.json",
       }
     `)
     expect(affecteds.diffs).toMatchInlineSnapshot(`
@@ -414,7 +411,7 @@ describe('DiffEngine affecteds', () => {
         "recipes-index",
         "recipes.new-recipe",
         "recipes",
-        "static-css",
+        "package.json",
       }
     `)
     expect(affectedsAfterReset.diffs).toMatchInlineSnapshot(`
@@ -467,7 +464,7 @@ describe('DiffEngine affecteds', () => {
         "recipes-index",
         "recipes.button-style",
         "recipes",
-        "static-css",
+        "package.json",
       }
     `)
     expect(affecteds.diffs).toMatchInlineSnapshot(`
@@ -525,7 +522,7 @@ describe('DiffEngine affecteds', () => {
         "patterns-index",
         "patterns.new-pattern",
         "patterns",
-        "static-css",
+        "package.json",
       }
     `)
     expect(affecteds.diffs).toMatchInlineSnapshot(`
@@ -567,7 +564,7 @@ describe('DiffEngine affecteds', () => {
         "patterns-index",
         "patterns.new-pattern",
         "patterns",
-        "static-css",
+        "package.json",
       }
     `)
     expect(affectedsChangeTransform.diffs).toMatchInlineSnapshot(`
@@ -597,7 +594,7 @@ describe('DiffEngine affecteds', () => {
         "patterns-index",
         "patterns.new-pattern",
         "patterns",
-        "static-css",
+        "package.json",
       }
     `)
     expect(affectedsAfterReset.diffs).toMatchInlineSnapshot(`
@@ -642,7 +639,7 @@ describe('DiffEngine affecteds', () => {
         "patterns-index",
         "patterns.flex",
         "patterns",
-        "static-css",
+        "package.json",
       }
     `)
     expect(affecteds.diffs).toMatchInlineSnapshot(`
@@ -685,8 +682,8 @@ describe('DiffEngine affecteds', () => {
 
     expect(affecteds.artifacts).toMatchInlineSnapshot(`
       Set {
-        "types",
         "css-fn",
+        "types-styles",
       }
     `)
     expect(affecteds.diffs).toMatchInlineSnapshot(`

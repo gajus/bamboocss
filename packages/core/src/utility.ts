@@ -228,11 +228,6 @@ export class Utility {
   types = new Map<string, Set<string>>()
 
   /**
-   * The map of the property keys
-   */
-  propertyTypeKeys = new Map<string, Set<string>>()
-
-  /**
    * The utility config
    */
   config: UtilityConfig = {}
@@ -684,11 +679,6 @@ export class Utility {
     return Object.keys(values)
   }
 
-  getPropertyTypeKeys = (property: string) => {
-    const keys = this.propertyTypeKeys.get(property)
-    return keys ? Array.from(keys) : []
-  }
-
   private assignPropertyType = (property: string, config: PropertyConfig | undefined) => {
     if (!config) return
 
@@ -703,7 +693,6 @@ export class Utility {
     if (values) {
       const keys = new Set(Object.keys(values))
       this.types.set(property, keys)
-      this.propertyTypeKeys.set(property, keys)
     }
 
     const set = this.types.get(property) ?? new Set()

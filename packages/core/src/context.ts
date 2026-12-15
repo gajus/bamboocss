@@ -187,12 +187,10 @@ export class Context {
     this.jsx = new JsxEngine({ recipes: this.recipes })
 
     this.imports = new ImportMap({
-      jsx: this.jsx,
       conf: this.conf,
       config: this.config,
       patterns: this.patterns,
       recipes: this.recipes,
-      isValidProperty: this.isValidProperty,
     })
 
     this.paths = new PathEngine({

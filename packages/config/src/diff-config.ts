@@ -32,6 +32,9 @@ export function diffConfigs(config: ConfigOrFn, prevConfig: Config | undefined):
   affected.hasConfigChanged = true
   affected.diffs = configDiff
 
+  // Kinds an edit created or removed whole: `patterns`, a recipe map, or `theme` above one.
+  const whole = new Set<'recipes' | 'patterns'>()
+
   configDiff.forEach((change) => {
     const changePath = change.path.join('.')
 
@@ -43,19 +46,30 @@ export function diffConfigs(config: ConfigOrFn, prevConfig: Config | undefined):
       // same for recipes, use dashCase since those will be used as filenames
       if (id === 'recipes') {
         // ['theme', 'recipes', 'xxx'] => recipes.xxx
-        const name = dashCase(change.path.slice(1, 3).join('.')) as ArtifactId
-        affected.artifacts.add(name)
+        if (change.path.length > 2) affected.artifacts.add(dashCase(change.path.slice(1, 3).join('.')) as ArtifactId)
+        else whole.add('recipes')
       }
 
       if (id === 'patterns') {
         // ['patterns', 'xxx'] => patterns.xxx
-        const name = dashCase(change.path.slice(0, 2).join('.')) as ArtifactId
-        affected.artifacts.add(name)
+        if (change.path.length > 1) affected.artifacts.add(dashCase(change.path.slice(0, 2).join('.')) as ArtifactId)
+        else whole.add('patterns')
       }
 
       affected.artifacts.add(id)
     })
   })
+
+  // A name narrows its kind to the files it names, which would leave out what a whole-kind edit
+  // added beside it: the first slot recipe, written in the same save as a change to a recipe.
+  for (const id of affected.artifacts) {
+    const kind = id.startsWith('patterns.')
+      ? 'patterns'
+      : id.startsWith('recipes.') || id.startsWith('slot-recipes.')
+        ? 'recipes'
+        : undefined
+    if (kind && whole.has(kind)) affected.artifacts.delete(id)
+  }
 
   return affected
 }

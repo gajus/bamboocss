@@ -190,7 +190,7 @@ const rule = createRule({
     messages: {
       /**
        * The build keeps every token declaration for this, because the path could name any of
-       * them. Under `prune: { unresolved: 'error' }` it is an error rather than a size cost.
+       * them. Under `prune: { unresolvedPath: 'error' }` it is an error rather than a size cost.
        */
       opaqueTokenPath:
         'Token path cannot be resolved at build time, so every token declaration is kept. Spell the path at the call, or give a template a static prefix.',

@@ -356,7 +356,7 @@ describe('a reference the parse tree alone does not reach is still a reference',
   })
 })
 
-describe('pruneUnusedTokens: strict', () => {
+describe("prune: { unresolvedPath: 'error' }", () => {
   const staticCall = `${imports}export const a = token('colors.red.300')`
   const dynamicCall = `${imports}export const a = (p) => token(p)`
 

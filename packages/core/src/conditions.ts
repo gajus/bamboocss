@@ -9,7 +9,6 @@ import type {
 import { Breakpoints } from './breakpoints'
 import { parseCondition } from './parse-condition'
 import { expandRange, rangeQuery, sortScale } from './range-query'
-import { compareAtRuleOrMixed } from './sort-style-rules'
 
 /**
  * Checks if a condition is an at-rule type
@@ -64,7 +63,7 @@ export class Conditions {
 
     // Dropped rather than stored as `undefined`: `has` answers from `hasOwnProperty`, so an
     // unparseable condition kept here would report as present and then hand its `undefined`
-    // to `getSortedKeys`, which reads `.type` off it.
+    // to whatever reads it as a condition next.
     const entries = Object.entries(conditions).flatMap(([key, value]) => {
       const parsed = parseCondition(value)
       if (!parsed) {
@@ -279,18 +278,5 @@ export class Conditions {
 
   remove(key: string) {
     delete this.values[`_${key}`]
-  }
-
-  getSortedKeys = () => {
-    return Object.keys(this.values).sort((a, b) => {
-      const aCondition = this.values[a]
-      const bCondition = this.values[b]
-
-      const score = compareAtRuleOrMixed(
-        { entry: {} as any, conditions: [aCondition] },
-        { entry: {} as any, conditions: [bCondition] },
-      )
-      return score
-    })
   }
 }

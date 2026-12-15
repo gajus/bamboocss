@@ -1,25 +1,19 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
-    ".": {
-      "ignoreDependencies": ["@changesets/changelog-github", "@projectwallace/format-css"]
-    },
     "packages/cli": {
       "entry": ["src/cli-default.ts!"],
-      "project": ["src/**/*.ts"],
-      "ignoreDependencies": ["@bamboocss/token-dictionary"]
+      "project": ["src/**/*.ts"]
     },
     "packages/config": {
       "project": ["src/**/*.ts"],
       "ignore": ["__tests__/**"]
     },
     "packages/core": {
-      "project": ["src/**/*.ts"],
-      "ignoreDependencies": ["browserslist"]
+      "project": ["src/**/*.ts"]
     },
     "packages/fixture": {
-      "project": ["src/**/*.ts"],
-      "ignoreDependencies": ["@bamboocss/token-dictionary", "postcss"]
+      "project": ["src/**/*.ts"]
     },
     "packages/generator": {
       "project": ["src/**/*.ts"]
@@ -31,12 +25,10 @@
       "project": ["src/**/*.ts"]
     },
     "packages/mcp": {
-      "project": ["src/**/*.ts"],
-      "ignoreDependencies": ["@bamboocss/types"]
+      "project": ["src/**/*.ts"]
     },
     "packages/node": {
-      "project": ["src/**/*.ts"],
-      "ignoreDependencies": ["@bamboocss/token-dictionary", "lodash.merge", "pluralize", "ts-pattern"]
+      "project": ["src/**/*.ts"]
     },
     "packages/preset-atlaskit": {
       "project": ["src/**/*.ts"]

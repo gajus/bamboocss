@@ -1,5 +1,4 @@
 import {
-  BambooError,
   getOrCreateSet,
   getRecipeIdentity,
   getSlotCompoundVariant,
@@ -212,9 +211,6 @@ class Refs {
   /** Whether ownerless work made this key permanent. */
   isPinned = (key: string) => this.counts.get(key) === PINNED
 
-  /** Whether no pinned or owner-held membership exists yet. */
-  isUntracked = (key: string) => this.counts.get(key) === undefined
-
   /** Whether this encoder currently has any file owner for this key. */
   hasOwner = (key: string) => {
     const count = this.counts.get(key)
@@ -255,11 +251,6 @@ interface OrderOwnerNode {
   marker: OrderNode
   left: OrderOwnerNode | null
   right: OrderOwnerNode | null
-}
-
-interface OrderUpdateResult {
-  changed: boolean
-  work: number
 }
 
 interface EffectiveOrderOwner {
@@ -381,56 +372,49 @@ class KeyOwnerIndex {
       occurrence.rank = rank
       occurrence.order = order
     }
-    return this.repair(occurrence.index)
+    this.repair(occurrence.index)
   }
 
   remove = (owner: string) => {
     const occurrence = this.byOwner.get(owner)
-    if (!occurrence) return 0
+    if (!occurrence) return
     this.byOwner.delete(owner)
     const last = this.heap.pop()!
-    if (last === occurrence) return 0
+    if (last === occurrence) return
     this.heap[occurrence.index] = last
     last.index = occurrence.index
-    return this.repair(last.index)
+    this.repair(last.index)
   }
 
   private repair = (index: number) => {
-    const raised = this.raise(index)
-    return raised.work + this.lower(raised.index)
+    this.lower(this.raise(index))
   }
 
   private raise = (start: number) => {
     let index = start
-    let work = 0
     while (index > 0) {
       const parent = (index - 1) >> 1
-      work++
       if (!occurrenceBefore(this.heap[index], this.heap[parent])) break
       this.swap(index, parent)
       index = parent
     }
-    return { index, work }
+    return index
   }
 
   private lower = (start: number) => {
     let index = start
-    let work = 0
     while (true) {
       const left = index * 2 + 1
       if (left >= this.heap.length) break
       const right = left + 1
       let next = left
-      work++
       if (right < this.heap.length) {
-        work++
         if (occurrenceBefore(this.heap[right], this.heap[left])) next = right
       }
       if (!occurrenceBefore(this.heap[next], this.heap[index])) break
       this.swap(index, next)
       index = next
     }
-    return work
   }
 
   private swap = (left: number, right: number) => {
@@ -485,56 +469,49 @@ class ViewTransitionPayloadIndex {
       occurrence.rank = rank
       occurrence.payload = payload
     }
-    return this.repair(occurrence.index)
+    this.repair(occurrence.index)
   }
 
   remove = (owner: string) => {
     const occurrence = this.byOwner.get(owner)
-    if (!occurrence) return 0
+    if (!occurrence) return
     this.byOwner.delete(owner)
     const last = this.heap.pop()!
-    if (last === occurrence) return 0
+    if (last === occurrence) return
     this.heap[occurrence.index] = last
     last.index = occurrence.index
-    return this.repair(last.index)
+    this.repair(last.index)
   }
 
   private repair = (index: number) => {
-    const raised = this.raise(index)
-    return raised.work + this.lower(raised.index)
+    this.lower(this.raise(index))
   }
 
   private raise = (start: number) => {
     let index = start
-    let work = 0
     while (index > 0) {
       const parent = (index - 1) >> 1
-      work++
       if (!payloadOccurrenceLater(this.heap[index], this.heap[parent])) break
       this.swap(index, parent)
       index = parent
     }
-    return { index, work }
+    return index
   }
 
   private lower = (start: number) => {
     let index = start
-    let work = 0
     while (true) {
       const left = index * 2 + 1
       if (left >= this.heap.length) break
       const right = left + 1
       let next = left
-      work++
       if (right < this.heap.length) {
-        work++
         if (payloadOccurrenceLater(this.heap[right], this.heap[left])) next = right
       }
       if (!payloadOccurrenceLater(this.heap[next], this.heap[index])) break
       this.swap(index, next)
       index = next
     }
-    return work
   }
 
   private swap = (left: number, right: number) => {
@@ -748,10 +725,9 @@ class OrderIndex {
 
     const impactedOwners = new Set<string>()
     let changed = false
-    let work = 0
     entries.forEach(({ owner, rank }) => {
       this.ownerKeys.get(owner)?.forEach((order, key) => {
-        work += this.keyOwners.get(key)?.upsert(owner, rank, order) ?? 0
+        this.keyOwners.get(key)?.upsert(owner, rank, order)
       })
     })
     entries.forEach(({ owner }) => {
@@ -760,17 +736,16 @@ class OrderIndex {
     affectedKeys.forEach((key) => {
       const previous = previousEffective.get(key)!
       const next = this.findEffectiveOwner(key)
-      work += next.work
-      if (previous.owner !== next.value?.owner) {
+      if (previous.owner !== next?.owner) {
         changed = true
-        this.setEffectiveOwner(key, previous.owner, next.value?.owner)
+        this.setEffectiveOwner(key, previous.owner, next?.owner)
         if (previous.owner) impactedOwners.add(previous.owner)
-        if (next.value) impactedOwners.add(next.value.owner)
+        if (next) impactedOwners.add(next.owner)
       }
     })
     if (impactedOwners.size) changed = true
-    work += this.repositionEffectiveOwners(impactedOwners)
-    return { changed, work } satisfies OrderUpdateResult
+    this.repositionEffectiveOwners(impactedOwners)
+    return changed
   }
 
   /**
@@ -780,7 +755,7 @@ class OrderIndex {
    * rank, then that owner's local index. A shared key therefore moves when its earliest owner
    * reorders or releases it, without consulting any unrelated owner or collection entry.
    */
-  replaceOwnerKeys = (owner: string, keys: Iterable<string>, isPinned: (key: string) => boolean): OrderUpdateResult => {
+  replaceOwnerKeys = (owner: string, keys: Iterable<string>, isPinned: (key: string) => boolean): boolean => {
     const desired = new Map<string, number>()
     let nextOrder = 0
     for (const key of keys) {
@@ -798,23 +773,20 @@ class OrderIndex {
     })
 
     const stored = new Map<string, number>()
-    let work = 0
     affectedKeys.forEach((key) => {
-      work++
       const owners = this.keyOwners.get(key) ?? new KeyOwnerIndex()
       if (isPinned(key)) {
         for (const keyOwner of owners.ownerNames()) {
           this.ownerKeys.get(keyOwner)?.delete(key)
-          work++
         }
         this.keyOwners.delete(key)
         return
       }
 
       const order = desired.get(key)
-      if (order === undefined) work += owners.remove(owner)
+      if (order === undefined) owners.remove(owner)
       else {
-        work += owners.upsert(owner, this.owners.get(owner)!.rank, order)
+        owners.upsert(owner, this.owners.get(owner)!.rank, order)
         stored.set(key, order)
       }
       if (owners.size) this.keyOwners.set(key, owners)
@@ -828,20 +800,19 @@ class OrderIndex {
     affectedKeys.forEach((key) => {
       const before = previousEffective.get(key)!
       const next = this.findEffectiveOwner(key)
-      work += next.work
-      const localOrderChanged = before.owner === next.value?.owner && before.order !== next.value?.order
-      if (before.owner !== next.value?.owner) {
-        this.setEffectiveOwner(key, before.owner, next.value?.owner)
+      const localOrderChanged = before.owner === next?.owner && before.order !== next?.order
+      if (before.owner !== next?.owner) {
+        this.setEffectiveOwner(key, before.owner, next?.owner)
         if (before.owner) impactedOwners.add(before.owner)
-        if (next.value) impactedOwners.add(next.value.owner)
+        if (next) impactedOwners.add(next.owner)
         changed = true
-      } else if (localOrderChanged && next.value) {
-        impactedOwners.add(next.value.owner)
+      } else if (localOrderChanged && next) {
+        impactedOwners.add(next.owner)
         changed = true
       }
     })
-    work += this.repositionEffectiveOwners(impactedOwners)
-    return { changed, work }
+    this.repositionEffectiveOwners(impactedOwners)
+    return changed
   }
 
   getEffectiveOwner = (key: string): EffectiveOrderOwner | undefined => {
@@ -856,14 +827,9 @@ class OrderIndex {
   /** Freeze a permanent key at its current concrete position and discard owner ordering. */
   pinKey = (key: string) => {
     const owners = this.keyOwners.get(key)
-    let work = 0
-    for (const owner of owners?.ownerNames() ?? []) {
-      this.ownerKeys.get(owner)?.delete(key)
-      work++
-    }
+    for (const owner of owners?.ownerNames() ?? []) this.ownerKeys.get(owner)?.delete(key)
     this.keyOwners.delete(key)
     this.setEffectiveOwner(key, this.effectiveOwners.get(key), undefined)
-    return work
   }
 
   repositionAfterOwner = (keys: readonly string[], owner: string) => {
@@ -888,12 +854,9 @@ class OrderIndex {
     }
   }
 
-  private findEffectiveOwner = (key: string): { value: EffectiveOrderOwner | undefined; work: number } => {
+  private findEffectiveOwner = (key: string): EffectiveOrderOwner | undefined => {
     const occurrence = this.keyOwners.get(key)?.first
-    return {
-      value: occurrence ? { owner: occurrence.owner, rank: occurrence.rank, order: occurrence.order } : undefined,
-      work: occurrence ? 1 : 0,
-    }
+    return occurrence ? { owner: occurrence.owner, rank: occurrence.rank, order: occurrence.order } : undefined
   }
 
   private setEffectiveOwner = (key: string, previous: string | undefined, next: string | undefined) => {
@@ -911,7 +874,6 @@ class OrderIndex {
   }
 
   private repositionEffectiveOwners = (owners: ReadonlySet<string>) => {
-    let work = 0
     Array.from(owners)
       .sort((left, right) => compareOrderOwnerRanks(this.owners.get(left)!.rank, this.owners.get(right)!.rank))
       .forEach((owner) => {
@@ -920,11 +882,9 @@ class OrderIndex {
           .sort(
             (left, right) => this.keyOwners.get(left)!.getOrder(owner)! - this.keyOwners.get(right)!.getOrder(owner)!,
           )
-        work += keys.length
         this.repositionAfterOwner(keys, owner)
       })
     this.orderStale = true
-    return work
   }
 
   /** Lay the keys out by every owner's declared order, if anything changed since the last time. */
@@ -965,9 +925,8 @@ class OrderIndex {
    * stays deterministic rather than dropping to insertion order.
    */
   private rebuildOrder = () => {
-    if (!this.nodes.size) return 0
+    if (!this.nodes.size) return
 
-    let work = 0
     // In current linked-list order, so a key nothing constrains keeps the position it has and
     // this pass is a no-op for a project whose files never disagree. `nodes` is not a
     // substitute: it retains insertion order rather than live order.
@@ -990,7 +949,6 @@ class OrderIndex {
       const declared = Array.from(keys)
         .filter(([key]) => sequence.has(key))
         .sort((left, right) => left[1] - right[1])
-      work += declared.length
 
       // Chain each competition group separately, so a file's order constrains only the atoms
       // that can actually override one another.
@@ -1016,7 +974,6 @@ class OrderIndex {
     while (queue.size) {
       const key = queue.pop()!
       ordered.push(key)
-      work++
       for (const successor of successors.get(key) ?? []) {
         const remaining = indegree.get(successor)! - 1
         indegree.set(successor, remaining)
@@ -1031,7 +988,6 @@ class OrderIndex {
     }
 
     this.relink(ordered)
-    return work
   }
 
   /**
@@ -1344,33 +1300,11 @@ export class StyleEncoder {
   /** A recipe's compound-variant hashes, so releasing the block can find them again. */
   private compoundHashes = new Map<string, Set<string>>()
 
-  /** Stable evidence that contribution replay visits contributions, never the owner table. */
-  private ownerWork = 0
-  /** Stable evidence that order repair visits only changed keys and those keys' co-owners. */
-  private ownerOrderWork = 0
-  /** Stable evidence that transition payload fallback uses indexed affected-key owners only. */
-  private ownerPayloadWork = 0
-
   /** Changes to inline recipe transforms whose stable hashes can outlive their old styles. */
   private inlineRecipeRevision = 0
 
   /** Owner-local collection order or exact aggregate payload changes that require a decoder rebuild. */
   private ownerOrderRevision = 0
-
-  /** @internal Work units spent retaining/releasing owner membership. */
-  get ownerWorkCount() {
-    return this.ownerWork
-  }
-
-  /** @internal Work units spent reconciling shared ordered membership. */
-  get ownerOrderWorkCount() {
-    return this.ownerOrderWork
-  }
-
-  /** @internal Work units spent selecting exact shared view-transition payloads. */
-  get ownerPayloadWorkCount() {
-    return this.ownerPayloadWork
-  }
 
   /** @internal Decoder cache generation for owner-refreshed inline recipes. */
   get recipeRevision() {
@@ -1520,9 +1454,7 @@ export class StyleEncoder {
 
     let changed = false
     collectionUpdates.forEach((ranks, collection) => {
-      const result = collection.updateOwnerRanks(ranks)
-      changed ||= result.changed
-      this.ownerOrderWork += result.work
+      if (collection.updateOwnerRanks(ranks)) changed = true
     })
     updates.forEach((rank, owner) => this.ownerOrderRanks.set(owner, rank))
     if (changed) this.ownerOrderRevision++
@@ -1664,7 +1596,7 @@ export class StyleEncoder {
   }
 
   private planScopeOrder = (owner: string, scope: EncoderScope, previous: EncoderScope | undefined) => {
-    const plans: Array<() => OrderUpdateResult> = []
+    const plans: Array<() => boolean> = []
     const ensurePlans: Array<() => void> = []
     const cleanupPlans: Array<() => void> = []
     const plan = (collection: Set<string> | Map<string, unknown>, desired: Iterable<string>, refs: Refs) => {
@@ -1692,7 +1624,7 @@ export class StyleEncoder {
               owner,
               values,
               this.recipeRefs.isPinned,
-            ) ?? { changed: false, work: 0 },
+            ) ?? false,
         )
       }
       if (!scope.recipe_order.has(name) && set) cleanupPlans.push(() => this.removeOrderOwner(set, owner))
@@ -1709,9 +1641,7 @@ export class StyleEncoder {
       ensurePlans.forEach((apply) => apply())
       let changed = false
       plans.forEach((apply) => {
-        const result = apply()
-        changed ||= result.changed
-        this.ownerOrderWork += result.work
+        if (apply()) changed = true
       })
       cleanupPlans.forEach((apply) => apply())
       if (changed) this.ownerOrderRevision++
@@ -1744,12 +1674,11 @@ export class StyleEncoder {
         next: ViewTransitionPayload | undefined
       }> = []
       classNames.forEach((className) => {
-        this.ownerPayloadWork++
         const index = this.viewTransitionPayloads.get(className) ?? new ViewTransitionPayloadIndex()
         const previousWinner = index.winner
         const payload = next.get(className)
-        if (payload) this.ownerPayloadWork += index.upsert(owner, rank, payload)
-        else this.ownerPayloadWork += index.remove(owner)
+        if (payload) index.upsert(owner, rank, payload)
+        else index.remove(owner)
 
         const winner = index.winner
         if (index.size || index.isPinned) this.viewTransitionPayloads.set(className, index)
@@ -1853,9 +1782,7 @@ export class StyleEncoder {
       })
       let changed = false
       collectionUpdates.forEach((ranks, collection) => {
-        const result = collection.updateOwnerRanks(ranks)
-        changed ||= result.changed
-        this.ownerOrderWork += result.work
+        if (collection.updateOwnerRanks(ranks)) changed = true
       })
       updates.forEach((rank, owner) => this.ownerOrderRanks.set(owner, rank))
       if (changed) this.ownerOrderRevision++
@@ -1923,9 +1850,8 @@ export class StyleEncoder {
     this.ownerOrderRanks.delete(owner)
   }
 
-  private pinOrderKey = (collection: Set<string> | Map<string, unknown>, key: string) => {
-    this.ownerOrderWork += (collection as OrderableCollection).pinKey(key)
-  }
+  private pinOrderKey = (collection: Set<string> | Map<string, unknown>, key: string) =>
+    (collection as OrderableCollection).pinKey(key)
 
   private expectedRecipeBases = (
     name: string,
@@ -1963,16 +1889,6 @@ export class StyleEncoder {
     return [key, undefined]
   }
 
-  private expectedVariantHashes = (name: string, config: RecipeConfig | SlotRecipeDefinition) => {
-    const hashes = new Set<string>()
-    for (const [variant, values] of Object.entries(config.variants ?? {})) {
-      for (const value of Object.keys(values ?? {})) {
-        this.hashStyleObject(hashes, { [variant]: value }, { recipe: name, variants: true })
-      }
-    }
-    return hashes
-  }
-
   private expectedCompoundHashes = (name: string, config: RecipeConfig | SlotRecipeDefinition) => {
     const hashes = new Set<string>()
     const compounds = (config.compoundVariants ?? []) as Array<Record<string, any>>
@@ -1987,30 +1903,6 @@ export class StyleEncoder {
     } else {
       hash(compounds)
     }
-    return hashes
-  }
-
-  private expectedRecipeAtoms = (config: RecipeConfig | SlotRecipeDefinition) => {
-    const hashes = new Set<string>()
-    const slots = 'slots' in config && Array.isArray(config.slots) && config.slots.length ? config.slots : undefined
-    const take = (value: unknown) => {
-      if (!slots) {
-        if (value && typeof value === 'object' && !Array.isArray(value)) {
-          this.hashStyleObject(hashes, value as StyleResultObject)
-        }
-        return
-      }
-      if (!value || typeof value !== 'object' || Array.isArray(value)) return
-      for (const slot of slots) {
-        const styles = (value as Dict)[slot]
-        if (styles && typeof styles === 'object' && !Array.isArray(styles)) this.hashStyleObject(hashes, styles)
-      }
-    }
-    take(config.base)
-    for (const values of Object.values(config.variants ?? {})) {
-      for (const value of Object.values(values ?? {})) take(value)
-    }
-    for (const compound of config.compoundVariants ?? []) take((compound as { css?: unknown })?.css)
     return hashes
   }
 
@@ -3017,43 +2909,6 @@ export class StyleEncoder {
 
       this.atomizedRecipes.add(name)
     }
-  }
-
-  getConfigRecipeHash = (recipeName: string) => {
-    return {
-      atomic: this.atomic,
-      base: this.recipes_base.get(recipeName)!,
-      variants: this.recipes.get(recipeName)!,
-    }
-  }
-
-  getConfigSlotRecipeHash = (recipeName: string) => {
-    const recipeConfig = this.context.recipes.getConfigOrThrow(recipeName)
-
-    if (!Recipes.isSlotRecipeDefinition(recipeConfig)) {
-      throw new BambooError('INVALID_RECIPE', `Recipe "${recipeName}" is not a slot recipe`)
-    }
-
-    const base: Dict = {}
-
-    recipeConfig.slots.map((slot) => {
-      const recipeKey = this.context.recipes.getSlotKey(recipeName, slot)
-      base[slot] = this.recipes_base.get(recipeKey)!
-    })
-
-    return {
-      atomic: this.atomic,
-      base,
-      variants: this.recipes.get(recipeName)!,
-    }
-  }
-
-  getRecipeHash = (recipeName: string) => {
-    if (this.context.recipes.isSlotRecipe(recipeName)) {
-      return this.getConfigSlotRecipeHash(recipeName)
-    }
-
-    return this.getConfigRecipeHash(recipeName)
   }
 
   toJSON = () => {

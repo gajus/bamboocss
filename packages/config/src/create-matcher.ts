@@ -23,9 +23,13 @@ export function createMatcher(id: string, patterns: string[]) {
 
   const include = new RegExp(includePatterns.join('|'))
   const exclude = new RegExp(excludePatterns.join('|'))
+  // A diff reports a section a config did not have, or no longer has, at the section: adding the
+  // first recipe to a config with no `theme` changes `theme`, which contains no pattern below it.
+  const sections = [...deduped].filter((pattern) => !pattern.startsWith('!')).map((pattern) => pattern.split('*')[0])
 
   return (path: string) => {
     if (excludePatterns.length && exclude.test(path)) return
-    return include.test(path) ? id : undefined
+    if (include.test(path)) return id
+    return sections.some((section) => section.startsWith(`${path}.`)) ? id : undefined
   }
 }

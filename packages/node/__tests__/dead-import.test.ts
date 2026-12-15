@@ -6,11 +6,11 @@ import type { BambooContext } from '../src/create-context'
  * A call to a binding the pattern or recipe entrypoint no longer exports has to fail the build.
  *
  * Both entrypoints are generated from the config, so what they export moves when it does. The
- * import survives that as a binding to nothing: `matchFn` declines every call of it, the
- * extractor records nothing, and the class the component asks for has no rule behind it. That
- * is the outcome `assertExtracted` already fails on, arrived at from the other direction — and
- * left alone it is invisible, because the build still prints its ticks and exits 0. One removed
- * pattern took eleven selectors out of a release that way, found only by diffing selector sets.
+ * import survives that as a binding to nothing: the extractor declines every call of it, records
+ * nothing, and the class the component asks for has no rule behind it. That is the outcome
+ * `assertExtracted` already fails on, arrived at from the other direction — and left alone it is
+ * invisible, because the build still prints its ticks and exits 0. One removed pattern took eleven
+ * selectors out of a release that way, found only by diffing selector sets.
  *
  * Gated on the *call* rather than the import throughout, which is what the type cases below are
  * about: both entrypoints export types beside their functions, and neither is a pattern or a

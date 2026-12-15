@@ -409,7 +409,7 @@ export default defineConfig({
 
 A rule that several calls share points at the first of them, in path order across files and in source order within one.
 An inline `cva()` or `sva()` attributes its rules to the call that declared it. Rules from a config recipe, from
-`staticCss` or from `globalCss` have no call site and are left unattributed, as is a file a `parser:before` hook
+`staticCss` or from `global.css` have no call site and are left unattributed, as is a file a `parser:before` hook
 rewrote.
 
 With it off, Vite's default, nothing is recorded during extraction and the served sheet is unchanged. Builds are

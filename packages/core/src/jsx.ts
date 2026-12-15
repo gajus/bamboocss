@@ -1,6 +1,5 @@
 import { memo } from '@bamboocss/shared'
 import type { Context } from './context'
-import type { RecipeNode } from './types'
 
 interface JsxMatcher {
   string: Set<string>
@@ -20,16 +19,10 @@ interface JsxMatcher {
  * without.
  */
 export class JsxEngine {
-  nodes: RecipeNode[] = []
-  names: string[] = []
-
   recipeMatcher: JsxMatcher = { string: new Set(), regex: [] }
   recipePropertiesByJsxName = new Map<string, Set<string>>()
 
   constructor(private context: Pick<Context, 'recipes'>) {
-    this.nodes = [...context.recipes.details]
-    this.names = this.nodes.map((node) => node.jsxName)
-
     this.assignRecipeMatcher()
   }
 

@@ -1,5 +1,17 @@
 # @bamboocss/dev
 
+## 1.67.6
+
+### Patch Changes
+
+- @bamboocss/logger@1.67.6
+- @bamboocss/node@1.67.6
+- @bamboocss/preset-bamboo@1.67.6
+- @bamboocss/preset-base@1.67.6
+- @bamboocss/shared@1.67.6
+- @bamboocss/token-dictionary@1.67.6
+- @bamboocss/types@1.67.6
+
 ## 1.67.5
 
 ### Patch Changes

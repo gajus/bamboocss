@@ -76,10 +76,10 @@ style engine.
 Add `"prepare": "bamboo codegen"` to `scripts`. It runs [codegen](/docs/references/cli#codegen) after every dependency
 install, so the output directory can stay in `.gitignore`.
 
-The build needs neither `bamboo codegen` nor `bamboo cssgen`: the Vite plugin generates `styled-system/` and the
-stylesheet itself, so a fresh clone builds with no separate step. Don't add either command to the build or run one from
-a plugin hook, which only repeats that work in another process. Keep the `prepare` script regardless: `tsc` and your
-editor read the generated types without running the plugin.
+The build doesn't need `bamboo codegen`: the Vite plugin generates `styled-system/` and the stylesheet itself, so a
+fresh clone builds with no separate step. Don't add it to the build or run it from a plugin hook, which only repeats
+that work in another process. Keep the `prepare` script regardless: `tsc` and your editor read the generated types
+without running the plugin.
 
 ### Configure the content
 

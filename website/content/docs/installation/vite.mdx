@@ -104,11 +104,10 @@ Install bamboo and the Vite plugin, then create your `bamboo.config.ts` file.
 Add `"prepare": "bamboo codegen"` to `scripts`. It runs [codegen](/docs/references/cli#codegen) after every dependency
 install, so the output directory can stay in `.gitignore`.
 
-The build itself needs neither `bamboo codegen` nor `bamboo cssgen`: the Vite plugin generates `styled-system/` before
-anything imports it and emits the stylesheet `virtual:bamboo.css` imports, so a fresh clone builds with no separate
-step. Don't add either command to the build or run one from a plugin hook. Each loads the config again in another Node
-process, and `cssgen` extracts the whole project again, which can take longer than the rest of a small build. Keep the
-`prepare` script regardless: `tsc` and your editor read the generated types without running the plugin.
+The build itself doesn't need `bamboo codegen`: the Vite plugin generates `styled-system/` before anything imports it
+and emits the stylesheet `virtual:bamboo.css` imports, so a fresh clone builds with no separate step. Don't add it to
+the build or run it from a plugin hook, which only loads the config again in another Node process. Keep the `prepare`
+script regardless: `tsc` and your editor read the generated types without running the plugin.
 
 ### Configure the content
 

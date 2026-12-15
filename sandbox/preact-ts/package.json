@@ -7,9 +7,7 @@
     "prepare": "bamboo codegen",
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview",
-    "css": "BAMBOO_DEBUG=* bamboo",
-    "css:dev": "BAMBOO_DEBUG=* bamboo cssgen -w"
+    "preview": "vite preview"
   },
   "dependencies": {
     "preact": "10.27.2"

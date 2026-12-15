@@ -4,7 +4,7 @@ import { closestMatch, editDistance } from '../src/closest-match'
 describe('editDistance', () => {
   test.each([
     ['codgen', 'codegen', 1],
-    ['cssgne', 'cssgen', 1],
+    ['anlayze', 'analyze', 1],
     ['spec', 'spec', 0],
     ['sp', 'spec', 2],
   ])('%s to %s is %i', (a, b, edits) => {
@@ -13,12 +13,12 @@ describe('editDistance', () => {
 })
 
 describe('closestMatch', () => {
-  const commands = ['init', 'codegen', 'cssgen', 'analyze', 'debug', 'ship', 'spec', 'emit-pkg', 'mcp']
+  const commands = ['init', 'codegen', 'spec', 'analyze', 'doctor', 'debug', 'ship', 'emit-pkg', 'init-mcp']
 
   test('a slip names the word it slipped from', () => {
     expect(closestMatch('codgen', commands)).toBe('codegen')
     // Two neighbours swapped are one slip, not two.
-    expect(closestMatch('cssgne', commands)).toBe('cssgen')
+    expect(closestMatch('anlayze', commands)).toBe('analyze')
   })
 
   test('one edit for every four characters, and always one', () => {
@@ -29,7 +29,7 @@ describe('closestMatch', () => {
   })
 
   test('nothing close is nothing', () => {
-    expect(closestMatch('doctor', commands)).toBeUndefined()
+    expect(closestMatch('deploy', commands)).toBeUndefined()
   })
 
   test('a tie goes to the candidate listed first', () => {

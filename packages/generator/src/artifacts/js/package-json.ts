@@ -3,12 +3,9 @@ import type { Context } from '@bamboocss/core'
 /**
  * The generated output is a plain directory, not an installed package, so bundlers
  * have no `sideEffects` hint for it and must assume every module mutates something.
- * That keeps every module a barrel pulls in — importing a single component from
- * `styled-system/jsx` retains all patterns.
- *
- * The CSS globs are required: `sideEffects: false` alone lets a bundler drop a bare
- * `import 'styled-system/styles.css'`. Both shapes are listed because the stylesheet
- * is emitted at the root (`styles.css`) and, under `splitting`, in `styles/`.
+ * That keeps every module a barrel pulls in — importing one pattern retains them all.
+ * Nothing written here has side effects, stylesheets included: the Vite plugin serves
+ * the stylesheet, and none is written into this directory.
  *
  * `type: module` restates what the directory already is. Adding a package.json makes
  * this directory its own package boundary, so `.js` output would otherwise stop
@@ -39,7 +36,7 @@ export function generatePackageJson(ctx: Context) {
           name: toPackageName(ctx.config.outdir),
           type: 'module',
           private: true,
-          sideEffects: ['*.css', '**/*.css'],
+          sideEffects: false,
           exports: generatePackageExports(ctx),
         },
         null,
@@ -100,11 +97,6 @@ export function generatePackageExports(ctx: Context, base?: string) {
   if (ctx.config.theme?.variants) add('themes')
 
   exports['./types'] = { types: path(ctx.file.extDts('types/index')) }
-
-  // Emitted at the root, and under `cssgen --splitting` as `styles/<layer>.css` with a
-  // directory per recipe below that.
-  exports['./styles.css'] = path('styles.css')
-  exports['./styles/*'] = path('styles/*')
 
   // `bamboo spec` writes these, and they are read as data rather than imported as modules.
   exports['./specs/*'] = path('specs/*')

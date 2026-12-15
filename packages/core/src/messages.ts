@@ -86,12 +86,6 @@ export const codegenComplete = (guide = 'vite') =>
 
   `
 
-export const noExtract = () =>
-  outdent`
-  No style object or props were detected in your source files.
-  If this is unexpected, double-check the \`include\` options in your Bamboo config\n
-`
-
 export const watch = () =>
   outdent`
   Watching for file changes...
@@ -102,28 +96,18 @@ export const configWatch = () =>
   Watching for config file changes...
   `
 
-export const buildComplete = (count: number) =>
-  outdent`
-  Successfully extracted css from ${count} file(s) ✨
-  `
-
 const randomWords = ['Sweet', 'Divine', 'Bamboolicious', 'Super']
 const pickRandom = (arr: string[]) => arr[Math.floor(Math.random() * arr.length)]
 
 export const exclamation = () => `🎋 ${pickRandom(randomWords)}! ✨`
-
-export const cssArtifactComplete = (type: string) => `Successfully generated ${type} css artifact ✨`
 
 export const getMessages = (ctx: Pick<Context, 'config' | 'recipes' | 'patterns' | 'tokens' | 'jsx'>) => ({
   artifactsGenerated: artifactsGenerated(ctx),
   configExists,
   thankYou,
   codegenComplete,
-  noExtract,
   watch,
-  buildComplete,
   configWatch,
-  cssArtifactComplete,
   exclamation,
 })
 

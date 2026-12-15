@@ -16,9 +16,8 @@ pnpm bamboo init
 ```
 
 Add `bamboo codegen` to the `prepare` script in `package.json`, after the `svelte-kit sync` a new project runs there, so
-generated types exist before the editor or TypeScript reads them. The build needs neither it nor `bamboo cssgen`: the
-Vite plugin generates `styled-system/` and the stylesheet itself, so running either as a build step only repeats that
-work in another process.
+generated types exist before the editor or TypeScript reads them. The build doesn't need it: the Vite plugin generates
+`styled-system/` and the stylesheet itself, so running it as a build step only repeats that work in another process.
 
 ### Include Svelte sources
 

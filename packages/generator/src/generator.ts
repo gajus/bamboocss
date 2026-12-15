@@ -12,7 +12,7 @@ import {
   type UnresolvedTokenRef,
 } from '@bamboocss/core'
 import { logger } from '@bamboocss/logger'
-import { cssVarRefs, dashCase, groupBy, isObject, truncateList, BambooError } from '@bamboocss/shared'
+import { cssVarRefs, groupBy, isObject, truncateList, BambooError } from '@bamboocss/shared'
 import type { ArtifactId, CssArtifactType, LoadConfigResult, SpecFile, SpecType, SpecTypeMap } from '@bamboocss/types'
 import { match } from 'ts-pattern'
 import { generateArtifacts } from './artifacts'
@@ -31,24 +31,6 @@ import { generatePatternsSpec } from './spec/patterns'
 import { generateRecipesSpec } from './spec/recipes'
 import { generateThemesSpec } from './spec/themes'
 import { generateSemanticTokensSpec, generateTokensSpec } from './spec/tokens'
-
-export interface SplitCssArtifact {
-  type: 'layer' | 'theme'
-  name: string
-  file: string
-  code: string
-  /** Directory relative to styles/ */
-  dir?: string
-}
-
-export interface SplitCssResult {
-  /** Layer CSS files (reset, global, tokens, utilities) */
-  layers: SplitCssArtifact[]
-  /** Theme CSS files (not auto-imported) */
-  themes: SplitCssArtifact[]
-  /** Content for main styles.css */
-  index: string
-}
 
 /** A `token()` call naming no token, and where it is as the build prints it: `src/card.tsx:12:5`. */
 export interface UnresolvedTokenCallSite {
@@ -407,10 +389,7 @@ export class Generator extends Context {
     return css
   }
 
-  /**
-   * What a finished sheet answers to, however it is written out: one file here, or one per layer
-   * by `getSplitCssArtifacts`, which used to skip all three and ship what this refused.
-   */
+  /** What a finished sheet answers to before it is written out. */
   private checkSheet = (sheet: Stylesheet) => {
     this.assertNoUnresolvedTokens(sheet)
     this.reportRawValues()
@@ -699,72 +678,6 @@ export class Generator extends Context {
       `${fresh.length} declaration(s) in the stylesheet are not valid CSS for their property:\n\n${detail}\n\n` +
         `${dropped} Set \`invalidDeclaration: 'error'\` to fail the build on these, or \`'off'\` to stop reporting them.`,
     )
-  }
-
-  /**
-   * Get CSS for a specific layer from the stylesheet
-   */
-  getLayerCss = (sheet: Stylesheet, layer: 'reset' | 'base' | 'tokens' | 'recipes' | 'utilities') => {
-    return sheet.getLayerCss(layer)
-  }
-
-  /**
-   * Get all split CSS artifacts for the stylesheet
-   * Used when --splitting flag is enabled
-   */
-  getSplitCssArtifacts = (sheet: Stylesheet): SplitCssResult => {
-    // Before anything is written, as `getCss` checks before it hands the sheet back.
-    sheet.collectInvalidDeclarations()
-    this.checkSheet(sheet)
-
-    const layerNames = this.config.layers as Record<string, string>
-
-    // Layer artifacts
-    const layerDefs = [
-      { name: 'reset', file: 'reset.css', css: sheet.getLayerCss('reset') },
-      { name: 'global', file: 'global.css', css: sheet.getLayerCss('base') },
-      { name: 'tokens', file: 'tokens.css', css: sheet.getLayerCss('tokens') },
-      { name: 'utilities', file: 'utilities.css', css: sheet.getLayerCss('utilities') },
-    ]
-
-    const layers: SplitCssArtifact[] = layerDefs
-      .filter((l) => l.css.trim())
-      .map((l) => ({
-        type: 'layer' as const,
-        name: l.name,
-        file: l.file,
-        code: l.css,
-      }))
-
-    // Theme artifacts (not auto-imported in styles.css)
-    const themes: SplitCssArtifact[] = []
-    if (this.config.theme?.variants) {
-      for (const themeName of Object.keys(this.config.theme?.variants)) {
-        const css = getThemeCss(this, themeName)
-        if (css.trim()) {
-          themes.push({
-            type: 'theme',
-            name: themeName,
-            file: `${dashCase(themeName)}.css`,
-            code: `@layer ${layerNames.tokens} {\n${css}\n}`,
-            dir: 'themes',
-          })
-        }
-      }
-    }
-
-    // Build main styles.css content
-    const layerOrder = [layerNames.reset, layerNames.base, layerNames.tokens, layerNames.utilities]
-    const imports = [`@layer ${layerOrder.join(', ')};`, '']
-
-    for (const layer of layers) {
-      imports.push(`@import './styles/${layer.file}';`)
-    }
-    return {
-      layers,
-      themes,
-      index: imports.join('\n'),
-    }
   }
 
   getSpec = (): SpecFile[] => {

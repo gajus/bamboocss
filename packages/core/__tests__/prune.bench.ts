@@ -9,7 +9,7 @@ import { pruneTokenVars } from '../src/prune-tokens'
  * Both walk every declaration in the finished stylesheet once per build, and both are
  * reachability closures rather than filters — so their cost tracks the token count and the
  * `var()` chain depth, not the rule count the `static-css-*` benches measure. A regression
- * here would land in the same place `optimizeCss` did: after the sheet is built, where
+ * here would land in the same place the optimizer's did: after the sheet is built, where
  * nothing else is watching.
  *
  * The shape matters. A preset declares one custom property per token and an app references a

@@ -62,9 +62,6 @@ const artifactConfigDeps: Record<ArtifactId, ConfigPath[]> = {
   themes: ['theme.variants'].concat(tokens),
   // staticCss depends on tokens (for wildcards) and recipes (for recipe rules)
   'static-css': ['staticCss', 'patterns', 'theme.recipes', 'theme.slotRecipes'].concat(tokens),
-  // Split CSS artifacts (generated via cssgen --splitting)
-  styles: [],
-  'styles.css': [],
 }
 
 /**

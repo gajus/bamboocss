@@ -10,7 +10,6 @@
   "scripts": {
     "prepare": "bamboo codegen",
     "start": "node --experimental-modules ./ts-import-map.js",
-    "cssgen": "bamboo cssgen -o ./styles.css",
     "ship": "pnpm bamboo ship -o ./styles.json",
     "test:start": "node --experimental-modules test-ts-import-map.js",
     "test": "bamboo codegen && pnpm ship && pnpm test:start"

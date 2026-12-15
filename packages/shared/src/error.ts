@@ -1,14 +1,10 @@
 export type BambooErrorCode =
   | 'CONFIG_NOT_FOUND'
   | 'CONFIG_ERROR'
-  | 'NOT_FOUND'
-  | 'CONDITION'
   | 'INVALID_LAYER'
   | 'UNKNOWN_RECIPE'
   | 'INVALID_RECIPE'
-  | 'UNKNOWN_TYPE'
   | 'UNKNOWN_ARTIFACT'
-  | 'UNKNOWN_LITERAL_TYPE'
   | 'UNKNOWN_RESULT_TYPE'
   | 'MISSING_PARAMS'
   | 'NO_CONTEXT'
@@ -26,7 +22,6 @@ export type BambooErrorCode =
   | 'INVALID_DECLARATION'
   | 'UNKNOWN_COMMAND'
   | 'INVALID_FLAG'
-  | 'INVALID_ARGUMENT'
 
 export class BambooError extends Error {
   readonly code: string

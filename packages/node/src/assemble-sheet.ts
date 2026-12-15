@@ -22,8 +22,8 @@ export interface AssembleExtractedSheetOptions {
 /**
  * One stylesheet from an already-extracted encoder.
  *
- * Vite, `bamboo cssgen`, and the CLI `bamboo` command all finish here so a recipe lowered to
- * atoms cannot have a different sheet depending on which integration asked for it.
+ * Vite's builder finishes here, and so does `bamboo analyze`, which reads what a build prunes off
+ * the same sheet.
  */
 export const assembleExtractedSheet = (
   ctx: BambooContext,

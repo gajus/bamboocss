@@ -239,12 +239,12 @@ codegen() - Generates styled-system directory
 setupGitIgnore() - Updates .gitignore
 ```
 
-### 2. Build/Watch Flow (`bamboo` or `bamboo --watch`)
+### 2. Build/Watch Flow (`@bamboocss/vite`)
 
 ```
-User runs `bamboo`
+Vite serves or builds
     ↓
-CLI (packages/cli)
+@bamboocss/vite (packages/vite)
     ↓
 Builder.setup()
     ├─→ Find config (packages/config)
@@ -274,7 +274,7 @@ Generator (packages/generator)
     │   ├─→ JS files (css, cva, sva, patterns)
     │   └─→ TypeScript types
     ↓
-Builder.write() - Write files to styled-system
+Builder.toCss() - Assemble the stylesheet (assembleExtractedSheet)
     ↓
 Optimize CSS (postcss plugins)
     └─→ Format with oxfmt

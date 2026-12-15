@@ -122,7 +122,7 @@ css({ display: 'flex' }) // ✅ Valid, since `flex` is a keyword, not a raw valu
 ```
 
 For one-off styles, the escape-hatch syntax `[xxx]` writes a custom or raw CSS value the build does not report.
-`strictValues` is a build check, not a type: `bamboo` or the Vite plugin reports the values above, as warnings unless
+`strictValues` is a build check, not a type: the build reports the values above, as warnings unless
 [`validation`](/docs/references/config#validation) is `'error'`, and `tsc` does not.
 
 ```ts

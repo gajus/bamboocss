@@ -9,9 +9,7 @@
     "prepare": "bamboo codegen",
     "dev": "vite",
     "build": "vite build",
-    "serve": "vite preview",
-    "css": "BAMBOO_DEBUG=* bamboo",
-    "css:dev": "BAMBOO_DEBUG=* bamboo -w"
+    "serve": "vite preview"
   },
   "dependencies": {
     "@solidjs/web": "2.0.0-rc.23",

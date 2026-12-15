@@ -1,7 +1,6 @@
 # @bamboocss/node
 
-The Node runtime behind Bamboo CSS: config loading, context creation, extraction and the write side of codegen and
-`styles.css`.
+The Node runtime behind Bamboo CSS: config loading, context creation, extraction and the write side of codegen.
 
 This is an internal package. It is what `@bamboocss/dev` (the CLI) and `@bamboocss/vite` are built on, and it is
 versioned with them — most projects should install one of those instead. User-facing documentation lives at
@@ -23,10 +22,7 @@ versioned with them — most projects should install one of those instead. User-
 
 Each takes a `BambooContext` and backs the CLI command of the same name, except where noted.
 
-- `generate(config, configPath?, options?)` – the full build behind the bare `bamboo [...files]`, including `--watch`.
-  Unlike the rest, it creates its own context.
 - `codegen(ctx, ids?)` – write the generated `styled-system` artifacts.
-- `cssgen(ctx, options)` – write the stylesheet.
 - `analyze(ctx, options?)` – report token and recipe usage.
 - `debug(ctx, options)` – write the resolved config, per-file AST and per-file CSS.
 - `buildInfo(ctx, outfile)` – `bamboo ship`: write the static extraction result as JSON, for consumers that ship it

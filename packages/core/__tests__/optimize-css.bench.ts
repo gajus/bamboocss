@@ -1,8 +1,9 @@
+import postcss from 'postcss'
 import { bench, describe } from 'vitest'
-import { optimizeCss } from '../src/optimize'
+import { optimizeCssRoot } from '../src/optimize'
 
 /**
- * `optimizeCss` is the whole of `getCss` after the sheet is built, and it was 87% of one
+ * `optimizeCssRoot` is the whole of `getCss` after the sheet is built, and it was 87% of one
  * measured build: 925ms of 1,066ms, of which 767ms was a single quadratic pass. Replacing
  * that pass took the same build to 263ms, and nothing in CI would have noticed either the
  * regression or the fix — `static-css-*.bench.ts` measure `getCssRuleObjects`, which stops
@@ -89,19 +90,23 @@ const HOLLOW_LARGE_FULL = shells(32_000, false)
 // warmup iteration is not enough to keep the first reading comparable to the rest.
 const opts = { warmupIterations: 3, time: 2000 }
 
-describe('optimizeCss', () => {
-  bench('500 sibling at-rules', () => void optimizeCss(SMALL), opts)
-  bench('5,000 sibling at-rules', () => void optimizeCss(LARGE), opts)
-  bench('5,000 sibling at-rules, minified', () => void optimizeCss(LARGE, { minify: true }), opts)
+/** A fresh tree on every call: `optimizeCssRoot` consumes the one it is given. */
+const optimize = (css: string, options?: Parameters<typeof optimizeCssRoot>[1]) =>
+  optimizeCssRoot(postcss.parse(css), options)
+
+describe('optimizeCssRoot', () => {
+  bench('500 sibling at-rules', () => void optimize(SMALL), opts)
+  bench('5,000 sibling at-rules', () => void optimize(LARGE), opts)
+  bench('5,000 sibling at-rules, minified', () => void optimize(LARGE, { minify: true }), opts)
 
   // The control: same declaration count, no sibling group to scan.
-  bench('5,000 flat rules', () => void optimizeCss(CONTROL), opts)
+  bench('5,000 flat rules', () => void optimize(CONTROL), opts)
 
   // The removal pass, each against a size-matched control with nothing to remove. `32,000` is
   // where a per-removal sibling scan separates from a single-pass one by an order of magnitude
   // rather than by a factor; read the pair, never the hollowed reading on its own.
-  bench('8,000 at-rule siblings, half empty', () => void optimizeCss(HOLLOW), opts)
-  bench('8,000 at-rule siblings, none empty (control)', () => void optimizeCss(HOLLOW_FULL), opts)
-  bench('32,000 at-rule siblings, half empty', () => void optimizeCss(HOLLOW_LARGE), opts)
-  bench('32,000 at-rule siblings, none empty (control)', () => void optimizeCss(HOLLOW_LARGE_FULL), opts)
+  bench('8,000 at-rule siblings, half empty', () => void optimize(HOLLOW), opts)
+  bench('8,000 at-rule siblings, none empty (control)', () => void optimize(HOLLOW_FULL), opts)
+  bench('32,000 at-rule siblings, half empty', () => void optimize(HOLLOW_LARGE), opts)
+  bench('32,000 at-rule siblings, none empty (control)', () => void optimize(HOLLOW_LARGE_FULL), opts)
 })

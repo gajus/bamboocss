@@ -6,9 +6,7 @@
     "dev": "nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
-    "css": "BAMBOO_DEBUG=ast:* bamboo",
     "css:gen": "BAMBOO_DEBUG=* bamboo codegen",
-    "css:dev": "BAMBOO_DEBUG=file:* bamboo --watch",
     "postinstall": "nuxt prepare"
   },
   "devDependencies": {

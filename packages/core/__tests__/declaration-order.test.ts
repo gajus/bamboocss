@@ -139,7 +139,7 @@ describe('declaration order survives sharing', () => {
  *
  * The constraint sort covers the whole collection. It used to run on every file's contribution,
  * so an extraction pass paid for it once per file and the cost grew with the square of the
- * project: a 4,665-file app spent 94 s of a 108 s `cssgen` in it. It now runs when the order is
+ * project: a 4,665-file app spent 94 s of a 108 s build in it. It now runs when the order is
  * read, which a pass does once.
  */
 describe('declaration order is laid out once per read, not once per file', () => {

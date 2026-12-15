@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "prepare": "bamboo",
+    "prepare": "bamboo codegen",
     "dev": "vite dev",
     "build": "vite build",
     "preview": "vite preview",
@@ -12,9 +12,7 @@
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "lint": "oxfmt --check . && oxlint .",
     "format": "oxfmt .",
-    "css": "BAMBOO_DEBUG=ast:* bamboo",
-    "css:gen": "BAMBOO_DEBUG=* bamboo codegen",
-    "css:dev": "BAMBOO_DEBUG=file:* bamboo --watch"
+    "css:gen": "BAMBOO_DEBUG=* bamboo codegen"
   },
   "devDependencies": {
     "@bamboocss/dev": "workspace:*",

@@ -419,7 +419,7 @@ describe('fold: a token.value() of a number', () => {
  * A call whose result is tested or defaulted, `token('colors.brand') ?? '#fff'`, is how a path that
  * may name nothing is written now the fallback argument is retired. It returns the token's
  * variable, or `undefined` for a path naming none, from the table the build holds, and the choice
- * goes the way that decides — as `bamboo cssgen` already read it. The compiler refused it whatever
+ * goes the way that decides — as extraction already read it. The compiler refused it whatever
  * the token: a choice decided by a call was not one it accepted, and a call naming nothing failed
  * as `unresolved-token` though its author had handled that.
  */

@@ -292,6 +292,28 @@ const reconcileAccounting = (
   )
 }
 
+/**
+ * An opening tag, for the elements `preflight.prune` keeps a reset for.
+ *
+ * Matched rather than parsed: a template can spell an element in more ways than a parser of any
+ * one framework's syntax would find, and over-reporting an element only keeps a reset rule that
+ * would otherwise go.
+ *
+ * Lowercase-initial only, so a JSX component (`<Button />`) is not mistaken for an element. That
+ * cuts the other way too — a component rendering `<button>` inside a dependency is invisible
+ * here, which is why `preflight.prune` is opt-in.
+ *
+ * The commoner blind spot is nearer than a dependency: the scan reads `include`, and `include`
+ * conventionally covers components rather than markup. An entry template — `index.html`,
+ * `app.html` — is where `<table>`, `<noscript>` and a page's static markup usually live, and a
+ * glob rooted at `./src` does not match it, so every element appearing only there loses its
+ * reset. Listing it in `include` fixes that, because the scan reads whatever `include` covers
+ * rather than only what the parser understands — `token-references.test.ts` pins both halves.
+ *
+ * Read over the raw file as well as the parsed copy, which is what makes an SFC work: see
+ * `sourceSnapshots`. A failed transform leaves the parsed copy empty, and the raw read is then
+ * the difference between the file's elements and none of them.
+ */
 const OPEN_TAG = /<\s*([a-z][\w-]*)(?=[\s/>]|$)/g
 
 const scanSnapshot = (
@@ -633,7 +655,7 @@ export function pruneTokensForBuild(
  * Not a transform this applies — only one it recognises, to tell a user their pattern is
  * written against the wrong side of the system. The paths are camelCase (`fontSizes.3xl`) and
  * the variables are dash-cased (`--font-sizes-3xl`), so `font-sizes.*` is the natural thing to
- * write after reading `styles.css` and it matches nothing at all.
+ * write after reading the stylesheet and it matches nothing at all.
  */
 const dashed = (path: string) => path.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
 
@@ -789,43 +811,6 @@ const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\
 
 /** The keyframes the theme declares — the allow-list `pruneKeyframes` works against. */
 export const keyframeNames = (ctx: BambooContext) => Object.keys(ctx.config.theme?.keyframes ?? {})
-
-/**
- * The HTML element names the source renders.
- *
- * A textual scan for an opening tag, over the same files the other collectors read. Matching
- * `<tag` rather than parsing: a template can spell an element in more ways than a parser of
- * any one framework's syntax would find, and over-reporting an element only keeps a reset
- * rule that would otherwise go.
- *
- * Lowercase-initial only, so a JSX component (`<Button />`) is not mistaken for an element.
- * That cuts the other way too — a component rendering `<button>` inside a dependency is
- * invisible here, which is why `preflight.prune` is opt-in.
- *
- * The commoner blind spot is nearer than a dependency: this reads `include`, and `include`
- * conventionally covers components rather than markup. An entry template — `index.html`,
- * `app.html` — is where `<table>`, `<noscript>` and a page's static markup usually live, and a
- * glob rooted at `./src` does not match it, so every element appearing only there loses its
- * reset. Nothing here can detect that; the file simply is not in the list. Listing it in
- * `include` fixes it, because this reads whatever `include` covers rather than only what the
- * parser understands — `token-references.test.ts` pins both halves.
- *
- * Reading the raw file as well as the parsed copy is what makes an SFC work here; see
- * `sourceTexts`. On a healthy `.svelte` file the two agree on everything but `<script>`, so
- * the raw read earns its place only when a transform fails -- and there it is the difference
- * between the file's elements and none of them.
- */
-export function collectRenderedElements(ctx: BambooContext) {
-  const found = new Set<string>()
-
-  for (const content of sourceTexts(ctx)) {
-    // `(?=…|$)` rather than consuming the delimiter, so an element written at the very end
-    // of a file still counts. Lowercased to meet `elementOf`, which lowercases too.
-    for (const match of content.matchAll(/<\s*([a-z][\w-]*)(?=[\s/>]|$)/g)) found.add(match[1]!.toLowerCase())
-  }
-
-  return found
-}
 
 /**
  * Whether any source file reaches for a token from javascript.

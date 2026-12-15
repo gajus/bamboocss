@@ -104,8 +104,7 @@ export function discardEmpty(): Plugin {
      *
      * Reproducing it is not cosmetic. `prettify` runs in the visitor phase, before any
      * `OnceExit`, so nothing downstream re-normalizes this on the non-minified path -- the
-     * default one. It is reachable whenever a top-level node can be empty, including callers of
-     * the exported `optimizeCss`.
+     * default one. It is reachable whenever a top-level node can be empty.
      */
     if (container.type === 'root' && kept.length && nodes[0] !== kept[0]) {
       kept[0]!.raws.before = nodes[0]!.raws.before

@@ -9,9 +9,7 @@
     "start": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "astro": "astro",
-    "css": "DEBUG=ast:* bamboo --clean",
-    "css:dev": "bamboo -w"
+    "astro": "astro"
   },
   "dependencies": {
     "@astrojs/solid-js": "5.1.3",

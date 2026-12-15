@@ -1,4 +1,4 @@
-import type { DeadImport, StyleEncoder, Stylesheet } from '@bamboocss/core'
+import type { DeadImport, StyleEncoder } from '@bamboocss/core'
 import type {
   FoldAnalysis,
   NativeEntrypoint,
@@ -268,10 +268,8 @@ export class BambooContext extends Generator {
    * every broken file at once — a config with one retired token spelling in six components is
    * fixed once, not six builds in a row.
    *
-   * This is what makes the integrations agree. `cssgen` already exited non-zero on a file it
-   * could not extract, by letting the throw through; every bundler goes through `parseFile`,
-   * which caught it. CI running a build passed what CI running `cssgen` rejected, over the same
-   * source.
+   * `parseFile` catches what an extraction throws, so without this a build passes over a file
+   * it could not read.
    *
    * `files` is the set still in scope, which the caller has usually just globbed. Deleting the
    * offending file, or taking it out of `include`, is a *fix* — and nothing re-parses a file
@@ -997,13 +995,6 @@ export class BambooContext extends Generator {
   }
 
   /**
-   * Extract every file in one pass, and fail on the ones that could not be read.
-   *
-   * Routed through `parseFile` rather than parsing directly, so the two entry points cannot
-   * disagree about what a failure means. This one used to let the first throw out, which is
-   * why `cssgen` and a bundler build reported different things about the same source.
-   */
-  /**
    * The entrypoint specifiers, as `ImportMap` matches them.
    *
    * Every `mods` list at once rather than the `css` one alone: a file whose only bamboo import
@@ -1067,6 +1058,12 @@ export class BambooContext extends Generator {
     return extractable
   }
 
+  /**
+   * Extract every file in one pass, and fail on the ones that could not be read.
+   *
+   * Routed through `parseFile` rather than parsing directly, so the two entry points cannot
+   * disagree about what a failure means.
+   */
   parseFiles = (styleEncoder?: StyleEncoder) => {
     const encoder = styleEncoder || this.parserOptions.encoder
 
@@ -1103,67 +1100,6 @@ export class BambooContext extends Generator {
       files,
       results,
     }
-  }
-
-  writeCss = (sheet?: Stylesheet) => {
-    logger.info('css', this.runtime.path.join(...this.paths.root, 'styles.css'))
-    return this.output.write({
-      id: 'styles.css',
-      dir: this.paths.root,
-      files: [{ file: 'styles.css', code: this.getCss(sheet) }],
-    })
-  }
-
-  writeSplitCss = async (sheet: Stylesheet) => {
-    const { path: pathUtil, fs } = this.runtime
-    const rootDir = this.paths.root
-    const stylesDir = [...rootDir, 'styles']
-
-    const artifacts = this.getSplitCssArtifacts(sheet)
-
-    // Derive and create directories from artifacts
-    const subDirs = new Set(artifacts.themes.map((a) => a.dir).filter(Boolean))
-    fs.ensureDirSync(pathUtil.join(...stylesDir))
-    subDirs.forEach((dir) => fs.ensureDirSync(pathUtil.join(...stylesDir, dir!)))
-
-    // Collect all files for batched write
-    const styleFiles: Array<{ file: string; code: string }> = []
-
-    // Layer files
-    for (const layer of artifacts.layers) {
-      styleFiles.push({ file: layer.file, code: layer.code })
-      logger.info('css', pathUtil.join(...stylesDir, layer.file))
-    }
-
-    // Theme files
-    for (const theme of artifacts.themes) {
-      styleFiles.push({ file: `${theme.dir}/${theme.file}`, code: theme.code })
-      logger.info('css', pathUtil.join(...stylesDir, theme.dir!, theme.file))
-    }
-
-    // Write all split files to styles/ directory
-    await this.output.write({
-      id: 'styles',
-      dir: stylesDir,
-      files: styleFiles,
-    })
-
-    // Write main styles.css
-    logger.info('css', pathUtil.join(...rootDir, 'styles.css'))
-    await this.output.write({
-      id: 'styles.css',
-      dir: rootDir,
-      files: [{ file: 'styles.css', code: artifacts.index }],
-    })
-
-    // Compiled emission no longer owns per-recipe files. A previous `--splitting` run left
-    // `styles/recipes/` on disk, and nothing else deletes it — codegen's prune skips `styles/`
-    // on purpose. Drop the leftovers here so a rebuild cannot keep serving named recipe rules
-    // beside the atom sheet.
-    const recipesIndex = pathUtil.join(...stylesDir, 'recipes.css')
-    const recipesDir = pathUtil.join(...stylesDir, 'recipes')
-    if (fs.existsSync(recipesIndex)) fs.rmFileSync(recipesIndex)
-    if (fs.existsSync(recipesDir)) fs.rmFileSync(recipesDir)
   }
 
   /**
@@ -1250,16 +1186,15 @@ export class BambooContext extends Generator {
 
   watchFiles = (
     cb: (event: WatcherEventType, file: string) => void | Promise<void>,
-    opts?: Omit<WatchOptions, 'include' | 'exclude' | 'poll' | 'cwd' | 'logger'>,
+    opts?: Omit<WatchOptions, 'include' | 'exclude' | 'cwd' | 'logger'>,
   ) => {
-    const { include, exclude, poll, cwd } = this.config
+    const { include, exclude, cwd } = this.config
     logger.info('ctx:watch', this.messages.watch())
 
     const watcher = this.runtime.fs.watch({
       ...opts,
       include,
       exclude,
-      poll,
       cwd,
     })
 

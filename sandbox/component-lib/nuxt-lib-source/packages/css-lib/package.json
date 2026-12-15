@@ -2,9 +2,7 @@
   "name": "@sandbox-nuxt-lib-source/css-lib",
   "private": true,
   "scripts": {
-    "css": "BAMBOO_DEBUG=ast:* bamboo",
-    "css:gen": "BAMBOO_DEBUG=* bamboo codegen",
-    "css:dev": "BAMBOO_DEBUG=file:* bamboo --watch"
+    "css:gen": "BAMBOO_DEBUG=* bamboo codegen"
   },
   "devDependencies": {
     "@bamboocss/dev": "workspace:*"

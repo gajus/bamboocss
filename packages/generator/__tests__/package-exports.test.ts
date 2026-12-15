@@ -34,13 +34,19 @@ describe('generated package exports', () => {
     expect(exportsFor()['./types']).toEqual({ types: './types/index.d.ts' })
   })
 
-  test('offers the stylesheet, the split layers and the specs', () => {
+  test('offers the specs and the manifest', () => {
     const map = exportsFor()
 
-    expect(map['./styles.css']).toBe('./styles.css')
-    expect(map['./styles/*']).toBe('./styles/*')
     expect(map['./specs/*']).toBe('./specs/*')
     expect(map['./package.json']).toBe('./package.json')
+  })
+
+  /** The Vite plugin serves the stylesheet; nothing writes one into this directory. */
+  test('offers no stylesheet', () => {
+    const keys = Object.keys(exportsFor())
+
+    expect(keys).not.toContain('./styles.css')
+    expect(keys).not.toContain('./styles/*')
   })
 
   /**
@@ -83,7 +89,7 @@ describe('generated package exports', () => {
     const map = exportsFor(undefined, 'dist')
 
     expect(map['./css']).toEqual({ types: './dist/css/index.d.ts', default: './dist/css/index.mjs' })
-    expect(map['./styles.css']).toBe('./dist/styles.css')
+    expect(map['./specs/*']).toBe('./dist/specs/*')
   })
 
   /** `forceConsistentTypeExtension` moves the declaration extension; the map has to follow. */

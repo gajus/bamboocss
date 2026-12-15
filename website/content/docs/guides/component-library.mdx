@@ -11,8 +11,8 @@ Choose the publishing model based on who owns the styles:
 | Components with their own compiled styles      | [Build JavaScript and CSS with Vite](#ship-a-static-css-file)         |
 | Components styled by the consuming app's theme | [Share source](#include-the-src-files) for the app's Vite compiler    |
 
-Every component that executes a Bamboo style call must pass through `@bamboocss/vite`. Running `tsdown` and then
-`bamboo cssgen` leaves the JavaScript's style calls uncompiled, and they throw when a consumer renders the component.
+Every component that executes a Bamboo style call must pass through `@bamboocss/vite`. A component built by another
+tool, such as `tsdown`, keeps its style calls uncompiled, and they throw when a consumer renders it.
 
 ## Ship a Bamboo Preset
 

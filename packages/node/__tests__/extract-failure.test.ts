@@ -9,9 +9,7 @@ import type { BambooContext } from '../src/create-context'
  *
  * Extraction used to catch, log, and carry on. The file's styles never reach the encoder, so
  * every rule it would have contributed is simply absent — and a build that dropped rules printed
- * error-level lines and still exited 0, which is the one outcome that cannot be noticed. CI
- * running a bundler build passed source that CI running `cssgen` rejected, because `cssgen` went
- * through the one entry point that let the throw out.
+ * error-level lines and still exited 0, which is the one outcome that cannot be noticed.
  *
  * A `cva` config with a retired token spelling is the shape that reaches it: unlike a plain
  * `css()` value, a recipe's styles are resolved while the file is parsed, so the throw lands

@@ -58,8 +58,8 @@ export interface BambooHooks {
   'codegen:done': (args: CodegenDoneHookArgs) => MaybeAsyncReturn
   /**
    * Called right before adding the design-system CSS (global, static, preflight, tokens, keyframes) to the final CSS
-   * Called right before writing/injecting the final CSS (styles.css) that contains the design-system CSS and the parser CSS
-   * You can use it to tweak the CSS content before it's written to disk by the CLI or emitted by the Vite plugin.
+   * Called right before emitting the final CSS (`artifact: 'styles.css'`) that contains the design-system CSS and the parser CSS
+   * You can use it to tweak the CSS content before it is emitted.
    */
   'cssgen:done': (args: CssgenDoneHookArgs) => string | void
   /**

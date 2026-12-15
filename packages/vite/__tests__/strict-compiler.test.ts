@@ -559,7 +559,7 @@ describe('a token.value() of a number', () => {
 
 /**
  * A value holding the retired `token(path, fallback)` form, or a curly reference, is a literal the
- * stylesheet cannot write, and `bamboo cssgen` says so with what to write instead. The compiler
+ * stylesheet cannot write, and extraction says so with what to write instead. The compiler
  * said `css() — dynamic`, and to make the values finite.
  */
 describe('a value holding a retired token reference', () => {

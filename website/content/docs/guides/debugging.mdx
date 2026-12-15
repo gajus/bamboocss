@@ -120,37 +120,36 @@ Each `.css` file holds only the styles extracted from that file.
 Prefix any Bamboo CLI command with the `BAMBOO_DEBUG` environment variable to show debug logs.
 
 ```bash
-BAMBOO_DEBUG=* pnpm bamboo
+BAMBOO_DEBUG=* pnpm bamboo codegen
 ```
 
 Use it to check whether a file is processed:
 
 ```text
-❯ BAMBOO_DEBUG=* pnpm bamboo cssgen
+❯ BAMBOO_DEBUG=* pnpm bamboo doctor
 🎋 debug [config:path] /my-app/bamboo.config.ts
-🎋 debug [file:extract] 3 of 4 file(s) can reach a bamboo entrypoint; 1 cannot and are not parsed; 0 local import target(s) sit outside the inventory
-🎋 debug [hrtime] Selected extractable files (0.86ms)
+🎋 debug [file:extract] 3 of 4 file(s) can reach a bamboo entrypoint; 1 cannot and are not parsed; 1 local import target(s) sit outside the inventory
+🎋 debug [hrtime] Selected extractable files (0.62ms)
 🎋 debug [file:extract] /my-app/src/components/button.tsx
-🎋 debug [hrtime] Parsed /my-app/src/components/button.tsx (0.87ms)
+🎋 debug [hrtime] Parsed /my-app/src/components/button.tsx (0.72ms)
 🎋 debug [file:extract] /my-app/src/index.tsx
-🎋 debug [hrtime] Parsed /my-app/src/index.tsx (0.10ms)
+🎋 debug [hrtime] Parsed /my-app/src/index.tsx (0.08ms)
 🎋 debug [file:extract] /my-app/src/theme.tsx
-🎋 debug [hrtime] Parsed /my-app/src/theme.tsx (0.07ms)
+🎋 debug [hrtime] Parsed /my-app/src/theme.tsx (0.08ms)
 ```
 
 ## Performance profiling
 
-If Bamboo takes too long to process your files, pass `--cpu-prof` to `bamboo`, `bamboo cssgen`, `bamboo codegen` or
-`bamboo debug` to generate a flamegraph of the whole process, which shows you (or the maintainers) which part takes the
-most time.
+If Bamboo takes too long to process your files, pass `--cpu-prof` to `bamboo codegen` or `bamboo debug` to generate a
+flamegraph of the whole process, which shows you (or the maintainers) which part takes the most time.
 
 This writes a `bamboo-{command}-{timestamp}.cpuprofile` file, which can be opened in tools like
 [Speedscope](https://www.speedscope.app/). It is written to the directory `--cwd` resolves to, not to `process.cwd()`,
-and the bare command is named `cli` rather than after a subcommand:
+and is named after the command:
 
 ```bash
-pnpm bamboo --cpu-prof
-# → bamboo-cli-20260809T101530123Z.cpuprofile
+pnpm bamboo debug --cpu-prof
+# → bamboo-debug-20260809T101530123Z.cpuprofile
 ```
 
 ## Which call wrote a rule

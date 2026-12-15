@@ -39,14 +39,6 @@ export class PathEngine {
     return this.getFilePath('patterns')
   }
 
-  get outCss() {
-    return this.getFilePath('styles.css')
-  }
-
-  get jsx() {
-    return this.getFilePath('jsx')
-  }
-
   get themes() {
     return this.getFilePath('themes')
   }

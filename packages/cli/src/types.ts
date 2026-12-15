@@ -1,9 +1,6 @@
 import type { Config } from '@bamboocss/types'
 
-export interface InitCommandFlags extends Pick<
-  Config,
-  'cwd' | 'poll' | 'watch' | 'gitignore' | 'outExtension' | 'outdir'
-> {
+export interface InitCommandFlags extends Pick<Config, 'cwd' | 'gitignore' | 'outExtension' | 'outdir'> {
   /**
    * `--strict-values`, which cac gives as `true` when bare and otherwise as whatever followed
    * it — a string, or a number where that looked numeric. `normalizeStrictTokens` is what turns
@@ -16,20 +13,6 @@ export interface InitCommandFlags extends Pick<
   config?: string
   logfile?: string
   codegen?: boolean
-}
-
-export interface CssGenCommandFlags {
-  silent?: boolean
-  clean?: boolean
-  outfile?: string
-  watch?: boolean
-  poll?: boolean
-  cwd?: string
-  config?: string
-  minify?: boolean
-  cpuProf?: boolean
-  logfile?: string
-  splitting?: boolean
 }
 
 export interface AnalyzeCommandFlags {
@@ -70,25 +53,12 @@ export interface ShipCommandFlags {
   poll?: boolean
 }
 
-export interface CodegenCommandFlags extends Pick<Config, 'cwd' | 'poll' | 'watch'> {
+export interface CodegenCommandFlags extends Pick<Config, 'cwd'> {
+  watch?: boolean
+  poll?: boolean
   clean?: boolean
   silent?: boolean
   config?: string
-  cpuProf?: boolean
-  logfile?: string
-}
-
-export interface MainCommandFlags extends Pick<Config, 'cwd' | 'poll' | 'watch'> {
-  outdir?: string
-  minify?: boolean
-  config?: string
-  cwd: string
-  preflight?: boolean
-  silent?: boolean
-  /** A string for one `-e`, a list for several: `cac` makes a list only of a flag given twice. */
-  exclude?: string | string[]
-  hash?: boolean
-  emitTokensOnly?: boolean
   cpuProf?: boolean
   logfile?: string
 }

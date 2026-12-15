@@ -4,13 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "prepare": "bamboo",
+    "prepare": "bamboo codegen",
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "css": "BAMBOO_DEBUG=ast:* bamboo",
     "css:gen": "BAMBOO_DEBUG=* bamboo codegen",
-    "css:dev": "BAMBOO_DEBUG=file:* bamboo --watch",
     "explore": "source-map-explorer 'dist/assets/*.js' --no-border-checks",
     "analyze": "pnpm bamboo codegen --clean && ANALYZE=true vite build && pnpm explore",
     "visualize": "pnpm bamboo codegen --clean && vite-bundle-visualizer"

@@ -625,19 +625,6 @@ describe('a finding outlives nothing that held it', () => {
     expect(messages(spy)).not.toMatch(/colors\\?\.nope/)
   })
 
-  // `cssgen --splitting` writes the sheet layer by layer, and shipped what one file refused.
-  test('a sheet written layer by layer answers to the same checks', () => {
-    const { ctx } = build(undefined, styled('red.300'), {
-      global: { css: { body: { border: '1px solid token(colors.nope)' } } },
-    })
-    ctx.parseFiles()
-    const sheet = ctx.createSheet()
-    ctx.appendBaselineCss(sheet)
-    ctx.appendParserCss(sheet)
-
-    expect(() => ctx.getSplitCssArtifacts(sheet)).toThrowError(/`border: token\(colors\.nope\)`/)
-  })
-
   // The emitted-sheet check leaves a reference's own declaration to this one, and only that one.
   test("a reference does not hide another declaration's grammar warning", () => {
     const spy = vi.spyOn(logger, 'warn').mockImplementation(() => {})

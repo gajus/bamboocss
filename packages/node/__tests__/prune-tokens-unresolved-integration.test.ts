@@ -328,7 +328,7 @@ describe('prune.keepTokens', () => {
 
   /**
    * Token paths are camelCase and their variables are dash-cased, so `font-sizes.*` is the
-   * natural thing to write after reading `styles.css` and it matches nothing at all. The
+   * natural thing to write after reading the stylesheet and it matches nothing at all. The
    * report has to name the spelling that would have worked, or it is the same silence one
    * level out.
    */

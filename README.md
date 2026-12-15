@@ -32,7 +32,8 @@ ERR_BAMBOO_DEAD_IMPORT: 12 call(s) name a binding that does not exist:
 ```
 
 Bamboo [prunes](https://bamboocss.com/docs/references/config#prune) tokens, keyframes and reset rules that your
-application does not use. On the example apps here that is 36–78% of `styles.css` — one goes from 18,032 bytes to 3,959.
+application does not use. On the example apps here that is 36–78% of the stylesheet — one goes from 18,032 bytes to
+3,959.
 
 Bamboo is used in production by [Contra](https://contra.com), whose UI has more than 20,000 `css()` call sites, and is
 covered by more than 3,000 tests.

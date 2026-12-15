@@ -5,11 +5,9 @@ import {
   artifactsToRebuild,
   buildInfo,
   codegen,
-  cssgen,
   debug,
   doctor,
   formatDoctorReport,
-  generate,
   generatePackageExports,
   loadConfigAndCreateContext,
   setLogStream,
@@ -17,12 +15,10 @@ import {
   setupGitIgnore,
   spec,
   startProfiling,
-  type CssGenOptions,
 } from '@bamboocss/node'
 import { BambooError, closestMatch, compact } from '@bamboocss/shared'
-import type { Config, CssArtifactType } from '@bamboocss/types'
+import type { Config } from '@bamboocss/types'
 import { cac } from 'cac'
-import { existsSync } from 'node:fs'
 import { Console } from 'node:console'
 import { join, resolve } from 'node:path'
 import { version } from '../package.json'
@@ -30,11 +26,9 @@ import type {
   AnalyzeCommandFlags,
   DoctorCommandFlags,
   CodegenCommandFlags,
-  CssGenCommandFlags,
   DebugCommandFlags,
   EmitPackageCommandFlags,
   InitCommandFlags,
-  MainCommandFlags,
   McpInitCommandFlags,
   ShipCommandFlags,
   SpecCommandFlags,
@@ -71,30 +65,16 @@ const normalizeStrictTokens = (value: unknown): Config['strictValues'] | undefin
   )
 }
 
-/**
- * Refuse a word one slip from a command, and naming nothing on disk — `bamboo codgen`.
- *
- * The default command reads its arguments as `include` globs, so a mistyped command matched no
- * files, built a stylesheet from nothing over the real one, and exited 0. `generate` refuses any
- * glob matching nothing; this answers the one case it can say more about, the command meant.
- * Watching or not, as the typo is a typo either way. A word near no command — `bamboo deploy` —
- * is left to `generate`, which watching lets wait for the files to appear.
- */
-const assertKnownCommand = (files: string[], cwd: string, commands: string[]) => {
-  for (const file of files) {
-    if (!/^[a-z][\w-]*$/i.test(file) || existsSync(resolve(cwd, file))) continue
-
-    const suggestion = closestMatch(file.toLowerCase(), commands)
-    if (!suggestion) continue
-
-    throw new BambooError(
-      'UNKNOWN_COMMAND',
-      `\`bamboo ${file}\` is not a command; did you mean \`bamboo ${suggestion}\`?`,
-      {
-        hint: 'Run `bamboo --help` for the list of commands.',
-      },
-    )
-  }
+/** Refuse a run naming no command — `bamboo` alone, `bamboo codgen` — for which cac runs nothing and exits 0. */
+const refuseUnmatched = (word: string | undefined, commands: string[]): never => {
+  const suggestion = word === undefined ? undefined : closestMatch(word.toLowerCase(), commands)
+  const message =
+    word === undefined
+      ? '`bamboo` needs a command.'
+      : suggestion
+        ? `\`bamboo ${word}\` is not a command; did you mean \`bamboo ${suggestion}\`?`
+        : `\`bamboo ${word}\` is not a command.`
+  throw new BambooError('UNKNOWN_COMMAND', message, { hint: 'Run `bamboo --help` for the list of commands.' })
 }
 
 /**
@@ -111,7 +91,7 @@ function silenced<T extends Config>(config: T | undefined, silent: boolean | und
 }
 
 /**
- * Keep stdout to a command's output, as `bamboo mcp` keeps it to its protocol: the log, which the
+ * Keep stdout to a command's output, as the MCP server keeps it to its protocol: the log, which the
  * logger writes through `console`, goes to stderr, and a reader that has gone — `bamboo analyze
  * --unused | head -1` — ends the command, rather than failing it with `EPIPE`.
  */
@@ -151,7 +131,7 @@ export async function main() {
       if (initFlags.interactive) {
         // Imported here so `@clack/prompts` stays out of every non-interactive run. `init -i` is
         // the only path that prompts, and this entry is bundled — a static import put the whole
-        // prompt library in the chunk that `codegen` and the default build command parse.
+        // prompt library in the chunk that every other command parses.
         const { interactive } = await import('./interactive')
         options = await interactive({ cwd: resolve(initFlags.cwd ?? '') })
       }
@@ -263,153 +243,6 @@ export async function main() {
       }
 
       stopProfiling()
-    })
-
-  cli
-    .command(
-      'cssgen [...globsOrType]',
-      'Generate the css from files, or generate the css from the specified type which can be: preflight, tokens, static, global, keyframes',
-    )
-    .option('--silent', "Don't print any logs")
-    .option('-m, --minify', 'Minify generated code')
-    .option('--clean', 'Clean the output before generating')
-    .option('-c, --config <path>', 'Path to bamboo config file')
-    .option('-w, --watch', 'Watch files and rebuild')
-    .option('-p, --poll', 'Use polling instead of filesystem events when watching')
-    .option('-o, --outfile [file]', "Output file for extracted css, default to './styled-system/styles.css'")
-    .option('--splitting', 'Emit CSS as separate files per layer (reset, global, tokens, utilities)')
-    .option('--cwd <cwd>', 'Current working directory', { default: cwd })
-    .option('--cpu-prof', 'Generates a `.cpuprofile` to help debug performance issues')
-    .option('--logfile <file>', 'Outputs logs to a file')
-    .action(async (globsOrType: string[], flags: CssGenCommandFlags = {}) => {
-      const { silent, config: configPath, outfile, watch, poll, splitting, ...rest } = flags
-
-      const cwd = resolve(flags.cwd ?? '')
-      const stream = setLogStream({ cwd, logfile: flags.logfile })
-
-      let stopProfiling: Function = () => void 0
-      if (flags.cpuProf) {
-        stopProfiling = await startProfiling(cwd, 'cssgen', flags.watch)
-      }
-
-      const cssArtifact = ['preflight', 'tokens', 'static', 'global', 'keyframes'].find(
-        (type) => type === globsOrType[0],
-      ) as CssArtifactType | undefined
-      if (cssArtifact && globsOrType.length > 1) {
-        throw new BambooError(
-          'INVALID_ARGUMENT',
-          `\`cssgen ${cssArtifact}\` writes that part of the css alone, and takes no globs: ${globsOrType.slice(1).join(', ')}.`,
-        )
-      }
-
-      // Every word, as the main command takes them: one glob read the first file of a list the shell
-      // expanded, or of several written out, and dropped the rest without a word.
-      const globs = cssArtifact ? [] : globsOrType
-
-      if (silent) {
-        logger.level = 'silent'
-      }
-
-      const overrideConfig = {
-        ...rest,
-        ...(globs.length ? { include: globs } : undefined),
-      }
-
-      let ctx = await loadConfigAndCreateContext({
-        cwd,
-        config: silenced(overrideConfig, silent),
-        configPath,
-      })
-
-      const options: CssGenOptions = {
-        cwd,
-        outfile,
-        type: cssArtifact,
-        splitting,
-      }
-
-      await cssgen(ctx, options)
-
-      if (watch) {
-        //
-        ctx.watchConfig(
-          async (_file, reloaded) => {
-            const affecteds = await ctx.diff.reloadConfigAndRefreshContext((conf) => {
-              ctx = new BambooContext(conf)
-            })
-            reloaded(ctx)
-
-            await ctx.hooks['config:change']?.({ config: ctx.config, changes: affecteds })
-            await cssgen(ctx, options)
-            logger.info('ctx:updated', 'config rebuilt ✅')
-            return ctx
-          },
-          { cwd, poll },
-        )
-
-        ctx.watchFiles(async (event, file) => {
-          const filePath = ctx.runtime.path.abs(cwd, file)
-          if (event === 'unlink') {
-            ctx.project.removeSourceFile(filePath)
-            ctx.forgetNativeFile(filePath)
-            await cssgen(ctx, options)
-          } else if (event === 'change' || event === 'add') {
-            ctx.project.reloadSourceFile(filePath)
-            await cssgen(ctx, options)
-          }
-        })
-      } else {
-        stream.end()
-        stopProfiling()
-      }
-    })
-
-  cli
-    // Every word, for a glob the shell expanded: `[files]` took the first file of `src/*.tsx`
-    // and built the stylesheet from it alone, dropping the rest without a word.
-    .command('[...files]', 'Include file globs', { ignoreOptionDefaultValue: true })
-    .option('-o, --outdir <dir>', 'Output directory', { default: 'styled-system' })
-    .option('-m, --minify', 'Minify generated code')
-    .option('-w, --watch', 'Watch files and rebuild')
-    .option('-p, --poll', 'Use polling instead of filesystem events when watching')
-    .option('-c, --config <path>', 'Path to bamboo config file')
-    .option('--cwd <cwd>', 'Current working directory', { default: cwd })
-    .option('--preflight', 'Enable css reset')
-    .option('--silent', 'Suppress all messages except errors')
-    .option('-e, --exclude <files>', 'Exclude files', { default: [] })
-    .option('--clean', 'Clean output directory')
-    .option('--hash', 'Hash the generated classnames to make them shorter')
-    .option('--emitTokensOnly', 'Whether to only emit the `tokens` directory')
-    .option('--cpu-prof', 'Generates a `.cpuprofile` to help debug performance issues')
-    .option('--logfile <file>', 'Outputs logs to a file')
-    .action(async (files: string[], flags: MainCommandFlags) => {
-      const { config: configPath, silent, ...rest } = flags
-
-      const cwd = resolve(flags.cwd ?? '')
-      const commands = cli.commands.map((command) => command.name).filter(Boolean)
-      assertKnownCommand(files, cwd, commands)
-
-      const stream = setLogStream({ cwd, logfile: flags.logfile })
-
-      let stopProfiling: Function = () => void 0
-      if (flags.cpuProf) {
-        stopProfiling = await startProfiling(cwd, 'cli', flags.watch)
-      }
-
-      if (silent) {
-        logger.level = 'silent'
-      }
-
-      // One `-e` is a string, several an array: `cac` makes a list only of a flag given twice.
-      const exclude = rest.exclude == null ? undefined : [rest.exclude].flat().map(String)
-      const config = compact({ include: files.length ? files : undefined, ...rest, exclude, cwd })
-      await generate(silenced(config, silent), configPath, { requireFiles: files.length > 0 })
-
-      stopProfiling()
-
-      if (!flags.watch) {
-        stream.end()
-      }
     })
 
   cli
@@ -627,16 +460,19 @@ export async function main() {
           { cwd, poll },
         )
 
-        ctx.watchFiles(async (event, file) => {
-          const filePath = ctx.runtime.path.abs(cwd, file)
-          if (event === 'unlink') {
-            ctx.project.removeSourceFile(filePath)
-            ctx.forgetNativeFile(filePath)
-          } else if (event === 'change' || event === 'add') {
-            ctx.project.reloadSourceFile(filePath)
-            await buildInfo(ctx, outfile)
-          }
-        })
+        ctx.watchFiles(
+          async (event, file) => {
+            const filePath = ctx.runtime.path.abs(cwd, file)
+            if (event === 'unlink') {
+              ctx.project.removeSourceFile(filePath)
+              ctx.forgetNativeFile(filePath)
+            } else if (event === 'change' || event === 'add') {
+              ctx.project.reloadSourceFile(filePath)
+              await buildInfo(ctx, outfile)
+            }
+          },
+          { poll },
+        )
       }
     })
 
@@ -720,31 +556,6 @@ export async function main() {
     })
 
   cli
-    .command('mcp', 'Moved to the standalone @bamboocss/mcp package')
-    .option('-c, --config <path>', 'Path to bamboo config file')
-    .option('--cwd <cwd>', 'Current working directory', { default: cwd })
-    .action(() => {
-      // Kept as a command rather than deleted so the configs written before the move fail with
-      // this instead of cac's "unknown command".
-      //
-      // Written to stderr directly rather than through the logger, which prints to stdout. A
-      // stale config invokes this *as the server*, where stdout is the protocol channel the
-      // client parses and discards, and stderr is what it surfaces in its logs.
-      process.stderr.write(
-        [
-          'The MCP server now ships as its own package, so installing Bamboo no longer pulls in',
-          'the Model Context Protocol SDK and its HTTP server dependencies.',
-          '',
-          'Run `bamboo init-mcp` to rewrite your client config, or start it directly with:',
-          '',
-          `  npx -y @bamboocss/mcp@${version}`,
-          '',
-        ].join('\n'),
-      )
-      process.exitCode = 1
-    })
-
-  cli
     .command('init-mcp', 'Initialize MCP configuration for AI clients')
     .option('--cwd <cwd>', 'Current working directory', { default: cwd })
     .option('--client <clients>', 'AI clients to configure (claude, cursor, vscode, windsurf, codex)')
@@ -768,5 +579,12 @@ export async function main() {
   cli.version(version)
 
   cli.parse(process.argv, { run: false })
+  // `--help` and `--version` have printed already, and match no command.
+  if (!cli.matchedCommand && !cli.options.help && !cli.options.version) {
+    refuseUnmatched(
+      cli.args[0],
+      cli.commands.map((command) => command.name),
+    )
+  }
   await cli.runMatchedCommand()
 }

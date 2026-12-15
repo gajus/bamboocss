@@ -53,19 +53,6 @@ const pkg = (code: string) => ({ id: 'package.json' as const, files: [{ file: 'p
 
 const generated = JSON.stringify({ type: 'module', sideEffects: ['*.css'] })
 
-describe('OutputEngine.writeFile', () => {
-  test('writes a file that is absent or holds something else, and leaves one holding the same', async () => {
-    const { engine, files, written } = createEngine({ 'out/same.css': 'a{}', 'out/other.css': 'a{}' })
-
-    expect(await engine.writeFile('out/new.css', 'b{}')).toBe(true)
-    expect(await engine.writeFile('out/other.css', 'b{}')).toBe(true)
-    expect(await engine.writeFile('out/same.css', 'a{}')).toBe(false)
-
-    expect(written).toEqual(['out/new.css', 'out/other.css'])
-    expect(files['out/other.css']).toBe('b{}')
-  })
-})
-
 describe('OutputEngine package.json', () => {
   test('writes the file when the output directory has none', async () => {
     const { engine, files } = createEngine({})
@@ -152,9 +139,9 @@ describe('OutputEngine prune', () => {
   })
 
   test('leaves subdirectories alone', () => {
-    // `styles/` is written by `writeSplitCss`, one level below the output root that codegen
-    // does own. A sweep that deleted anything it did not recognise would take the whole
-    // split stylesheet with it.
+    // `styles/` is no directory codegen writes, one level below the output root that it does
+    // own. A sweep that deleted anything it did not recognise would take the whole directory
+    // with it.
     const { engine, files } = createEngine({ 'out/styles/tokens.css': ':root {}', 'out/index.mjs': 'live' })
 
     engine.prune([{ id: 'css-index' as const, files: [{ file: 'index.mjs', code: 'live' }] }])
@@ -163,9 +150,9 @@ describe('OutputEngine prune', () => {
   })
 
   test('leaves the files codegen does not own', () => {
-    // `styles.css` comes from `writeCss` and `package.json` is co-owned, so neither appears
-    // in any artifact list and both would otherwise read as stale on every build. Codegen
-    // wrote no `.css` or `.json` here, so neither is a kind of file it may remove.
+    // `styles.css` is no artifact and `package.json` is co-owned, so neither appears in any
+    // artifact list and both would otherwise read as stale on every build. Codegen wrote no
+    // `.css` or `.json` here, so neither is a kind of file it may remove.
     const { engine, files } = createEngine({
       'out/styles.css': '@layer reset;',
       'out/package.json': '{}',

@@ -636,7 +636,7 @@ class OrderIndex {
    *
    * Laying keys out by every owner's declared order is a sort over the whole collection. It
    * used to run on every owner change — once per file on an extraction pass — so the cost grew
-   * with the square of the project: 4,665 files spent 94 s of a 108 s `cssgen` in it. The list
+   * with the square of the project: 4,665 files spent 94 s of a 108 s build in it. The list
    * between sorts holds the earliest-owner layout, which is the sort's tie-break; the sort runs
    * once, when something next reads the order.
    *

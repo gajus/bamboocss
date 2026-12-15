@@ -225,8 +225,8 @@ Usually not. Like `node_modules`, the `styled-system` folder is generated and ca
 
 ## How does Bamboo work?
 
-The CLI resolves the config and presets, generates the typed `styled-system` authoring surface, and uses Rust/Oxc to
-extract styles from the configured source graph. `bamboo` and `bamboo cssgen` can write the extracted CSS.
+Bamboo resolves the config and presets, generates the typed `styled-system` authoring surface, and uses Rust/Oxc to
+extract styles from the configured source graph.
 
 During development and production builds, the required Vite plugin also compiles style calls to class strings or finite
 lookups, checks that their rules exist, and serves `virtual:bamboo.css`. Production builds can prune unreachable atoms

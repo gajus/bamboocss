@@ -51,9 +51,8 @@ interface PruneOptions {
 /**
  * Remove token custom properties that nothing can reach.
  *
- * Only ever run this over a complete stylesheet. A partial one — `cssgen tokens`, or the
- * baseline the PostCSS plugin emits — carries no utilities to reference anything, so
- * every token would look unused.
+ * Only ever run this over a complete stylesheet. A partial one — the baseline the PostCSS
+ * plugin emits — carries no utilities to reference anything, so every token would look unused.
  */
 export function pruneTokenVars(options: PruneOptions) {
   const { scan, target, tokenVars, keep, registeredProperties, propertyTarget } = options

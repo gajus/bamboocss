@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   collectKeyframeReferences,
-  collectRenderedElements,
+  collectSourceScans,
   collectTokenReferences,
   tokensReachableFromJs,
 } from '../src/token-references'
@@ -35,6 +35,8 @@ const createContext = (files: Record<string, string>, tracked: Record<string, st
       path: { abs: (cwd: string, file: string) => `${cwd}/${file}` },
     },
     tokens: { view: { getVar: (path: string) => tokenVars[path] } },
+    // What the walk's token accounting matches an import of the artifact against.
+    imports: { value: { tokens: [] } },
   }) as any
 
 const collect = (files: Record<string, string>, results: any[] = []) =>
@@ -186,9 +188,12 @@ describe('collectKeyframeReferences', () => {
   })
 })
 
-describe('collectRenderedElements', () => {
+/** The elements `preflight.prune` keeps a reset for, as the build's one walk collects them. */
+describe('collectSourceScans elements', () => {
+  const renderedElements = (ctx: ReturnType<typeof createContext>) =>
+    collectSourceScans(ctx, { keyframeNames: [], elements: true }).elements
   const collectElements = (files: Record<string, string>, tracked: Record<string, string> = {}) =>
-    collectRenderedElements(createContext(files, tracked))
+    renderedElements(createContext(files, tracked))
 
   test('finds the elements a source file renders', () => {
     expect(collectElements({ 'a.tsx': `<div><span /><br/></div>` })).toEqual(new Set(['div', 'span', 'br']))
@@ -221,7 +226,7 @@ describe('collectRenderedElements', () => {
     // On disk, but absent from `getFiles` -- exactly what an unlisted `index.html` is.
     ctx.runtime.fs.readFileSync = (file: string) => (file.endsWith('a.tsx') ? `<div />` : `<table />`)
 
-    expect(collectRenderedElements(ctx)).toEqual(new Set(['div']))
+    expect(renderedElements(ctx)).toEqual(new Set(['div']))
   })
 
   test('falls back to the project when the file cannot be read from disk', () => {
@@ -238,14 +243,14 @@ describe('collectRenderedElements', () => {
   test('reads the file rather than the transformed copy the project holds', () => {
     const ctx = createContext({ 'a.svelte': `<table><td>x</td></table>` }, { 'a.svelte': `` })
 
-    expect(collectRenderedElements(ctx)).toEqual(new Set(['table', 'td']))
+    expect(renderedElements(ctx)).toEqual(new Set(['table', 'td']))
   })
 
   /** Same reasoning in the other direction: a `parser:before` hook's output still counts. */
   test('finds an element only the parsed copy has', () => {
     const ctx = createContext({ 'a.pug': `table` }, { 'a.pug': `const render = <table />` })
 
-    expect(collectRenderedElements(ctx)).toEqual(new Set(['table']))
+    expect(renderedElements(ctx)).toEqual(new Set(['table']))
   })
 
   test('finds an element written at the very end of a file', () => {

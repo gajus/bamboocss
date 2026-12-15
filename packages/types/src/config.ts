@@ -262,16 +262,6 @@ interface FileSystemOptions {
    */
   dependencies?: string[]
   /**
-   * Whether to watch for changes and regenerate the css.
-   * @default false
-   */
-  watch?: boolean
-  /**
-   * Whether to use polling instead of filesystem events when watching.
-   * @default false
-   */
-  poll?: boolean
-  /**
    * The current working directory.
    * @default 'process.cwd()'
    */
@@ -332,8 +322,7 @@ export interface PreflightOptions {
    * a single-file component's markup survives the transform to tsx.
    *
    * A scoped reset is handled: `preflight: { scope: '.app', prune: true }` writes `.app table`,
-   * and the scope is stripped before an element is read out. `bamboo cssgen preflight` prunes
-   * too.
+   * and the scope is stripped before an element is read out.
    *
    * @default false
    */
@@ -372,9 +361,9 @@ interface CssgenOptions {
    * gzip figure is the smaller one because compression has already collapsed the indentation
    * before you get there — but unlike renaming what is emitted, it never comes out negative.
    *
-   * Off by default so the generated stylesheet stays readable, and because most projects
-   * hand it to a bundler that minifies css in production anyway. Worth turning on if you
-   * ship `styled-system/styles.css` directly, or pass `--minify` to the CLI for one build.
+   * Off by default so the stylesheet stays readable, and because Vite minifies css in its
+   * production build anyway. Worth turning on for a build that does not, such as one setting
+   * `build.cssMinify: false`.
    *
    * @default false
    */
@@ -649,7 +638,7 @@ export interface PruneOptions {
    *
    * The path, not the css variable: a token is `fontSizes.3xl` and its declaration is
    * `--font-sizes-3xl`, so `font-sizes.*` — the natural thing to write after reading
-   * `styles.css` — matches nothing at all. A pattern matching no token is reported, and names
+   * the stylesheet — matches nothing at all. A pattern matching no token is reported, and names
    * the spelling that would have worked, because keeping nothing is otherwise silent in a build
    * whose whole job here is dropping things.
    *

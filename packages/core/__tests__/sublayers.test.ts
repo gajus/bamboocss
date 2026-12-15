@@ -118,8 +118,8 @@ describe('utility sublayers', () => {
     processor.css({ color: 'red.500' })
     const sheet = processor.sheet
     sheet.processDecoder(processor.decoder)
-    const once = sheet.getLayerCss('utilities')
-    const twice = sheet.getLayerCss('utilities')
+    const once = sheet.toCss()
+    const twice = sheet.toCss()
 
     expect(twice).toBe(once)
     expect(once.match(/@layer s010-c0-p3000;/g)).toHaveLength(1)

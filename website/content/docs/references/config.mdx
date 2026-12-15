@@ -147,8 +147,7 @@ include: ['./src/**/*.{ts,tsx}', './index.html']
 Each file is read as it is on disk, so the markup of a `.svelte` or `.vue` file is seen too.
 
 A [scoped reset](#preflight) is handled – `preflight: { scope: '.app' }` writes `.app table`, and the scope is stripped
-before the element is read. `bamboo cssgen preflight` prunes as well, so the `reset.css` it writes matches a full
-build's.
+before the element is read.
 
 ### emitTokensOnly
 
@@ -258,12 +257,8 @@ Measured on the example apps in this repository:
 | vite-ts | -21.6% | -5.6% |  -4.8% |
 | svelte  | -20.4% | -6.6% |  -7.3% |
 
-If you import the stylesheet through Vite you probably do not need this: Vite and any PostCSS setup with `cssnano`
-already minify CSS in their production build. It matters when you ship `styled-system/styles.css` as-is: linked straight
-from an HTML file, served from a CDN, or published inside a component library.
-
-Pass `--minify` to [`bamboo cssgen`](/docs/references/cli#cssgen) to enable it for a single build.
-[`bamboo debug`](/docs/references/cli#debug) always writes unminified css.
+You probably do not need this: Vite minifies CSS in its production build. It matters for a build that does not, such as
+one setting `build.cssMinify: false`. [`bamboo debug`](/docs/references/cli#debug) always writes unminified css.
 
 ### hash
 
@@ -272,9 +267,8 @@ Pass `--minify` to [`bamboo cssgen`](/docs/references/cli#cssgen) to enable it f
 **Default**: `{ className: 'auto', cssVar: false }`
 
 Whether to hash the generated class names / css variables. `'auto'` keeps names readable in the Vite dev server and
-hashes them in production builds and CLI output; the Vite integration sets the development mode for you. `true` hashes
-in every mode, and `false` never does. The object form sets each independently, and a key it leaves out keeps its
-default.
+hashes them in production builds; the Vite integration sets the development mode for you. `true` hashes in every mode,
+and `false` never does. The object form sets each independently, and a key it leaves out keeps its default.
 
 Class names are hashed in production by default because readable ones slow server rendering: they are long, and one
 holding any of `& " ' < >` makes React escape the whole attribute. On the css-in-js benchmark's product grid, React
@@ -297,13 +291,13 @@ export default defineConfig({
 
 For the [shared example](#prefix), the emitted class and variable are:
 
-| setting                                      | class                   | variable                 |
-| -------------------------------------------- | ----------------------- | ------------------------ |
-| default, in the Vite dev server              | `._Btm_AK\:c_blue\.500` | `var(--colors-blue-500)` |
-| default, in a production build or CLI output | `._Btm_AK\:nk3zp`       | `var(--colors-blue-500)` |
-| `false`                                      | `._Btm_AK\:c_blue\.500` | `var(--colors-blue-500)` |
-| `true`                                       | `._Btm_AK\:nk3zp`       | `var(--cgpxvS)`          |
-| `{ cssVar: true, className: false }`         | `._Btm_AK\:c_blue\.500` | `var(--cgpxvS)`          |
+| setting                              | class                   | variable                 |
+| ------------------------------------ | ----------------------- | ------------------------ |
+| default, in the Vite dev server      | `._Btm_AK\:c_blue\.500` | `var(--colors-blue-500)` |
+| default, in a production build       | `._Btm_AK\:nk3zp`       | `var(--colors-blue-500)` |
+| `false`                              | `._Btm_AK\:c_blue\.500` | `var(--colors-blue-500)` |
+| `true`                               | `._Btm_AK\:nk3zp`       | `var(--cgpxvS)`          |
+| `{ cssVar: true, className: false }` | `._Btm_AK\:c_blue\.500` | `var(--cgpxvS)`          |
 
 Readable or hashed, a utility class starts with `_`, six characters coding the property and conditions it sets, and `:`
 — `_Btm_AK` is `color` under no condition, whatever its value. The runtime `cx` reads that code to keep the last class
@@ -448,25 +442,6 @@ Explicit list of config related files that should trigger a context reload on ch
   "dependencies": ["path/to/files/**.ts"]
 }
 ```
-
-### watch
-
-**Type**: `boolean`
-
-**Default**: `false`
-
-Whether to watch for changes and regenerate the css.
-
-This is the CLI's own watcher — `bamboo --watch`. A bundler integration ignores it: `@bamboocss/vite` re-extracts as you
-edit source, and editing your config — or a preset it imports — restarts the dev server.
-
-### poll
-
-**Type**: `boolean`
-
-**Default**: `false`
-
-Whether to use polling instead of filesystem events when watching.
 
 ### outExtension
 
@@ -700,7 +675,7 @@ leading `!` excluding. `colors.*` keeps every colour, `colors.brand.*` one palet
 
 <Callout type="warning">
   Patterns match the token **path**, not the css variable. A token is `fontSizes.3xl` and its declaration is
-  `--font-sizes-3xl`, so `font-sizes.*` — the natural thing to write after reading `styles.css` — matches nothing at
+  `--font-sizes-3xl`, so `font-sizes.*` — the natural thing to write after reading the stylesheet — matches nothing at
   all. The same goes for `lineHeights`, `letterSpacings`, `aspectRatios` and every other multi-word category. A category
   name on its own (`colors`) is not a path either.
 </Callout>
@@ -1189,8 +1164,7 @@ The call looks the path up whole, so `token('colors.red.300/50')` names nothing 
 
 Under Vite this is also a compile error, `unresolved-token` with the same message, whatever the severity: a call naming
 no token has no value to be compiled to. A call whose result is tested or defaulted is compiled to the `undefined` it
-returns instead, so `css({ color: token('colors.brand') ?? '#fff' })` compiles to `color: #fff`, as `bamboo cssgen`
-reads it.
+returns instead, so `css({ color: token('colors.brand') ?? '#fff' })` compiles to `color: #fff`.
 
 A missing token such as `css({ background: 'accent.default' })` fails the build by default. If you lower the token
 severity to `warn` or `off`, resolution falls back to the original value: `background: accent.default` can reach the

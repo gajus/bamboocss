@@ -101,8 +101,8 @@ Delete the `@pandacss/postcss` entry. Add `bamboocss()` from `@bamboocss/vite` a
 
 ### Update your scripts
 
-The CLI is `bamboo` (`bamboocss` also works), with the same command names: `panda codegen` is `bamboo codegen`,
-`panda cssgen` is `bamboo cssgen`, and so on.
+The CLI is `bamboo` (`bamboocss` also works): `panda codegen` is `bamboo codegen`. It writes no stylesheet, as the Vite
+plugin emits it, so drop any script that runs `panda cssgen` or `panda` alone.
 
 ```json
 {

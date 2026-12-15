@@ -189,15 +189,13 @@ describe('CLI', () => {
   })
 
   /**
-   * Every word a command is given is a glob, as the main command reads them. The shell expands
-   * `src/*.tsx` into a word per file, and `cssgen`, `analyze`, `debug` and `ship` each took one,
-   * built from the first and dropped the rest without a word. And one `-e` is one exclusion: `cac`
-   * hands a flag given once over as a string, and a string excluded nothing.
+   * Every word a command is given is a glob. The shell expands `src/*.tsx` into a word per file,
+   * and `analyze`, `debug` and `ship` each took one, built from the first and dropped the rest
+   * without a word.
    */
   describe('globs on the command line', () => {
     const cwd = mkdtempSync(path.join(tmpdir(), 'bamboo-cli-globs-'))
     const run = (args: string) => runCommand(`node ${binPath} ${args} --cwd="${cwd}"`, { cwd })
-    const colors = (css: string) => [...new Set(css.match(/color: ?(red|blue)/g))].map((m) => m.replace(' ', '')).sort()
 
     beforeAll(() => {
       writeFileSync(
@@ -220,17 +218,6 @@ describe('CLI', () => {
       await fs.rm(cwd, { force: true, recursive: true })
     })
 
-    test('cssgen builds from each', async () => {
-      run('cssgen src/a.tsx src/b.tsx -o out.css --silent')
-      expect(colors(await fs.readFile(path.join(cwd, 'out.css'), 'utf8'))).toEqual(['color:blue', 'color:red'])
-    })
-
-    test('cssgen takes none beside a type', () => {
-      expect(run('cssgen tokens src/a.tsx')).toContain(
-        '`cssgen tokens` writes that part of the css alone, and takes no globs',
-      )
-    })
-
     test('analyze, debug and ship read each', async () => {
       expect(run('analyze src/a.tsx src/b.tsx')).toContain('Analyzing 2 file(s)')
 
@@ -243,74 +230,10 @@ describe('CLI', () => {
       expect(shipped).toContain('red')
       expect(shipped).toContain('blue')
     }, 120_000)
-
-    test('the main command leaves out what one -e names, and nothing without one', async () => {
-      run('src/a.tsx src/b.tsx -e src/a.tsx --silent')
-      expect(colors(await fs.readFile(path.join(cwd, 'styled-system/styles.css'), 'utf8'))).toEqual(['color:blue'])
-
-      // `cac` lists a flag on every parse once one is declared a list, as `[undefined]`: no `-e`
-      // must exclude nothing, whatever else is passed.
-      run('src/a.tsx src/b.tsx --minify --silent')
-      expect(colors(await fs.readFile(path.join(cwd, 'styled-system/styles.css'), 'utf8'))).toEqual([
-        'color:blue',
-        'color:red',
-      ])
-    }, 120_000)
   })
 
-  test('cssgen', async () => {
-    const cmd = `node ${binPath} cssgen --cwd="${testsCwd}"`
-
-    // cssgen
-    const output = runCommand(cmd, { cwd: testsCwd })
-    expect(output.includes('Successfully extracted css')).toBe(true)
-
-    // Check that the `styled-system/styles.css` was created
-    const stylesCssExists = await fs.access(path.resolve(paths.styledSystem, 'styles.css'))
-    expect(stylesCssExists).toBeUndefined()
-
-    // Check that `--outfile` is fine
-    const output3 = runCommand(cmd + ' --outfile="./styles.css"', { cwd: testsCwd })
-    expect(output3.includes('Successfully extracted css')).toBe(true)
-
-    await fs.unlink(path.resolve(testsCwd, 'styles.css'))
-
-    // Check that `--silent` is fine
-    const output4 = runCommand(cmd + ' --silent', { cwd: testsCwd })
-    expect(output4.trim().length).toBe(0)
-  })
-
-  test('default', async () => {
-    const cmd = `node ${binPath} --cwd="${testsCwd}"`
-
-    // default
-    const output = runCommand(cmd, { cwd: testsCwd })
-    expect(output.includes('Successfully extracted css')).toBe(true)
-
-    // Check that the `styled-system` folder was created
-    const styledSystemExists = await fs.access(paths.styledSystem)
-    expect(styledSystemExists).toBeUndefined()
-
-    // Check that the `styled-system/styles.css` was created
-    const stylesCssExists = await fs.access(path.resolve(paths.styledSystem, 'styles.css'))
-    expect(stylesCssExists).toBeUndefined()
-  })
-
-  /**
-   * The default command reads its arguments as `include` globs, so a mistyped or never-defined
-   * command used to match no files, build a stylesheet from nothing over the real one, and exit 0.
-   * So did any glob or path matching nothing, and a glob the shell expanded built from its first
-   * file alone.
-   *
-   * The sheet is built from real styles first, which is what makes "left alone" mean anything:
-   * built from nothing, it is the same sheet a build from nothing would write.
-   */
-  describe('an argument naming nothing to build from', () => {
-    const stylesheet = path.resolve(paths.styledSystem, 'styles.css')
-    const sources = {
-      red: path.resolve(testsCwd, 'src/unknown-command-red.tsx'),
-      blue: path.resolve(testsCwd, 'src/unknown-command-blue.tsx'),
-    }
+  /** cac runs nothing when no command matches, and exits 0, so a run naming none has to fail. */
+  describe('a run naming no command', () => {
     const run = (args: string) => {
       // Quoted as the shell running it quotes: Windows' is `cmd.exe`, which reads `'` as part of an
       // argument, and only `"` as a quote.
@@ -324,56 +247,23 @@ describe('CLI', () => {
       return { status, output: stdout + stderr }
     }
 
-    beforeAll(async () => {
-      await fs.mkdir(path.dirname(sources.red), { recursive: true })
-      for (const [color, source] of Object.entries(sources)) {
-        await fs.writeFile(
-          source,
-          `import { css } from '../styled-system/css'\nexport const a = css({ color: '${color}.300' })\n`,
-        )
-      }
-
-      expect(run('')).toMatchObject({ status: 0, output: expect.stringContaining('Successfully extracted css') })
-      const sheet = await fs.readFile(stylesheet, 'utf8')
-      expect(sheet).toContain('color: var(--colors-red-300)')
-      expect(sheet).toContain('color: var(--colors-blue-300)')
-    })
-
-    afterAll(async () => {
-      for (const source of Object.values(sources)) await fs.rm(source, { force: true })
-    })
-
     test.each([
+      ['', '`bamboo` needs a command.'],
+      ['--watch', '`bamboo` needs a command.'],
       ['codgen', '`bamboo codgen` is not a command; did you mean `bamboo codegen`?'],
-      ['deploy', '`deploy` matches no files, so nothing was built, and the stylesheet was left as it was.'],
-      ['./codgen', '`./codgen` matches no files'],
-      [`'src/*.tsxx'`, '`src/*.tsxx` matches no files'],
-      // A glob matches files, so a directory alone matches nothing.
-      ['src', '`src` is a directory, and a glob matches files: write one for the files in it, like `src/**/*.tsx`.'],
-      ['src/', 'like `src/**/*.tsx`.'],
-    ])('`bamboo %s` is refused, and leaves the sheet alone', async (args, message) => {
-      const before = await fs.readFile(stylesheet, 'utf8')
+      ['cssgen', '`bamboo cssgen` is not a command.'],
+      [`'src/*.tsx'`, '`bamboo src/*.tsx` is not a command.'],
+    ])('`bamboo %s` is refused', (args, message) => {
       const result = run(args)
 
       expect(result.status).toBe(1)
       expect(result.output).toContain(message)
-      expect(await fs.readFile(stylesheet, 'utf8')).toBe(before)
+      expect(result.output).toContain('Run `bamboo --help` for the list of commands.')
     })
 
-    test('a glob builds from every file it matches, quoted or expanded by the shell', async () => {
-      for (const glob of [`'src/unknown-command-*.tsx'`, 'src/unknown-command-*.tsx']) {
-        expect(run(glob)).toMatchObject({ status: 0, output: expect.stringContaining('Successfully extracted css') })
-        const sheet = await fs.readFile(stylesheet, 'utf8')
-        expect(sheet).toContain('color: var(--colors-red-300)')
-        expect(sheet).toContain('color: var(--colors-blue-300)')
-      }
-    })
-
-    test('a glob builds from what it matches, and nothing else', async () => {
-      expect(run(`'src/unknown-command-red.tsx'`)).toMatchObject({ status: 0 })
-      const sheet = await fs.readFile(stylesheet, 'utf8')
-      expect(sheet).toContain('color: var(--colors-red-300)')
-      expect(sheet).not.toContain('color: var(--colors-blue-300)')
+    test('--help and --version still answer', () => {
+      expect(run('--help')).toMatchObject({ status: 0, output: expect.stringContaining('codegen') })
+      expect(run('--version')).toMatchObject({ status: 0, output: expect.stringContaining('bamboo/') })
     })
   })
 
@@ -435,7 +325,7 @@ describe('CLI', () => {
     expect(JSON.parse(await fs.readFile(outdirPkg, 'utf8'))).toMatchObject({
       name: 'styled-system',
       private: true,
-      sideEffects: ['*.css', '**/*.css'],
+      sideEffects: false,
     })
 
     runCommand(`node ${binPath} emit-pkg --outdir styled-system --cwd="${testsCwd}"`, { cwd: testsCwd })
@@ -447,7 +337,7 @@ describe('CLI', () => {
       version: '0.1.0',
       license: 'ISC',
       type: 'module',
-      sideEffects: ['*.css', '**/*.css'],
+      sideEffects: false,
       scripts: { prepare: 'bamboo codegen --clean' },
     })
     expect(pkg.exports['./css']).toBeDefined()

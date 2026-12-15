@@ -30,7 +30,6 @@ The folder holds the generated authoring entrypoints:
     <FileTree.Folder name="tokens" />
     <FileTree.Folder name="types" />
     <FileTree.File name="helpers.mjs" />
-    <FileTree.File name="styles.css" />
   </FileTree.Folder>
 </FileTree>
 
@@ -39,7 +38,7 @@ The folder holds the generated authoring entrypoints:
 
 ## How does it work?
 
-Running the `bamboo` command and building with the Vite plugin goes through three steps:
+Building with the Vite plugin goes through three steps:
 
 1. **Load Bamboo context**:
 
@@ -53,7 +52,7 @@ Running the `bamboo` command and building with the Vite plugin goes through thre
 
 3. **Extracting used styles in app code**:
 
-- Run parser on each user's file: identify and extract styles, compute CSS, write to styles.css.
+- Run parser on each user's file: identify and extract styles, compute CSS, serve it as `virtual:bamboo.css`.
 
 That `2. Generating artifacts` step uses the resolved tokens, patterns, recipes, and utilities to create a tailored
 authoring API. Vite treats its style surfaces as compiler intrinsics.

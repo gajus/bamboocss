@@ -14,7 +14,7 @@ export {
   formatNamingDisagreement,
   type NamingDisagreement,
 } from './naming-agreement'
-export { expandNestedCss, optimizeCss } from './optimize'
+export { expandNestedCss } from './optimize'
 export { Patterns, type PatternNode } from './patterns'
 export { pruneKeyframes } from './prune-keyframes'
 export { prunePreflight, prunesPreflight } from './prune-preflight'

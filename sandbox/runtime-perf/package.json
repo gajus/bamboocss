@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "prepare": "bamboo",
+    "prepare": "bamboo codegen",
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",

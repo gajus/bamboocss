@@ -326,7 +326,7 @@ const TRAILING_INDEX = /\/index$/
 
 /**
  * What the build says of a style it cannot write, as the reason a call was not compiled: a value
- * holding the retired `token(path, fallback)` form or a curly reference, which `bamboo cssgen` names
+ * holding the retired `token(path, fallback)` form or a curly reference, which extraction names
  * with what to write instead. The compiler said `css() — dynamic` of it, and to make its values
  * finite, of a value written as a literal. The first paragraph names both, and fits the line the
  * call is reported on.

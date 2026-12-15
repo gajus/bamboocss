@@ -5,10 +5,8 @@ export { artifactsToRebuild, codegen } from './codegen'
 export { loadConfigAndCreateContext } from './config'
 export { startProfiling } from './cpu-profile'
 export { BambooContext, explainUnresolvedStyle } from './create-context'
-export { cssgen, type CssGenOptions } from './cssgen'
 export { debug } from './debug'
 export { doctor, formatDoctorReport, type DoctorReport } from './doctor'
-export { generate, type GenerateOptions } from './generate'
 export { sourceMatcher } from './node-runtime'
 export { ParserResult, type UnresolvedStyle } from './parser-result'
 export { SourceProject } from './source-project'
@@ -17,9 +15,4 @@ export { setupGitIgnore } from './git-ignore'
 export { setLogStream } from './logstream'
 export { setupConfig } from './setup-config'
 export { spec } from './spec'
-export {
-  findViteConfig,
-  hasUncompilableSources,
-  isStaticCompilerActive,
-  markStaticCompilerActive,
-} from './vite-integration'
+export { isStaticCompilerActive, markStaticCompilerActive } from './static-compiler'

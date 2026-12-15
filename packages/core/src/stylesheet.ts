@@ -3,7 +3,6 @@ import { logger } from '@bamboocss/logger'
 import { getPropertyPriority, isImportant } from '@bamboocss/shared'
 import type {
   AtomicStyleResult,
-  CascadeLayer,
   ConditionDetails,
   Dict,
   KeyframesResult,
@@ -13,7 +12,7 @@ import type {
 import postcss, { CssSyntaxError } from 'postcss'
 import { stringifyCustomProperties } from './global-vars'
 import type { UtilityAtom, UtilitySublayerKey } from './layers'
-import { optimizeCss, optimizeCssRoot } from './optimize'
+import { optimizeCssRoot } from './optimize'
 import sortMediaQueries from './plugins/sort-mq'
 import { serializeStyles } from './serialize'
 import { sortStyleRules } from './sort-style-rules'
@@ -415,40 +414,6 @@ export class Stylesheet {
     this.process({ layer: 'tokens', styles: this.serialize({ [`@keyframes ${name}`]: stops }) })
   }
 
-  getLayerCss = (...layers: CascadeLayer[]) => {
-    const breakpoints = this.context.conditions.breakpoints
-    return optimizeCss(
-      layers
-        .map((layer: CascadeLayer) => {
-          const root = this.context.layers.getLayerRoot(layer)
-          breakpoints.expandScreenAtRule(root as postcss.Root)
-          return root.toString()
-        })
-        .join('\n'),
-      {
-        minify: false,
-        browserslist: this.context.browserslist,
-        hooks: this.context.hooks,
-      },
-    )
-  }
-
-  /**
-   * Collect what `toCss` would find the grammar rejecting, without building the sheet: for a
-   * sheet written out some other way, layer by layer, that still has to answer for the same
-   * declarations. On a clone, as `toCss` works, so the layers are left as they were.
-   */
-  collectInvalidDeclarations = () => {
-    const { utility } = this.context
-    if (utility.invalidDeclaration === 'off') {
-      this.invalidDeclarations = []
-      return
-    }
-    const root = this.context.layers.insert({ compact: false }).clone()
-    this.context.conditions.breakpoints.expandScreenAtRule(root)
-    this.invalidDeclarations = findInvalidDeclarations(root, utility.matchesCssGrammar)
-  }
-
   toCss = ({ minify }: CssOptions = {}) => {
     try {
       const breakpoints = this.context.conditions.breakpoints
@@ -458,7 +423,7 @@ export class Stylesheet {
        * below rewrites what it is given -- `expandScreenAtRule` and the two plugins here, and
        * then the whole optimize pipeline, which merges rules and drops nodes.
        *
-       * Serializing the tree and letting `optimizeCss` parse it back was doing this by
+       * Serializing the tree for the optimizer to parse back was doing this by
        * accident: a string cannot be mutated, so the round trip was the only thing keeping the
        * context's layers intact across two `toCss` calls. Doing it deliberately is both safer
        * and much cheaper -- 3.7ms against 15.2ms on a 663 kB sheet -- and it extends the
@@ -472,7 +437,7 @@ export class Stylesheet {
       const plugins: postcss.AcceptedPlugin[] = [sortMediaQueries()]
 
       // The tree, not its text: `optimizeCssRoot` consumes what it is handed, and the clone
-      // above exists to be consumed. Serializing it for `optimizeCss` to parse straight back
+      // above exists to be consumed. Serializing it for the optimizer to parse straight back
       // cost 13.0ms against the clone's 6.8ms on a 432 kB sheet.
       const result = postcss(plugins).process(root)
 

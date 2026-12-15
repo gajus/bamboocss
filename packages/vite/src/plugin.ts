@@ -5,7 +5,6 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { logger } from '@bamboocss/logger'
 import type { ImportMapOutput } from '@bamboocss/types'
 import { emittedModuleCandidates, specifierAfterComments, truncateList } from '@bamboocss/shared'
-import { markStaticCompilerActive } from '@bamboocss/node/static-compiler'
 import type { Plugin } from 'vite'
 import { bamboocssCompiledRuntime } from './compiled-runtime'
 import { asError, bamboocssCss, bamboocssCssEarly, isStylesheetUrl, VIRTUAL_CSS_ID } from './css'
@@ -705,10 +704,6 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
   } = options
   /** What a refusal's location is shown relative to. */
   const root = resolve(cwd ?? process.cwd())
-
-  // Announced as the Vite config is evaluated so generated runtime guards and internal
-  // integrations can identify the compiler before any application module runs.
-  markStaticCompilerActive()
 
   if (maxRecipeStates !== undefined && (!Number.isSafeInteger(maxRecipeStates) || maxRecipeStates < 1)) {
     throw new Error('bamboocss: `maxRecipeStates` must be a positive safe integer.')

@@ -80,10 +80,6 @@ export default defineConfig({
         replacement: resolve('./packages/config/src/tsconfig-utils.ts'),
       },
       {
-        find: '@bamboocss/node/static-compiler',
-        replacement: resolve('./packages/node/src/static-compiler.ts'),
-      },
-      {
         find: '@bamboocss/dev',
         replacement: resolve('./packages/cli/src'),
       },

@@ -202,15 +202,13 @@ afterAll(() => {
 
 const typeConsumer = `
 import bamboocss from '@bamboocss/vite'
-import { isStaticCompilerActive as isStaticCompilerActiveFromRoot } from '@bamboocss/node'
-import { isStaticCompilerActive, markStaticCompilerActive } from '@bamboocss/node/static-compiler'
+import { BambooContext } from '@bamboocss/node'
 
 const plugins = bamboocss()
 const names: string[] = plugins.map((plugin) => plugin.name)
-markStaticCompilerActive()
-const active: boolean[] = [isStaticCompilerActive(), isStaticCompilerActiveFromRoot()]
+const context: typeof BambooContext = BambooContext
 void names
-void active
+void context
 `
 
 type RuntimeAction = 'factory' | 'output' | 'transform'
@@ -255,7 +253,6 @@ const runtimeConsumer = (format: 'cjs' | 'mjs', action: RuntimeAction) => {
   const assertFactory = `
 const plugins = bamboocss({ cwd: ${fixture}, reportSummary: false })
 if (plugins.map((plugin) => plugin.name).join(',') !== 'bamboocss:css,bamboocss:css-early,bamboocss:compiler,bamboocss:compiler-sfc,bamboocss:compiled-runtime') throw new Error('bad packed plugins')
-if (!globalThis[Symbol.for('bamboocss.static-compiler')]) throw new Error('packed factory did not announce the compiler')
 `
   const actionSource = runtimeAction(action, consumerFixture)
 
@@ -361,7 +358,6 @@ describe('packed and installed NodeNext consumers', () => {
 
       expect(trace).toContain(`/node_modules/@bamboocss/vite/dist/index.${declaration}`)
       expect(trace).toContain(`/node_modules/@bamboocss/node/dist/index.${declaration}`)
-      expect(trace).toContain(`/node_modules/@bamboocss/node/dist/static-compiler.${declaration}`)
     },
   )
 
@@ -385,10 +381,7 @@ describe('packed and installed NodeNext consumers', () => {
     expect(bambooFiles.filter((file) => file.endsWith(oppositeExtension))).toEqual([])
 
     if (action === 'factory') {
-      expect(
-        bambooFiles.some((file) => file.endsWith(`/@bamboocss/node/dist/static-compiler${expectedExtension}`)),
-      ).toBe(true)
-      expect(bambooFiles.some((file) => file.endsWith(`/@bamboocss/node/dist/index${expectedExtension}`))).toBe(false)
+      expect(bambooFiles.some((file) => file.includes('/@bamboocss/node/'))).toBe(false)
       expect(bambooFiles.some((file) => file.endsWith(`/@bamboocss/config/dist/index${expectedExtension}`))).toBe(false)
       expect(bambooFiles.some((file) => file.endsWith(`/@bamboocss/vite/dist/fold-module${expectedExtension}`))).toBe(
         false,

@@ -1,6 +1,5 @@
 import { withoutMergeCodes } from '@bamboocss/fixture'
 import { logger } from '@bamboocss/logger'
-import { isStaticCompilerActive } from '@bamboocss/node/static-compiler'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, win32 } from 'node:path'
@@ -39,15 +38,6 @@ const slash = (path: string) => path.replaceAll('\\', '/')
 const SOURCE = `import { css } from 'styled-system/css'\nexport const cls = css({ color: 'red.300' })\n`
 
 describe('plugin contract', () => {
-  test('announces the compiler synchronously, even when option validation rejects construction', () => {
-    const realm = globalThis as Record<symbol, unknown>
-    const flag = Symbol.for('bamboocss.static-compiler')
-    realm[flag] = false
-
-    expect(() => bamboocss({ maxRecipeStates: 0 })).toThrow('positive safe integer')
-    expect(isStaticCompilerActive()).toBe(true)
-  })
-
   test('returns the css emitter and the fold, in that order', () => {
     const { list } = plugins()
 

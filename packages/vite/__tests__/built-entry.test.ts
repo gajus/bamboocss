@@ -37,41 +37,37 @@ const loadedFiles = (entry: string) => {
 
 describe('built Vite entry boundaries', () => {
   test.each([
-    ['ESM', 'index.mjs', 'node-module.mjs', 'config-module.mjs', 'static-compiler.mjs'],
-    ['CommonJS', 'index.cjs', 'node-module.cjs', 'config-module.cjs', 'static-compiler.cjs'],
-  ])(
-    '%s import stays outside the Node and config roots until a hook runs',
-    (_, filename, nodeChunk, configChunk, staticCompiler) => {
-      const entry = join(packageRoot, 'dist', filename)
-      const source = readFileSync(entry, 'utf8')
-      const nodeAdapter = readFileSync(join(packageRoot, 'dist', nodeChunk), 'utf8')
-      const configAdapter = readFileSync(join(packageRoot, 'dist', configChunk), 'utf8')
+    ['ESM', 'index.mjs', 'node-module.mjs', 'config-module.mjs'],
+    ['CommonJS', 'index.cjs', 'node-module.cjs', 'config-module.cjs'],
+  ])('%s import stays outside the Node and config roots until a hook runs', (_, filename, nodeChunk, configChunk) => {
+    const entry = join(packageRoot, 'dist', filename)
+    const source = readFileSync(entry, 'utf8')
+    const nodeAdapter = readFileSync(join(packageRoot, 'dist', nodeChunk), 'utf8')
+    const configAdapter = readFileSync(join(packageRoot, 'dist', configChunk), 'utf8')
 
-      // Internal dynamic boundaries let each output format select the matching external
-      // condition without making either root eager in the public entry.
-      expect(source).toContain(`./${nodeChunk}`)
-      expect(source).toContain(`./${configChunk}`)
-      expect(source).not.toContain('import("@bamboocss/node")')
-      expect(source).not.toContain('import("@bamboocss/config")')
-      expect(source).not.toContain('require("@bamboocss/node")')
-      expect(source).not.toContain('require("@bamboocss/config")')
-      expect(source).not.toMatch(/^import .* from ["']@bamboocss\/(?:node|config)["'];?$/m)
-      if (filename.endsWith('.cjs')) {
-        expect(nodeAdapter).toContain('require("@bamboocss/node")')
-        expect(configAdapter).toContain('require("@bamboocss/config")')
-      } else {
-        expect(nodeAdapter).toContain('export * from "@bamboocss/node"')
-        expect(configAdapter).toContain('export * from "@bamboocss/config"')
-      }
+    // Internal dynamic boundaries let each output format select the matching external
+    // condition without making either root eager in the public entry.
+    expect(source).toContain(`./${nodeChunk}`)
+    expect(source).toContain(`./${configChunk}`)
+    expect(source).not.toContain('import("@bamboocss/node")')
+    expect(source).not.toContain('import("@bamboocss/config")')
+    expect(source).not.toContain('require("@bamboocss/node")')
+    expect(source).not.toContain('require("@bamboocss/config")')
+    expect(source).not.toMatch(/^import .* from ["']@bamboocss\/(?:node|config)["'];?$/m)
+    if (filename.endsWith('.cjs')) {
+      expect(nodeAdapter).toContain('require("@bamboocss/node")')
+      expect(configAdapter).toContain('require("@bamboocss/config")')
+    } else {
+      expect(nodeAdapter).toContain('export * from "@bamboocss/node"')
+      expect(configAdapter).toContain('export * from "@bamboocss/config"')
+    }
 
-      const graph = loadedFiles(entry).factoryFiles.map(pathOf)
-      expect(graph.some((file) => file.endsWith(`/packages/node/dist/${staticCompiler}`))).toBe(true)
-      expect(graph.some((file) => file.endsWith(`/packages/vite/dist/${nodeChunk}`))).toBe(false)
-      expect(graph.some((file) => file.endsWith(`/packages/vite/dist/${configChunk}`))).toBe(false)
-      expect(graph.some((file) => /\/packages\/node\/dist\/index\.(?:cjs|mjs)$/.test(file))).toBe(false)
-      expect(graph.some((file) => /\/packages\/config\/dist\/index\.(?:cjs|mjs)$/.test(file))).toBe(false)
-    },
-  )
+    const graph = loadedFiles(entry).factoryFiles.map(pathOf)
+    expect(graph.some((file) => file.endsWith(`/packages/vite/dist/${nodeChunk}`))).toBe(false)
+    expect(graph.some((file) => file.endsWith(`/packages/vite/dist/${configChunk}`))).toBe(false)
+    expect(graph.some((file) => file.includes('/packages/node/'))).toBe(false)
+    expect(graph.some((file) => /\/packages\/config\/dist\/index\.(?:cjs|mjs)$/.test(file))).toBe(false)
+  })
 
   test.each([
     ['ESM', 'index.mjs', 'fold-module.mjs'],

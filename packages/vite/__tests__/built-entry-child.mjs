@@ -27,10 +27,7 @@ try {
         : undefined
   if (!factory) throw new Error('Built Vite entry has no callable default export')
 
-  const flag = Symbol.for('bamboocss.static-compiler')
-  globalThis[flag] = false
   const plugins = factory(transformCwd ? { cwd: transformCwd, reportSummary: false } : undefined)
-  if (!globalThis[flag]) throw new Error('Plugin factory did not synchronously announce the static compiler')
   const expectedPlugins =
     'bamboocss:css,bamboocss:css-early,bamboocss:compiler,bamboocss:compiler-sfc,bamboocss:compiled-runtime'
   if (plugins.map((plugin) => plugin.name).join(',') !== expectedPlugins) {

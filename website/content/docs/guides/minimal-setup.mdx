@@ -3,12 +3,11 @@ title: Minimal Setup
 description: How to set up Bamboo with the bare minimum.
 ---
 
-The default Bamboo setup includes utilities and design tokens by default. In this guide, you'll see how to strip out the
-defaults and start from scratch.
+Bamboo includes utilities and design tokens by default. You can strip them out and start from scratch.
 
 ## Removing default tokens
 
-To remove the default design tokens injected by Bamboo, set the `presets` key to an empty array:
+To remove the default design tokens, set the `presets` key to an empty array:
 
 ```js
 export default defineConfig({
@@ -17,7 +16,7 @@ export default defineConfig({
 })
 ```
 
-This allows you to define your own tokens, without having to use the `extend` key in the theme.
+Then define your own tokens, without the theme's `extend` key:
 
 ```js
 export default defineConfig({
@@ -36,8 +35,8 @@ export default defineConfig({
 
 Set `presets: []` to remove all the default utilities. `presets` is the complete list, so an empty one loads nothing.
 
-Bamboo doesn't automatically know which tokens are valid for which CSS properties, so it is necessary to tell Bamboo
-that my tokens from the "colors" category are valid for the CSS property "color".
+Bamboo then doesn't know which tokens are valid for which CSS properties, so tell it — here, that tokens in the `colors`
+category are valid for the `color` property:
 
 ```js
 export default defineConfig({
@@ -64,8 +63,8 @@ This makes `<p className={css({ color: 'primary' })}> Text </p>` work as expecte
 
 Bamboo offers 2 presets:
 
-- `@bamboocss/preset-base`: This is a relatively unopinionated set of utilities for mapping CSS properties to values
-  (almost everyone will want these)
+- `@bamboocss/preset-base`: a relatively unopinionated set of utilities mapping CSS properties to values (almost
+  everyone will want these)
 
 You can use these presets by installing them via npm and adding them to your `presets` key:
 
@@ -76,8 +75,8 @@ export default defineConfig({
 })
 ```
 
-- `@bamboocss/preset-bamboo` as an opinionated set of tokens if you don't want to define your own colors/spacing/fonts
-  etc.
+- `@bamboocss/preset-bamboo`: an opinionated set of tokens, if you don't want to define your own colors, spacing, fonts
+  and so on
 
 ```js
 export default defineConfig({
@@ -86,5 +85,4 @@ export default defineConfig({
 })
 ```
 
-> Note: You don't need to install `@bamboocss/preset-base` or `@bamboocss/preset-bamboo`. Bamboo will automatically
-> resolve them for you.
+> Note: You don't need to install `@bamboocss/preset-base` or `@bamboocss/preset-bamboo`; Bamboo resolves them for you.

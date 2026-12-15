@@ -16,9 +16,9 @@ its first choice is written: make some of the choices variants of a recipe. A ch
 a spread of a choice is reported, and so is one in a call spreading its arguments. A pattern, a recipe's declaration and
 `css.raw()` compile no choice.
 
-A recipe's call is not reported: it selects variants rather than styling anything, and selects them at run time as
-readily as written out, since the compiler looks the answer up in a table of every combination. A variant it names at
-run time, a computed key, is reported, as the build cannot compile one.
+A recipe's call is not reported: it selects variants, and selects them at run time as readily as written out, from a
+table of every combination the compiler writes. A variant named by a computed key is reported, since the build cannot
+compile it.
 
 ## Examples
 

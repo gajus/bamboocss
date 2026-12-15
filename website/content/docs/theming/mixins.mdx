@@ -48,12 +48,11 @@ export const mixins = defineMixins({
 })
 ```
 
-> **Good to know:** The `value` property maps to a style object that will be applied to the element. It takes the same
-> conditions and nested selectors a `css()` call does.
+> **Good to know:** `value` is a style object, taking the same conditions and nested selectors a `css()` call does.
 
 ## Update the config
 
-To use the mixins, we need to update the `config` object in the `bamboo.config.ts` file.
+Add the mixins to the theme in `bamboo.config.ts`:
 
 ```js filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -68,12 +67,11 @@ export default defineConfig({
 })
 ```
 
-This should automatically update the generated theme with the specified `mixins`. If this doesn't happen, you can run
-the `bamboo codegen` command.
+The generated theme updates automatically. If it doesn't, run `bamboo codegen`.
 
 ## Using mixins
 
-Now we can use the `mixin` property in our components.
+Apply one with the `mixin` property:
 
 ```jsx
 import { css } from '../styled-system/css'
@@ -89,9 +87,8 @@ function App() {
 
 ## Combining a mixin with other styles
 
-A mixin is the base of the style it is applied in: its declarations come first, and the style's own properties override
-them wherever the `mixin` key is written, so keys sorted by name mean the same as keys in any other order. Its own
-conditions still apply as conditions:
+A mixin is the base of the style it is applied in: the style's own properties override it wherever the `mixin` key is
+written, so key order does not matter. Its own conditions still apply as conditions:
 
 ```jsx
 // card: { value: { color: 'gray.700', _hover: { color: 'blue.600' } } }
@@ -116,11 +113,9 @@ what an earlier mixin sets that a later one does not. A spread's properties are 
 over a shared style, pass the two separately: `css(shared, { mixin: 'card' })`, not `css({ ...shared, mixin: 'card' })`.
 `globalCss` and a recipe's own classes apply a mixin the same way.
 
-Wherever it is applied, alone too, a mixin compiles to the atoms of the declarations it applies:
-`css({ mixin: 'body' })` compiles to the same classes as `body`'s declarations written out. That is what lets them take
-part in that order, and rank against every other class on the element as declarations written there would. Under a
-selector they rank by its specificity, under a condition as the condition ranks, and a longhand among them outranks a
-shorthand another class sets:
+Wherever it is applied, alone too, a mixin compiles to the same classes as its declarations written out, so they rank
+against every other class on the element as those declarations would: under a selector by its specificity, under a
+condition as the condition ranks, and a longhand among them outranks a shorthand another class sets:
 
 ```jsx
 // small: { value: { fontSize: '14px' } }
@@ -131,11 +126,7 @@ shorthand another class sets:
 
 ## Nesting mixins
 
-Mixins support nested structures with a special `DEFAULT` key. This allows you to create variants of a mixin while
-having a default fallback.
-
-When you define a `DEFAULT` key within a nested mixin, you can reference the parent key directly to use the default
-value.
+Nest mixins to create variants. Give the group a `DEFAULT` key, and the parent key on its own applies it.
 
 ```js filename="bamboo.config.ts"
 export default defineConfig({
@@ -156,7 +147,7 @@ export default defineConfig({
 })
 ```
 
-Now you can use the default heading style or specific variants:
+Then apply the default or a variant:
 
 ```jsx
 import { css } from '../styled-system/css'
@@ -177,7 +168,7 @@ function App() {
 
 We recommend using the same names your designers use. Common approaches:
 
-- Sized-based naming (`xs`, `sm`, `md`, `lg`, `xl`)
+- Size-based naming (`xs`, `sm`, `md`, `lg`, `xl`)
 - Semantic naming that corresponds to html tags in production (`caption`, `paragraph`, `h1`, `h2`)
 - Descriptive naming that explains the intended use (`alert`, `modal-header`, `button-label`)
 
@@ -187,14 +178,7 @@ One flat namespace holds every mixin, so a prefix is what keeps them navigable �
 `motion.slide-fade-in`. Nesting gives you this for free, and `DEFAULT` gives each group a bare name.
 
 <Callout type="info">
-  This replaces `textStyles`, `layerStyles` and `animationStyles`, and the `textStyle`, `layerStyle` and
-  `animationStyle` properties that applied them. The three ran through one registration and differed only in which css
-  properties the value was allowed to set — a partition that was arbitrary at the edges (`color` was legal in a text
-  style *and* a layer style) and costly in the middle: a bundle wanting a font and a border needed two keys and two
-  applications.
-
-Setting a property that does not exist is still an error. `Mixin` is built on the same property set `css()` uses rather
-than on `SystemStyleObject`, whose index signature would accept a typo — which is what the old allowlists were really
-protecting, and the reason one of them shipped `hypens` for as long as it did.
-
+  This replaces `textStyles`, `layerStyles` and `animationStyles`, which differed only in which css properties the value
+  could set, and the `textStyle`, `layerStyle` and `animationStyle` properties that applied them. Setting a property
+  that does not exist is still an error: `Mixin` is typed with the same property set `css()` uses.
 </Callout>

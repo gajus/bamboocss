@@ -5,15 +5,13 @@ description: Help AI tools understand Bamboo CSS with LLMs.txt support.
 
 ## What is LLMs.txt?
 
-[LLMs.txt](https://llmstxt.org/) files are used to provide the Bamboo CSS documentation to large language models (LLMs).
-This helps AI tools better understand our styling engine, its APIs, and usage patterns.
+[LLMs.txt](https://llmstxt.org/) files provide the Bamboo CSS documentation to large language models (LLMs), so AI tools
+understand its APIs and usage patterns.
 
 ## Available Routes
 
-These routes are available to help AI tools access our documentation:
-
 - [/llms.txt](/llms.txt) - An index linking the complete documentation and each of the ten category files below
-- [/llms-full.txt](/llms-full.txt) - Provides comprehensive documentation including implementation details and examples
+- [/llms-full.txt](/llms-full.txt) - The complete documentation, including implementation details and examples
 
 ### Category files
 
@@ -42,10 +40,8 @@ example:
 - [`/docs/concepts/recipes.mdx`](/docs/concepts/recipes.mdx) - Raw markdown for the recipes documentation
 - [`/docs/theming/tokens.mdx`](/docs/theming/tokens.mdx) - Raw markdown for the tokens documentation
 
-`/docs/<path>.mdx` redirects to `/llms/<path>.mdx`, which is where the raw markdown is emitted. This is useful for AI
-tools that need to access specific documentation sections directly.
+`/docs/<path>.mdx` redirects to `/llms/<path>.mdx`, which is where the raw markdown is emitted.
 
 ## Usage with AI Tools
 
-Any AI tool that supports LLMs.txt can use these routes to better understand Bamboo CSS. Simply point your tool to any
-of the routes above to get comprehensive documentation about our styling engine.
+Point any AI tool that supports LLMs.txt at one of the routes above.

@@ -1,15 +1,12 @@
 ---
 title: Utilities
-description:
-  The utility API is a way to create your own CSS properties, map existing properties to a set of values or tokens.
+description: Create your own CSS properties, or map existing ones to a set of values or tokens.
 ---
 
-The utility API enables you to create custom CSS properties and map existing properties to specific values or tokens.
-It's like building your own type-safe version of Chakra UI, Tailwind (in JS), or Styled System.
+The utility API lets you create custom CSS properties and map existing properties to specific values or tokens. Bamboo
+comes with a set of utilities out of the box. You can customize them, or add your own.
 
-Bamboo comes with a set of utilities out of the box. You can customize them, or add your own.
-
-Here are the properties you need to define or customize a utility:
+A utility is defined with these properties:
 
 - `className` : The className the property maps to
 - `shorthand`: The shorthand or alias version of the property
@@ -20,16 +17,15 @@ Here are the properties you need to define or customize a utility:
   [`strictValues`](/docs/references/config#strictvalues) is on.
 - `group`: The semantic group the utility belongs to, used to organise generated documentation.
 - `deprecated`: Whether the utility is deprecated. See [Deprecations](/docs/customization/deprecations).
-- `customProperties`: Custom properties this utility composes its value from, registered with `@property`. Several
-  utilities build one declaration out of many variables — `filter` out of nine, `translate` out of its axes — while a
-  sibling utility sets each variable on its own. Declaring them here is what registers them, so the utility that reads a
-  variable is the thing that guarantees it exists, and registration is merged across every configured utility. Omitting
-  `initialValue` gives the property the guaranteed-invalid value, which is what a `var(--x, )` reference expects; a
-  variable read without a fallback needs one declared instead, or the whole declaration is invalid.
+- `customProperties`: Custom properties this utility composes its value from, as `filter` builds one declaration out of
+  nine variables that sibling utilities set one at a time. Declaring them here registers them with `@property`, merged
+  across every configured utility. Omitting `initialValue` gives the property the guaranteed-invalid value, which is
+  what a `var(--x, )` reference expects; a variable read without a fallback needs an `initialValue`, or the whole
+  declaration is invalid.
 
 ## Creating a custom utility
 
-Let's say we want to create new property `br` that applies a border radius to an element.
+For example, a `br` property that applies a border radius to an element:
 
 ```ts filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -49,13 +45,13 @@ export default defineConfig({
 })
 ```
 
-Then you can run the following command to generate the pattern JS code:
+Then regenerate the code:
 
 ```bash
 pnpm bamboo codegen
 ```
 
-Now, we can use the `br` property in our components.
+Use `br` in your styles:
 
 ```jsx
 import { css } from '../styled-system/css'
@@ -67,8 +63,7 @@ function App() {
 
 ### Using enum values
 
-Let's say we want to create a new property `borderX` that applies a limited set of inline border to an element and
-automatically applies the border color.
+This `borderX` property accepts a limited set of inline border widths and also sets the border color:
 
 ```ts filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -91,7 +86,7 @@ export default defineConfig({
 })
 ```
 
-Now, we can use the `borderX` or `bx` property in our components.
+Use it as `borderX` or `bx`:
 
 ```jsx
 import { css } from '../styled-system/css'

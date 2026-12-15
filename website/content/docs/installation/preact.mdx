@@ -1,6 +1,6 @@
 ---
 title: Using Preact
-description: Easily use Bamboo with Preact with our dedicated integration.
+description: Set up Bamboo with Preact.
 ---
 
 ## Start a new project
@@ -9,7 +9,7 @@ description: Easily use Bamboo with Preact with our dedicated integration.
 
 ### Create Vite project
 
-To get started, we will need to create a new Preact project using the `preact-ts` template.
+Create a Preact project from the `preact-ts` template.
 
 <Tabs items={['pnpm', 'npm', 'yarn', 'bun']}>
   {/* <!-- prettier-ignore-start --> */}
@@ -84,17 +84,14 @@ style engine.
 Add `"prepare": "bamboo codegen"` to `scripts`. It runs [codegen](/docs/references/cli#codegen) after every dependency
 install, so the output directory can stay in `.gitignore`.
 
-The build itself needs neither `bamboo codegen` nor `bamboo cssgen`. The Vite plugin generates `styled-system/` in
-`buildStart`, before anything resolves an import of it, and emits the stylesheet that `virtual:bamboo.css` imports, so a
-fresh clone builds with no separate step. Don't add either command to the build, or run one from a plugin hook: each
-starts another Node process that loads the config again, and `cssgen` extracts the whole project again, which together
-can take longer than the rest of a small build. Keep the `prepare` script regardless: `tsc` and your editor read the
-generated types without ever running the plugin.
+The build needs neither `bamboo codegen` nor `bamboo cssgen`: the Vite plugin generates `styled-system/` and the
+stylesheet itself, so a fresh clone builds with no separate step. Don't add either command to the build or run one from
+a plugin hook, which only repeats that work in another process. Keep the `prepare` script regardless: `tsc` and your
+editor read the generated types without running the plugin.
 
 ### Configure the content
 
-Make sure that all of the paths of your Preact components are included in the `include` section of the
-`bamboo.config.ts` file.
+Make sure `include` in `bamboo.config.ts` covers all of your Preact components.
 
 ```js {6} filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -135,8 +132,8 @@ render(<App />, document.getElementById('app') as HTMLElement)
 There is no `postcss.config.cjs` entry for Bamboo and no file carrying the `@layer` statement: the plugin serves the
 stylesheet as a virtual module that emits its own layer order.
 
-Delete the template's `src/index.css` and its import from `src/main.tsx` while you are there. It is not in a cascade
-layer, so every declaration in it outranks every Bamboo utility — which is the one way this setup goes wrong quietly.
+Delete the template's `src/index.css` and its import from `src/main.tsx`. It is not in a cascade layer, so every
+declaration in it silently outranks every Bamboo utility.
 
 Reference the ambient declaration so TypeScript accepts that import:
 

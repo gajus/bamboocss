@@ -1,17 +1,11 @@
 ---
 title: Bamboo Integration Hooks
-description: Leveraging hooks in Bamboo to create custom functionality.
+description: Use hooks to add functionality to Bamboo or change how it behaves.
 ---
 
-Bamboo hooks can be used to add new functionality or modify existing behavior during certian parts of the compiler
-lifecycle.
-
-Hooks are mostly callbacks, registered through `plugins` — a plugin is a `name` and a `hooks` object.
-
-They used to be registrable two ways: through `plugins`, or through a bare `hooks` key on the config, which was treated
-as a nameless plugin appended after the rest. That gave one mechanism two spellings and an ordering rule you had to
-know, and left every diagnostic about a hook with no name to print for the config's own set. Your own hooks are a plugin
-like any other now, so ordering is just the order of the array.
+Hooks add new functionality or modify existing behavior during parts of the compiler lifecycle. They are callbacks,
+registered through `plugins`: a plugin is a `name` and a `hooks` object. There is no top-level `hooks` key; your own
+hooks are a plugin like any other.
 
 See the [Reference](#reference) below for the full list of hooks and their signatures.
 
@@ -41,20 +35,18 @@ export default defineConfig({
 })
 ```
 
-Each plugin's `tokens:created` hook runs, in the order of `plugins`, and the tokens are built from what they configured
-as soon as they return. Call `configure` before the hook awaits anything: a call that comes after the tokens are built
-cannot change them, and is reported.
+Each plugin's `tokens:created` hook runs in the order of `plugins`, and the tokens are built from what they configured
+as soon as they return. Call `configure` before the hook awaits anything: a call after the tokens are built cannot
+change them, and is reported.
 
 ### Customizing the hash function
 
-A `utility:created` hook could once replace the function class names are hashed with, through `configure({ toHash })`.
-It is no longer used: a utility class name has the fixed shape the runtime `cx` merges by, so no hook can hash it
-differently, and a config whose hook sets it is reported.
+A `utility:created` hook can no longer replace the class name hash function through `configure({ toHash })`: a utility
+class name has the fixed shape the runtime `cx` merges by. A config whose hook sets `toHash` is reported.
 
 ### Modifying the config
 
-Here's an example of how to leveraging the provided `utils` functions in the `config:resolved` hook to remove the
-`float` pattern from the resolved config.
+Use the `utils` functions in the `config:resolved` hook, here to remove the `float` pattern from the resolved config:
 
 ```ts
 import { defineConfig } from '@bamboocss/dev'
@@ -76,9 +68,9 @@ export default defineConfig({
 
 ### Modifying presets
 
-You can use the `preset:resolved` hook to modify presets after they are resolved. This is useful for customizing or
-filtering out parts of a preset. Returning nothing keeps the preset as it is, and returning `false` leaves it out: no
-later plugin's hook is handed it, as none is a preset that is `false` in `presets`.
+Use the `preset:resolved` hook to customize or filter out parts of a preset after it is resolved. Returning nothing
+keeps the preset as it is, and returning `false` leaves it out: no later plugin's hook is handed it, as none is a preset
+that is `false` in `presets`.
 
 ```ts
 import { defineConfig } from '@bamboocss/dev'
@@ -103,12 +95,9 @@ export default defineConfig({
 
 ### Configuring JSX extraction
 
-Use the `matchTag` / `matchTagProp` functions to customize the way Bamboo extracts your JSX.
-
-This can be especially useful when working with libraries that have properties that look like CSS properties but are not
-and should be ignored.
-
-Let's see a Radix UI example where the `Select.Content` component has a `position` property that should be ignored:
+Use the `matchTag` / `matchTagProp` functions to customize the way Bamboo extracts your JSX, for example to ignore a
+library's properties that look like CSS properties but are not. Radix UI's `Select.Content` component has a `position`
+property that should be ignored:
 
 ```js
 // Here, the `position` property will be extracted because `position` is a valid CSS property, but we don't want that
@@ -172,11 +161,9 @@ export default defineConfig({
 
 ## Sharing hooks
 
-A plugin is already shareable — it is a plain object with a `name` and a `hooks` object, so exporting one from a package
-is all there is to it.
+A plugin is a plain object with a `name` and a `hooks` object, so to share one, export it from a package.
 
-> Plugins differ from `presets` as they can't be extended, and they are called in sequence in the order they are defined
-> in the `plugins` array.
+> Unlike `presets`, plugins can't be extended, and they are called in the order they are defined in the `plugins` array.
 
 ```ts
 import { defineConfig } from '@bamboocss/dev'

@@ -1,8 +1,8 @@
 ---
 title: Patterns
 description:
-  Patterns are layout primitives that can be used to create robust and responsive layouts with ease. Bamboo comes with
-  predefined patterns like flex, grid, center, container, etc. Each one is a function that returns a class name.
+  Patterns are layout primitives such as flex, grid, center and container. Each one is a function that returns a class
+  name.
 ---
 
 Pattern properties can be overridden as needed, just like in the `css` function. To define your own, see
@@ -17,7 +17,7 @@ Pattern properties can be overridden as needed, just like in the `css` function.
 
 ### Container
 
-The Container pattern is used to create a container with a max-width and center the content.
+The Container pattern creates a container with a max-width and centers the content.
 
 By default, the container sets the following properties:
 
@@ -42,8 +42,8 @@ function App() {
 
 ### Aspect Ratio
 
-The Aspect Ratio pattern is used to create a container with a fixed aspect ratio. It is used when displaying images,
-maps, videos and other media.
+The Aspect Ratio pattern creates a container with a fixed aspect ratio, for displaying images, maps, videos and other
+media.
 
 > **Note:** In most cases, we recommend using the `aspectRatio` property instead of the pattern.
 
@@ -65,7 +65,7 @@ function App() {
 
 ### Flex
 
-The Flex pattern is used to create a flex container and provides some shortcuts for the `flex` property.
+The Flex pattern creates a flex container and provides some shortcuts for the `flex` property.
 
 The `flex` function accepts the following properties:
 
@@ -94,8 +94,8 @@ function App() {
 ```
 
 <Callout type="info">
-  `stack`, `hstack`, `vstack` and `wrap` were removed. Each was `flex` with defaults frozen, so writing the default you
-  want is the whole migration — and the gap they applied silently is now yours to choose:
+  `stack`, `hstack`, `vstack` and `wrap` were removed. Each was `flex` with defaults frozen, so write the defaults you
+  want, including the gap they applied silently:
 
 ```tsx
 flex({ direction: 'column', gap: '8px' }) // was stack()
@@ -108,7 +108,7 @@ flex({ wrap: 'wrap', gap: '8px' }) // was wrap()
 
 ### Center
 
-The Center pattern is used to center the content of a container, optionally at a fixed size.
+The Center pattern centers the content of a container, optionally at a fixed size.
 
 The `center` function accepts the following properties:
 
@@ -144,13 +144,12 @@ function App() {
 
 <Callout type="info">
   `square` and `circle` were removed. `square({ size })` is `center({ size })`, and `circle({ size })` is
-  `center({ size, borderRadius: 'full' })` — `borderRadius` is an ordinary style property, so the rounded case never
-  needed a pattern of its own.
+  `center({ size, borderRadius: 'full' })`.
 </Callout>
 
 ### LinkOverlay
 
-The link overlay pattern is used to expand a link's clickable area to its nearest parent with `position: relative`.
+The link overlay pattern expands a link's clickable area to its nearest parent with `position: relative`.
 
 > We recommend using this pattern when the relative parent contains at most one clickable link.
 
@@ -172,7 +171,7 @@ function App() {
 
 ### Float
 
-The Float pattern is used to anchor an element to the top, bottom, left or right of the container.
+The Float pattern anchors an element to the top, bottom, left or right of the container.
 
 > It requires a parent element with `position: relative` styles.
 
@@ -199,7 +198,7 @@ function App() {
 
 ### Grid
 
-The Grid pattern is used to create a grid layout.
+The Grid pattern creates a grid layout.
 
 The `grid` function accepts the following properties:
 
@@ -225,7 +224,7 @@ function App() {
 
 #### Grid Item
 
-The Grid Item pattern is used to style the children of a grid container.
+The Grid Item pattern styles the children of a grid container.
 
 The `gridItem` function accepts the following properties:
 
@@ -252,7 +251,7 @@ function App() {
 
 ### Divider
 
-The Divider pattern is used to create a horizontal or vertical divider.
+The Divider pattern creates a horizontal or vertical divider.
 
 The `divider` function accepts the following properties:
 
@@ -276,7 +275,7 @@ function App() {
 
 ### Spacer
 
-The Spacer pattern is used to create an adjustable, empty space in a flex or grid layout.
+The Spacer pattern creates an adjustable, empty space in a flex or grid layout.
 
 The `spacer` function accepts the following properties:
 
@@ -299,7 +298,7 @@ function App() {
 
 ### Bleed
 
-The Bleed pattern is used to create a full width element by negating the padding applied to its parent container.
+The Bleed pattern creates a full width element by negating the padding applied to its parent container.
 
 The `bleed` function accepts the following properties:
 
@@ -380,8 +379,7 @@ function Demo() {
 
 <Callout type="info">
   The `cq` pattern was removed. It renamed two properties onto `containerType` and `containerName` and defaulted the
-  first to `inline-size`, which is one default's worth of value for a name that sat next to the unrelated `container`
-  pattern in autocomplete.
+  first to `inline-size`.
 </Callout>
 
 Read more about container queries [here](/docs/concepts/conditional-styles#container-queries).

@@ -1,6 +1,6 @@
 ---
 title: Using React Router
-description: Easily use Bamboo with React Router with our dedicated integration.
+description: Set up Bamboo with React Router.
 ---
 
 ## Start a new project
@@ -9,10 +9,8 @@ description: Easily use Bamboo with React Router with our dedicated integration.
 
 ### Create project
 
-To get started, we will need to create a new React Router project using the official
-[Create React Router](https://reactrouter.com/start/framework/installation) CLI. In this guide, we will use TypeScript.
-
-If you don't enter any parameter, the CLI will guide you through the process of creating a new React Router app.
+Create a React Router project with the official
+[Create React Router](https://reactrouter.com/start/framework/installation) CLI. This guide uses TypeScript.
 
 <Tabs items={['pnpm', 'npm', 'yarn', 'bun']}>
   {/* <!-- prettier-ignore-start --> */}
@@ -39,20 +37,19 @@ If you don't enter any parameter, the CLI will guide you through the process of 
   {/* <!-- prettier-ignore-end --> */}
 </Tabs>
 
-You will be asked a few questions, answer these as follows:
+Answer its prompts as follows:
 
 ```sh
 ? Where should we create your new project? test-app
 ? Install dependencies? No
 ```
 
-> **Note:** You should decline the dependency installation step as we will install dependencies together with Bamboo
-> CSS.
+> **Note:** Decline installing dependencies: they are installed together with Bamboo.
 
 ### Install Bamboo
 
-Install bamboo and create your `bamboo.config.ts` file. React Router builds with Vite, so this is the Vite integration —
-`@bamboocss/vite` is the compiler, and it is what keeps the style engine out of your client bundle.
+Install bamboo and create your `bamboo.config.ts` file. React Router builds with Vite, so `@bamboocss/vite` is the
+integration: the compiler that keeps the style engine out of your client bundle.
 
 <Tabs items={['pnpm', 'npm', 'yarn', 'bun']}>
   {/* <!-- prettier-ignore-start --> */}
@@ -88,21 +85,16 @@ Install bamboo and create your `bamboo.config.ts` file. React Router builds with
 Add `"prepare": "bamboo codegen"` to `scripts`. It runs [codegen](/docs/references/cli#codegen) after every dependency
 install, so the output directory can stay in `.gitignore`.
 
-The build itself needs neither `bamboo codegen` nor `bamboo cssgen`. The Vite plugin generates `styled-system/` in
-`buildStart`, before anything resolves an import of it, and emits the stylesheet that `virtual:bamboo.css` imports, so a
-fresh clone builds with no separate step. Don't add either command to the build, or run one from a plugin hook: each
-starts another Node process that loads the config again, and `cssgen` extracts the whole project again, which together
-can take longer than the rest of a small build. Keep the `prepare` script regardless: `tsc` and your editor read the
-generated types without ever running the plugin.
+The build needs neither `bamboo codegen` nor `bamboo cssgen`: the Vite plugin generates `styled-system/` and the
+stylesheet itself, so a fresh clone builds with no separate step. Don't add either command to the build or run one from
+a plugin hook, which only repeats that work in another process. Keep the `prepare` script regardless: `tsc` and your
+editor read the generated types without running the plugin.
 
 ### Configure the content
 
-Make sure that all of the paths of your React Router components are included in the `include` section of the
-`bamboo.config.ts` file.
-
-This matters more under the compiler than it used to: a module it compiles that the extractor never read would have
-class names with no rules behind them, so the build fails instead. `./app/**/*` covers `app/root.tsx` as well as
-everything under it.
+Make sure `include` in `bamboo.config.ts` covers all of your React Router components. A module the compiler transforms
+but the extractor never read would have class names with no rules behind them, so the build fails. `./app/**/*` covers
+`app/root.tsx` as well as everything under it.
 
 ```ts {5,8,11} filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -171,8 +163,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 ```
 
-It has to be a JavaScript import. `@import` from a stylesheet does not reach it, because Vite resolves CSS `@import`
-before plugin resolution and the id names a virtual module this plugin resolves.
+It has to be a JavaScript import: Vite resolves CSS `@import` before plugin resolution, so an `@import` from a
+stylesheet never reaches this virtual module.
 
 Create `app/vite-env.d.ts`, or add the second line to it if your template already has one, so TypeScript accepts that
 import:

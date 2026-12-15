@@ -6,11 +6,11 @@ description: Official skills that teach AI coding agents how to write Bamboo CSS
 Bamboo ships three official skills for AI coding agents: one for writing styles, one for theme and recipe architecture,
 and one for moving a project from Panda CSS.
 
-They exist because the mistakes an agent makes in Bamboo are rarely syntax errors. Agents learned CSS-in-JS from Panda,
-Emotion and Tailwind, and those habits do not carry over. `css({ color: props.color })` fails the build, because every
-style call is [compiled ahead of time](/docs/guides/source-transformation) and an open runtime value has no rule to
-compile to. `<Stack>` and `styled.div` are not generated at all, and `{colors.red.500}` is a retired syntax. A skill
-gives the agent Bamboo's rules before it writes the first line, rather than after the build fails.
+The mistakes an agent makes in Bamboo are rarely syntax errors. Agents learned CSS-in-JS from libraries such as Emotion
+and Tailwind, and those habits do not carry over. `css({ color: props.color })` fails the build, because every style
+call is [compiled ahead of time](/docs/guides/source-transformation) and an open runtime value has no rule to compile
+to. `<Stack>` and `styled.div` are not generated at all, and `{colors.red.500}` is a retired syntax. A skill gives the
+agent Bamboo's rules before it writes the first line, rather than after the build fails.
 
 ## Install
 
@@ -18,12 +18,11 @@ gives the agent Bamboo's rules before it writes the first line, rather than afte
 npx skills add gajus/bamboocss
 ```
 
-The command reads the skills from the [`skills`](https://github.com/gajus/bamboocss/tree/main/skills) directory of the
-repository. Each loads on its own triggers, so you never have to name one: an agent reads every skill's description and
-picks the one that matches the task.
+The command reads the skills from the repository's [`skills`](https://github.com/gajus/bamboocss/tree/main/skills)
+directory. You never have to name one: an agent reads every skill's description and picks the one that matches the task.
 
-The skills use the open [Agent Skills](https://skills.sh) format, a directory holding a `SKILL.md` with a name, a
-description of when to use it, and the instructions. Any agent that reads the format can use them.
+The skills use the open [Agent Skills](https://skills.sh) format — a directory holding a `SKILL.md` with a name, a
+description of when to use it, and the instructions — so any agent that reads the format can use them.
 
 ## Available skills
 
@@ -57,9 +56,9 @@ clean up a theme that has drifted.
 Moving a project from Panda CSS, and debugging one that built on Panda and fails on Bamboo.
 
 An ordered checklist: packages, the config file, `presets`, the options that were removed or renamed, the Vite plugin,
-and the JSX factory, template literals and patterns Bamboo does not have. Then the calls the compiler now refuses, and
-the CSS differences that are deliberate. It links [Migrating from Panda CSS](/docs/migration/panda) rather than
-restating it.
+and the JSX factory, template literals and patterns Bamboo does not have. Then the calls the compiler refuses, and the
+CSS differences that are deliberate. It links [Migrating from Panda CSS](/docs/migration/panda) rather than restating
+it.
 
 Loads when you replace `@pandacss/*` packages, or when a project that built on Panda fails on Bamboo.
 
@@ -79,10 +78,8 @@ the MCP server's `get_tokens`, `get_recipes` and `get_usage_report` when a proje
 ## Wire up the linter
 
 `@bamboocss/eslint-plugin` reports token paths that do not exist, nested selectors without `&`, files outside `include`,
-dynamic styling and hardcoded colors, in the editor and in CI.
-
-A rule that runs beats a rule an agent might read. Use both: the skills stop a mistake being written, and the linter
-stops it being merged. See [Linting](/docs/guides/linting).
+dynamic styling and hardcoded colors, in the editor and in CI. Use it with the skills: they stop a mistake being
+written, and the linter stops it being merged. See [Linting](/docs/guides/linting).
 
 ## Add your project's rules
 
@@ -96,4 +93,4 @@ styled-system/tokens/tokens.d.ts.
 ```
 
 Conventions the skills cannot know, such as which recipes are off limits or which scales are frozen, belong in that file
-too. The skills teach Bamboo; only you can teach your project.
+too.

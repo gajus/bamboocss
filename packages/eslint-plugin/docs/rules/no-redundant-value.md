@@ -9,12 +9,9 @@
 
 ## Why
 
-Bamboo names an atomic class from the value you wrote, so two spellings of the same value are two classes and two rules
-— even though the browser computes the same thing from both. A production build measured for this carried one padding as
-`16px`, `16px 16px` and `16px 16px 0 16px`, and one shadow written four ways, each with its own rule in the stylesheet.
-
-Nothing renders wrongly; the sheet is just carrying the drift of a large codebase. This reports the longer spellings so
-they converge on one.
+Bamboo names an atomic class from the value you wrote, so two spellings of the same value are two classes and two rules,
+though the browser computes the same thing from both. Nothing renders wrongly, but the sheet carries the drift of a
+large codebase. This rule reports the longer spellings so they converge on one.
 
 ```ts
 // each of these is a separate class and a separate rule
@@ -37,9 +34,8 @@ Two families, both where CSS defines the omitted values as copies of the ones gi
 
 A zero length is normalised first, since `0px` and `0` are the same zero and are otherwise two atoms.
 
-This is an allowlist rather than a test on the shape of the value, because the shape is not enough to know the collapse
-is sound. `backgroundPosition: '0 0'` is left-top while `backgroundPosition: '0'` is left-centre — same shape, different
-meaning — so it is left alone.
+Only these properties are checked, because a value's shape does not show whether collapsing it is sound:
+`backgroundPosition: '0 0'` is left-top while `backgroundPosition: '0'` is left-centre, so it is left alone.
 
 Values are split with parentheses respected, so `calc(1rem + 2px) calc(1rem + 2px)` is seen as two identical edges
 rather than four fragments. A value whose parentheses do not balance is left alone.

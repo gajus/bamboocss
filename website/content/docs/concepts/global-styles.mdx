@@ -3,7 +3,7 @@ title: Global Styles
 description: How to work with resets, global styles, and global CSS variables in Bamboo.
 ---
 
-Bamboo groups global styles into reset and base layers so you can control defaults predictably and override them safely.
+Bamboo groups global styles into the reset and base layers.
 
 ## Layers overview
 
@@ -99,7 +99,7 @@ condition, a selector function written without `&:` (`has` for `'&:has(…)'`) a
 
 ### Theming patterns
 
-You can set variables on `:root`, a `.dark` class, or via media queries.
+Set variables on `:root`, a `.dark` class, or in media queries:
 
 ```css
 :root {
@@ -143,6 +143,6 @@ export default defineConfig({
 - **Global styles aren't applied:** Confirm `preflight` is enabled (if you expect reset), and ensure your selector
   (`html`, `:root`, `.dark`, etc.) matches the element where variables are set.
 
-- **Global styles are overridden by utilities or component styles:** Verify layer order and specificity. Ensure
-  `@layer reset` and `@layer base` are emitted before utilities. If you customize insertion or injection order (SSR,
-  framework plugins), preserve `@layer` order so globals are not overridden.
+- **Global styles are overridden by utilities or component styles:** Verify layer order and specificity: `@layer reset`
+  and `@layer base` must be emitted before utilities. If you customize insertion or injection order (SSR, framework
+  plugins), preserve that `@layer` order.

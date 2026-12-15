@@ -1,14 +1,12 @@
 ---
 title: The extend keyword
-description: What is and how to to use the extend keyword
+description: What the extend keyword is and how to use it.
 ---
 
-The `extend` keyword allows you to extend the default Bamboo configuration. It is useful when you want to add your own
-customizations to Bamboo, without erasing the default `presets` values (`conditions`, `tokens`, `utilities`, etc).
+The `extend` keyword deeply merges your customizations into the default Bamboo configuration instead of replacing it, so
+you keep the default `presets` values (`conditions`, `tokens`, `utilities`, etc).
 
-It will (deeply) merge your customizations with the default ones, instead of replacing them.
-
-The `extend` keyword allows you to extend the following parts of Bamboo:
+You can extend the following parts of Bamboo:
 
 - [conditions](/docs/customization/conditions)
 - [theme](/docs/customization/theme)
@@ -40,7 +38,7 @@ export default defineConfig({
 })
 ```
 
-Let's say you want to add a new color to the default theme. You can do it like this:
+To add a new color to the default theme:
 
 ```ts
 import { defineConfig } from '@bamboocss/dev'
@@ -56,9 +54,7 @@ export default defineConfig({
 })
 ```
 
-This will add a new color to the default theme, without erasing the other ones.
-
-Now, let's say we want to create new property `br` that applies a border radius to an element.
+To create a new property `br` that applies a border radius to an element:
 
 ```ts
 import { defineConfig } from '@bamboocss/dev'
@@ -78,8 +74,8 @@ export default defineConfig({
 })
 ```
 
-What if this utility was coming from a preset (`@acme/my-preset`) ? You can extend any specific part, as it will be
-deeply merged with the existing one:
+If the utility comes from a preset (`@acme/my-preset`), extend only the part you want to change; it is deeply merged
+with the existing one:
 
 ```ts
 import { defineConfig } from '@bamboocss/dev'
@@ -143,12 +139,11 @@ export default defineConfig({
 
 ## Minimal setup
 
-If you want to use Bamboo with the bare minimum, without any of the defaults, you can read more about it
-[here](/docs/guides/minimal-setup)
+To use Bamboo with the bare minimum, without any of the defaults, see [minimal setup](/docs/guides/minimal-setup).
 
 ## FAQ
 
 ### Why is my preset overriding the base one, even after adding it to the array?
 
-You might have forgotten to include the `extend` keyword in your config. Without `extend`, your preset will completely
-replace the base one, instead of merging with it.
+You may have left out the `extend` keyword. Without it, your preset completely replaces the base one instead of merging
+with it.

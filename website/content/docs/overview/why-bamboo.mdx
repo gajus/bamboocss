@@ -1,6 +1,6 @@
 ---
 title: Why Bamboo
-description: From the endless list of CSS-in-JS libraries, why should you choose Bamboo?
+description: Why choose Bamboo over other CSS-in-JS libraries?
 ---
 
 ## Styles that resolve before they ship
@@ -9,7 +9,7 @@ Bamboo is a build-time CSS-in-JS engine. You write style objects; the Vite compi
 atoms and replaces every style-producing call with a literal or finite lookup. Open runtime styling is rejected. Nothing
 generates styles in the browser or injects them into the `<head>`.
 
-Three things follow from that, and they are what Bamboo is for.
+Three things follow from that.
 
 ### The call disappears
 
@@ -24,21 +24,21 @@ export const title = css({ fontSize: 'lg', fontWeight: 'bold' })
 export const title = '_Ocpc8R:fs_lg _0vvNua:fw_bold'
 ```
 
-A style that varies uses a declared, finite recipe axis. Bamboo precompiles every reachable StyleSet and leaves only a
-small decision table behind. An open value such as `css({ color: tone })` is rejected because no finite stylesheet can
-back every value it might produce.
+A style that varies uses a declared, finite recipe axis: Bamboo precompiles every reachable state and leaves a small
+decision table behind. An open value such as `css({ color: tone })` is rejected because no finite stylesheet can back
+every value it might produce.
 
-The payoff is larger than the CPU saved per call. Recipe configs and the style engine disappear from the production
-graph, while identical declarations from every recipe and `css()` call share one atom and one CSS rule.
+Beyond the CPU saved per call, recipe configs and the style engine disappear from the production bundle, and identical
+declarations from every recipe and `css()` call share one atom and one CSS rule.
 
 ### A green build means a complete stylesheet
 
 Static extraction's characteristic failure is silence. A file the parser threw on, a call to a pattern a preset dropped,
-a `background: 'accent.default'` naming a token that does not exist — each contributes no rule, and nothing downstream
-objects, because a stylesheet missing rules is still a valid stylesheet. The class the component asks for simply has
-nothing behind it, and it surfaces much later as "this colour never applied", a long way from the edit that caused it.
+a `background: 'accent.default'` naming a token that does not exist — each contributes no rule, and nothing objects,
+because a stylesheet missing rules is still valid. The class has nothing behind it, and it surfaces much later as "this
+colour never applied", far from the edit that caused it.
 
-Bamboo treats that as a build failure rather than a fact of life:
+Bamboo fails the build instead:
 
 ```text
 ERR_BAMBOO_DEAD_IMPORT: 12 call(s) name a binding that does not exist:
@@ -60,15 +60,9 @@ declares and your app never animates, and to the parts of the reset that style e
 ## Built at scale
 
 Bamboo is the styling engine behind [Contra](https://contra.com), whose UI has more than 20,000 `css()` call sites. At
-that scale everything a styling library spends per call site – bytes emitted, work at runtime, time in the build – is
-multiplied by five figures, so optimizations too small to notice elsewhere are plainly measurable. Bamboo exists to
-chase them further than a general-purpose library reasonably would.
-
-It began as a fork of [Panda CSS](https://panda-css.com/) and keeps its authoring primitives: `css`, `cva`, `sva`, `cx`,
-patterns and recipes. The API is smaller and several behaviours differ — analyzable `cx` calls compose StyleSets,
-recipes share global atoms, and slot selections compile directly to per-slot atom strings — so if you are coming from
-Panda, read [what changed](/docs/overview/faq#how-is-bamboo-css-different-from-panda-css) before you
-[migrate](/docs/migration/panda).
+that scale every per-call-site cost – bytes emitted, work at runtime, time in the build – is multiplied by five figures,
+so optimizations too small to notice elsewhere are plainly measurable. Bamboo chases them further than a general-purpose
+library would.
 
 ## When to use Bamboo?
 
@@ -110,8 +104,7 @@ function App() {
 
 ### Token generator
 
-Bamboo has first-class support for design tokens. It provides a way to express raw and semantic tokens for your project.
-The generator can be used to create a set of CSS variables for your design tokens.
+Bamboo has first-class support for raw and semantic design tokens, and can generate CSS variables for them:
 
 ```ts filename="bamboo.config.ts"
 export default defineConfig({
@@ -135,7 +128,7 @@ export default defineConfig({
 })
 ```
 
-Running the `bamboo codegen` will generate
+`bamboo codegen` generates:
 
 ```css filename="styled-system/tokens/index.css"
 :where(:root, :host) {
@@ -153,7 +146,7 @@ Running the `bamboo codegen` will generate
 }
 ```
 
-Then you have a set of css variables that you can use in your project.
+Use the variables in your own CSS:
 
 ```css
 @import '../styled-system/tokens/index.css';
@@ -171,5 +164,4 @@ Bamboo isn't the right fit for your project if:
 - You're using a template-based framework like PHP.
 - You're looking for an absolute zero JS solution.
 
-In these scenarios, we recommend that you use vanilla CSS (which is getting awesome by the day), or other utility based
-CSS libraries.
+In these cases, use vanilla CSS or a utility-based CSS library.

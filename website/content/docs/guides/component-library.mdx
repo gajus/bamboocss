@@ -12,12 +12,11 @@ Choose the publishing model based on who owns the styles:
 | Components styled by the consuming app's theme | [Share source](#include-the-src-files) for the app's Vite compiler    |
 
 Every component that executes a Bamboo style call must pass through `@bamboocss/vite`. Running `tsdown` and then
-`bamboo cssgen` generates JavaScript and CSS separately, but leaves the JavaScript's style calls uncompiled. Those calls
-throw when a consumer renders the component.
+`bamboo cssgen` leaves the JavaScript's style calls uncompiled, and they throw when a consumer renders the component.
 
 ## Ship a Bamboo Preset
 
-A preset contains configuration rather than components. It can be built with a regular TypeScript bundler.
+A preset contains configuration rather than components, so a regular TypeScript bundler can build it.
 
 ```ts filename="src/index.ts"
 import { definePreset } from '@bamboocss/dev'
@@ -140,8 +139,8 @@ export function Button({ children }: { children: ReactNode }) {
 pnpm vite build
 ```
 
-For an ESM package (`"type": "module"` in `package.json`), this writes `dist/index.js` and `dist/styles.css`. The
-stylesheet includes its own layer order. Export both files and keep CSS imports from being dropped as side effects:
+This writes `dist/index.js` and `dist/styles.css`. The stylesheet includes its own layer order. Export both files and
+keep CSS imports from being dropped as side effects:
 
 ```json filename="package.json"
 {
@@ -159,8 +158,8 @@ stylesheet includes its own layer order. Export both files and keep CSS imports 
 }
 ```
 
-This is the runtime export setup. If you publish TypeScript declarations, generate them separately and add a `types`
-entry for the component export; Vite's JavaScript build does not emit declarations.
+Vite's JavaScript build does not emit TypeScript declarations. To publish them, generate them separately and add a
+`types` entry for the component export.
 
 ### Consume the library
 
@@ -173,14 +172,14 @@ export function App() {
 }
 ```
 
-The library's theme and class names were resolved when it was built. A consumer's Bamboo config does not regenerate
+The library's theme and class names were resolved when it was built, and a consumer's Bamboo config does not regenerate
 them. Expose finite recipe variants for supported component choices, or publish a preset and source when the consuming
 app needs to control the theme.
 
 ## Use Bamboo as external package
 
-When the app compiles shared component source, the library's imports identify an authoring surface owned by the app.
-Keep those imports available to the app's compiler instead of bundling a generated styling runtime into the library.
+When the app compiles shared component source, the library's Bamboo imports belong to the app. Leave them to the app's
+compiler instead of bundling a generated styling runtime into the library.
 
 ### Include the src files
 
@@ -235,17 +234,17 @@ The app imports `Button` from `@acme-org/components` and imports `virtual:bamboo
 compiler sees the component source, and its Bamboo config controls token values. Add matching TypeScript `paths` if your
 editor needs to resolve these aliases; Vite aliases alone configure the bundler.
 
-For a published source package, resolve its exports to those source files, include them in Bamboo's source inventory,
-and ensure Vite transforms them rather than treating them as a prebundled or external dependency. During SSR that can
-require Vite's `ssr.noExternal` for the component package. Merely adding source to Bamboo's `include` does not make an
-external dependency pass through Vite's compiler.
+For a published source package, resolve its exports to those source files, add them to Bamboo's `include`, and make sure
+Vite transforms them rather than treating them as a prebundled or external dependency; during SSR that can require
+Vite's `ssr.noExternal` for the component package. Adding source to `include` alone does not make an external dependency
+pass through Vite's compiler.
 
 ### Ship the build info file
 
 `bamboo ship --outfile dist/bamboo.buildinfo.json` serializes extraction results. It does not compile a component's
-JavaScript, and a build-info file cannot replace the source modules the Vite compiler must transform. Do not use it to
-ship uncompiled components while hiding their source. Use the [compiled library](#ship-a-static-css-file) approach when
-consumers should receive only your build output.
+JavaScript or replace the source modules the Vite compiler must transform, so do not use it to ship uncompiled
+components while hiding their source. When consumers should receive only your build output, use the
+[compiled library](#ship-a-static-css-file) approach.
 
 ## FAQ
 

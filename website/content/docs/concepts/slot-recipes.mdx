@@ -1,10 +1,9 @@
 ---
 title: Slot Recipes
-description: Learn how to style multiple parts components with slot recipes.
+description: Style multi-part components with slot recipes.
 ---
 
-When using `cva` or `defineRecipe` might be enough for simple cases, slot recipes are a better fit for more complex
-cases.
+`cva` or `defineRecipe` might be enough for simple cases; slot recipes are a better fit for more complex ones.
 
 A slot recipe consists of these properties:
 
@@ -18,8 +17,9 @@ A slot recipe consists of these properties:
 > [Chakra UI](https://chakra-ui.com/docs/styled-system/component-style) and slot variants in
 > [Tailwind Variants](https://tailwind-variants.org)
 
-[See the comparison table between inline recipes (`cva`) and `config recipes` here.](/docs/concepts/recipes#should-i-use-an-inline-or-config-recipe)
-The same comparison applies to `sva` and `slot recipes`.
+The
+[comparison between inline recipes (`cva`) and config recipes](/docs/concepts/recipes#should-i-use-an-inline-or-config-recipe)
+applies to `sva` and config slot recipes too.
 
 ## Inline Slot Recipe (or sva)
 
@@ -58,8 +58,7 @@ const checkbox = sva({
 
 ### Using the recipe
 
-The returned value from `sva` is a function that can be used to apply the recipe for each component part. Here's an
-example of how to use the `checkbox` recipe:
+`sva` returns a function that applies the recipe to each component part:
 
 ```jsx filename="Checkbox.tsx"
 import { css } from '../styled-system/css'
@@ -109,15 +108,13 @@ calls.
 }
 ```
 
-The selected slot object contains only the atoms each slot needs. Finite dynamic selections become a lookup table of
-precompiled slot objects; no slot-specific recipe rule is required.
+Each slot gets only the atoms it needs, and a finite dynamic selection becomes a lookup table of precompiled slot
+objects.
 
 ### Compound Variants
 
-Compound variants are a way to apply style overrides to a slot based on the combination of variants.
-
-Let's say you want to apply a different border color to the checkbox control based on its `size` and the `isChecked`
-variant, here's how to do it:
+Compound variants apply style overrides to a slot based on a combination of variants. For example, to change the
+checkbox control's border color based on its `size` and `isChecked` variants:
 
 ```jsx filename="checkbox.recipe.ts" {14-22}
 import { sva } from '../styled-system/css'
@@ -148,11 +145,8 @@ const checkbox = sva({
 
 ### Targeting slots
 
-Vite atoms deliberately carry no slot or recipe identity. Add a semantic data attribute when one slot must target
-another in the DOM.
-
-Let's say you want to apply a different border color to the button text directly from the `root` slot. Here's how you
-would do it:
+Vite atoms carry no slot or recipe identity, so add a semantic data attribute when one slot must target another in the
+DOM. For example, to style the button text from the `root` slot:
 
 ```tsx
 import { sva } from '../styled-system/css'
@@ -182,9 +176,7 @@ The selector is stable across compact-name modes and does not couple application
 
 ### TypeScript Guide
 
-Bamboo provides a `RecipeVariantProps` type utility that can be used to infer the variant properties of a slot recipe.
-
-This is useful when you want to use the recipe in JSX and want to get type safety for the variants.
+The `RecipeVariantProps` type utility infers the variant properties of a slot recipe, for type-safe variants in JSX:
 
 ```tsx
 import { sva, type RecipeVariantProps } from '../styled-system/css'
@@ -242,8 +234,8 @@ export const Checkbox = ({ size, children }: CheckboxVariants & { children: Reac
 
 ### The consumer composes the parts
 
-When the parts are exposed — `<Checkbox.Control />` authored as a sibling of the element the variants were given to —
-the record has to reach them. That is an ordinary context, and it is the whole pattern:
+When the parts are exposed — the consumer writes `<Checkbox.Control />` itself — the record has to reach them. That is
+an ordinary context, and it is the whole pattern:
 
 ```tsx filename="checkbox.tsx"
 'use client'
@@ -275,9 +267,8 @@ Checkbox.Label = ({ children }: { children: ReactNode }) => (
 )
 ```
 
-Carry the class record rather than the variants. Both work — a part can equally read `size` from a context and call
-`checkbox({ size }).control` itself — but the record is one call for the whole component instead of one per part, and
-each part is then a property read.
+Carry the class record rather than the variants. A part could read `size` from a context and call
+`checkbox({ size }).control` itself, but the record is one call for the whole component instead of one per part.
 
 A part rendered through a portal needs nothing extra: the record is plain strings, and React context crosses a portal.
 
@@ -293,14 +284,13 @@ application CSS or a test selects a part by — see [Targeting slots](#targeting
 
 ## Scoping and `scopeRoots`
 
-Older extraction-only releases scoped a slot's variant styles with `@scope` rules anchored at an enclosing slot, and
-exposed each slot on the recipe — `checkbox.root({ size })`, `checkbox.control` — along with `auditSlotScopes` to report
-slots rendered outside their anchor. None of that exists in a compiled build. Vite returns complete atoms for every
-selected slot, emits no `@scope`, and does not read `scopeRoots`, so no slot depends on where it is rendered.
+Older extraction-only releases scoped a slot's variant styles with `@scope` rules anchored at an enclosing slot, exposed
+each slot on the recipe (`checkbox.root({ size })`, `checkbox.control`), and reported slots rendered outside their
+anchor with `auditSlotScopes`. None of that exists in a compiled build: Vite returns complete atoms for every selected
+slot, emits no `@scope` and does not read `scopeRoots`, so no slot depends on where it is rendered.
 
-Select slots from the call instead: `checkbox({ size }).control` compiles, while `checkbox.control` reads the recipe
-binding and fails the build with `runtime-binding`. `scopeRoots` is still accepted in a recipe config so existing
-configs keep loading.
+Select slots from the call instead: `checkbox({ size }).control` compiles, while `checkbox.control` fails the build with
+`runtime-binding`. `scopeRoots` is still accepted in a recipe config so existing configs keep loading.
 
 ## Config Slot Recipe
 
@@ -317,7 +307,7 @@ The config slot recipe takes the following additional properties:
 
 ### Defining the recipe
 
-To define a config slot recipe, import the `defineSlotRecipe` function
+Define a config slot recipe with the `defineSlotRecipe` function:
 
 ```jsx filename="checkbox.recipe.ts"
 import { defineSlotRecipe } from '@bamboocss/dev'
@@ -351,7 +341,7 @@ export const checkboxRecipe = defineSlotRecipe({
 
 ### Adding recipe to config
 
-To add the recipe to the config, you’d need to add it to the `slotRecipes` property of the `theme`
+Add the recipe to the `slotRecipes` property of the `theme`:
 
 ```jsx filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -371,15 +361,13 @@ export default defineConfig({
 
 ### Generate JS code
 
-This generates a recipes folder the specified `outdir` which is `styled-system` by default. If Bamboo doesn’t
-automatically generate your CSS file, you can run the `bamboo codegen` command.
-
-You only need to import the recipes into the component files where you need to use them.
+This generates a recipes folder in the `outdir`, `styled-system` by default. If Bamboo doesn’t automatically generate
+your CSS file, run `bamboo codegen`. Import the recipes only into the component files that use them.
 
 ### Using the recipe
 
-To use the recipe, you can import the recipe from the `<outdir>/recipes` entrypoint and use it in your component. Bamboo
-tracks the usage of the recipe and only generates CSS of the variants used in your application.
+Import the recipe from the `<outdir>/recipes` entrypoint. Bamboo tracks its usage and only generates CSS for the
+variants your application uses.
 
 ```js
 import { css } from '../styled-system/css'
@@ -430,10 +418,8 @@ the application graph are kept in a production Vite build.
 
 ### TypeScript Guide
 
-Every slot recipe ships a type interface for its accepted variants. You can import them from the `styled-system/recipes`
-entrypoint.
-
-For the checkbox recipe, we can import the `CheckboxVariantProps` type like so:
+Every slot recipe ships a type interface for its accepted variants, exported from the `styled-system/recipes`
+entrypoint. For the checkbox recipe, that is `CheckboxVariantProps`:
 
 ```ts
 import React from 'react'
@@ -484,11 +470,11 @@ export const checkboxRecipe = defineRecipe({
 ```
 
 <Callout type="info">
-  A `defineParts` helper used to key these objects by part name instead of by selector. It was removed: bamboo models a
-  multi-part component one way, as a slot recipe, and the selector form above needs no API at all.
+  A `defineParts` helper used to key these objects by part name instead of by selector. It was removed: a multi-part
+  component is a slot recipe, and the selector form above needs no API at all.
 
 Zag and Ark generate their selectors, so if you build parts from an `anatomy` rather than writing them out, keep a
-helper of your own next to the recipe — it is a few lines and it belongs to your codebase, not to the framework:
+few-line helper of your own next to the recipe:
 
 ```ts
 const toParts =

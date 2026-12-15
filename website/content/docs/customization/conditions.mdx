@@ -1,15 +1,14 @@
 ---
 title: Conditions
-description: Learn how to customize conditions in your Bamboo config
+description: Create and customize conditions in your Bamboo config.
 ---
 
-Conditions allow you to apply different styles and behaviors based on specific conditions or states. They provide a way
-to target specific elements or apply styles in response to certain events or conditions.
+Conditions let you apply styles based on specific states or events.
 
 ## Creating a condition
 
-To create a condition, you can use the conditions property in the config. Let's say we want to create a `groupHover`
-pseudo condition that applies styles to an element when a parent container with the `group` role is hovered.
+Add a condition under `conditions` in the config. This `groupHover` pseudo condition applies styles to an element when a
+parent with the `group` role is hovered:
 
 ```ts filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -23,16 +22,16 @@ export default defineConfig({
 })
 ```
 
-> ⚠️ The `&` character is mandatory, it is a placeholder for the current selector. It will be replaced with the actual
-> selector when the condition is used. It has to be used either at the beginning or at the end of the condition.
+> ⚠️ The `&` is mandatory. It stands for the current selector, and must come at the beginning or the end of the
+> condition.
 
-Then you can run the following command to generate the conditions JS code:
+Then generate the conditions JS code:
 
 ```bash
 pnpm bamboo codegen
 ```
 
-Now, we can use the `groupHover` condition in our components.
+Use it as `_groupHover`:
 
 ```jsx
 import { css } from '../styled-system/css'
@@ -52,8 +51,7 @@ function App() {
 
 ## Customizing Built-in Conditions
 
-You can extend the [default conditions](/docs/concepts/conditional-styles#reference) by using the `conditions.extend`
-property in the config.
+Extend the [default conditions](/docs/concepts/conditional-styles#reference) with `conditions.extend`:
 
 ```ts filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -68,7 +66,7 @@ export default defineConfig({
 })
 ```
 
-Then you can run the following command to update the conditions JS code:
+Then update the conditions JS code:
 
 ```bash
 pnpm bamboo codegen
@@ -76,7 +74,7 @@ pnpm bamboo codegen
 
 ## Using tokens
 
-You can also use tokens in your conditions, and they will be resolved to their actual values:
+Tokens in a condition resolve to their values:
 
 ```tsx
 import { defineConfig } from '@bamboocss/dev'
@@ -93,7 +91,7 @@ export default defineConfig({
 
 ## Mixed conditions
 
-You can also use mixed conditions (nested at-rules/selectors) under a single condition name:
+A condition can nest at-rules and selectors under one name:
 
 ```tsx
 import { defineConfig } from '@bamboocss/dev'
@@ -117,7 +115,7 @@ css({
 })
 ```
 
-will generate the following CSS:
+generates this CSS:
 
 ```css
 @media (hover: hover) and (pointer: fine) {
@@ -129,11 +127,9 @@ will generate the following CSS:
 
 ## Multi-block conditions
 
-Sometimes you need a single condition to generate multiple independent CSS blocks, each with its own at-rule. For
-example, you might want hover feedback on desktop (pointer devices) and active/press feedback on touch devices.
-
-Use the object syntax with `@slot` markers to define multi-block conditions. Each path from the root of the object to a
-`@slot` value becomes an independent CSS block:
+A single condition can also generate several independent CSS blocks, each with its own at-rule — say, hover feedback on
+pointer devices and active/press feedback on touch devices. Use the object syntax with `@slot` markers: each path from
+the root of the object to a `@slot` value becomes an independent CSS block:
 
 ```tsx
 import { defineConfig } from '@bamboocss/dev'
@@ -164,7 +160,7 @@ css({
 })
 ```
 
-will generate the following CSS:
+generates this CSS:
 
 ```css
 @media (hover: hover) {
@@ -179,10 +175,8 @@ will generate the following CSS:
 }
 ```
 
-This is also useful for any scenario where a single condition needs to apply the same styles across multiple independent
-at-rule blocks. Objects with a single `@slot` path behave identically to the [mixed conditions](#mixed-conditions) array
-syntax.
+An object with a single `@slot` path behaves identically to the [mixed conditions](#mixed-conditions) array syntax.
 
 ## Container queries
 
-Read more about how to define type-safe container queries [here](/docs/concepts/conditional-styles#container-queries)
+See [Conditional styles](/docs/concepts/conditional-styles#container-queries) to define type-safe container queries.

@@ -1,40 +1,30 @@
 ---
 title: Migrating from Panda CSS
-description: Migrate your project from Panda CSS to Bamboo CSS.
+description: Move a project from Panda CSS to Bamboo CSS.
 ---
 
-Bamboo CSS started as a fork of [Panda CSS](https://panda-css.com/), so unlike the other guides in this section this one
-is not a rewrite. The styling API is the same: your style objects, recipes, patterns, conditions and tokens carry over
-unchanged. What changes is the name of the package they come from.
-
-For most projects this is a find-and-replace of `panda` with `bamboo`, plus a re-run of codegen.
+Bamboo's `css`, `cva`, `sva`, `cx` and pattern functions take the same style objects as Panda's, so most style code
+moves as written. The work is in the packages, the config, the build setup and the APIs Bamboo does not have.
 
 ## What stays the same
 
-- `css`, `cva`, `sva`, `cx` and the pattern functions – same names and authoring signatures. Under Vite they are
-  compile-time APIs: recipe selections share the same global declaration atoms as `css()`
-  ([below](#vite-compiles-recipes-to-shared-atoms)).
-- Recipes, variants, compound variants and default variants. **Slot recipes are the exception** – their output compiles
-  to one atom string per selected slot; see [below](#vite-compiles-slot-selections-directly).
-- Tokens, semantic tokens, conditions, breakpoints, themes, `staticCss`, cascade layers.
-- The config shape, with some keys renamed and a few gone. A config still setting one of the keys below fails the build
-  with the edit to make, rather than having it ignored:
+- `css`, `cva`, `sva`, `cx` and the pattern functions keep their names and signatures. Under Vite they compile at build
+  time, and recipe selections share declaration atoms with `css()` ([below](#vite-compiles-recipes-to-shared-atoms)).
+- Recipes, variants, compound variants and default variants. Slot recipes compile to one atom string per selected slot
+  ([below](#vite-compiles-slot-selections-directly)).
+- Tokens, semantic tokens, conditions, breakpoints, themes, `staticCss` and cascade layers.
+- The config shape, apart from the keys below. A config that still sets one fails the build and names the edit to make:
   - Renamed: `globalCss`, `globalFontface`, `globalVars` and `globalPositionTry` are
     `global: { css, fontface, vars, positionTry }`; `themes` is `theme.variants`; `theme.textStyles`,
     `theme.layerStyles` and `theme.animationStyles` are `theme.mixins`; `strictTokens` is `strictValues`; `hooks` is a
     plugin; `eject: true` is `presets: []`; `lightningcss: true` is `plugins: [pluginLightningcss()]`; a pattern's
     `strict` and `blocklist` are `cssProps`; and `validation: 'none'` is `'off'`.
-  - Gone, with no equivalent: `studio`, `jsxFramework`, `jsxFactory`, `jsxStyleProps`, `syntax`, `polyfill`, `jsx` in an
-    `importMap`, and a pattern's `jsx`, `jsxName` and `jsxElement` – delete them.
-- The output directory. It still defaults to `styled-system`, so imports like `styled-system/css` do not move.
-
-Because the generated output directory keeps its name and shape, the only imports you have to touch are the ones that
-name the tool itself – the config file, and any direct `@pandacss/*` imports. Replace `@pandacss/postcss` with
-[`@bamboocss/vite`](/docs/installation/vite).
+  - No equivalent, so delete them: `studio`, `jsxFramework`, `jsxFactory`, `jsxStyleProps`, `syntax`, `polyfill`, `jsx`
+    in an `importMap`, and a pattern's `jsx`, `jsxName` and `jsxElement`.
+- The output directory, which still defaults to `styled-system`, so imports like `styled-system/css` do not move. The
+  only imports to change are the config file's and any direct `@pandacss/*` import.
 
 ## Rename the packages
-
-Every package moves from the `@pandacss` scope to `@bamboocss`. The ones a project normally depends on:
 
 | Panda CSS                | Bamboo CSS                 |
 | ------------------------ | -------------------------- |
@@ -44,16 +34,14 @@ Every package moves from the `@pandacss` scope to `@bamboocss`. The ones a proje
 | `@pandacss/preset-panda` | `@bamboocss/preset-bamboo` |
 | `@pandacss/postcss`      | `@bamboocss/vite`          |
 
-Panda's `@pandacss/preset-typography` has no package of its own: `typographyPreset()` comes from
-`@bamboocss/dev/presets`, and is listed after the defaults. See [Typography](/docs/theming/typography).
-
-The internal packages (`@pandacss/core`, `/node`, `/parser`, `/generator`, `/token-dictionary` and the rest) follow the
-same rule if you import them directly.
+`@pandacss/preset-typography` has no package of its own: `typographyPreset()` comes from `@bamboocss/dev/presets`,
+listed after the defaults. See [Typography](/docs/theming/typography). Internal packages (`@pandacss/core`, `/node`,
+`/parser`, `/generator`, `/token-dictionary` and the rest) move to the `@bamboocss` scope if you import them directly.
 
 <Callout type="info">
-  The default preset is the one rename that is not a straight scope swap: `@pandacss/preset-panda` becomes
-  `@bamboocss/preset-bamboo`. If you never listed presets explicitly, the defaults are applied for you and there is
-  nothing to change.
+  If you never listed `presets`, the defaults are applied for you and there is nothing to change. A listed `presets` is
+  the complete list, so `['@bamboocss/preset-bamboo', myPreset]` loses the base utilities, conditions and patterns.
+  Write `presets: [...defaultPresets, myPreset]`, with `defaultPresets` from `@bamboocss/dev/presets`.
 </Callout>
 
 ## Step by step
@@ -67,25 +55,25 @@ same rule if you import them directly.
   <Tab>
     ```bash
     pnpm remove @pandacss/dev
-    pnpm add -D @bamboocss/dev
+    pnpm add -D @bamboocss/dev @bamboocss/vite
     ```
   </Tab>
   <Tab>
     ```bash
     npm uninstall @pandacss/dev
-    npm install -D @bamboocss/dev
+    npm install -D @bamboocss/dev @bamboocss/vite
     ```
   </Tab>
   <Tab>
     ```bash
     yarn remove @pandacss/dev
-    yarn add -D @bamboocss/dev
+    yarn add -D @bamboocss/dev @bamboocss/vite
     ```
   </Tab>
   <Tab>
     ```bash
     bun remove @pandacss/dev
-    bun add -D @bamboocss/dev
+    bun add -D @bamboocss/dev @bamboocss/vite
     ```
   </Tab>
   {/* <!-- prettier-ignore-end --> */}
@@ -93,9 +81,7 @@ same rule if you import them directly.
 
 ### Rename the config file
 
-`panda.config.ts` becomes `bamboo.config.ts`. Bamboo looks for `bamboo.config.{ts,js,mts,mjs}` and will not pick up a
-file under the old name.
-
+`panda.config.ts` becomes `bamboo.config.ts`. Bamboo reads `bamboo.config.{ts,js,mts,mjs}` and ignores the old name.
 Update the import inside it, and the preset names if you listed them:
 
 ```ts filename="bamboo.config.ts"
@@ -115,8 +101,8 @@ Delete the `@pandacss/postcss` entry. Add `bamboocss()` from `@bamboocss/vite` a
 
 ### Update your scripts
 
-The CLI is `bamboo` (`bamboocss` also works). Every command keeps its name, so `panda codegen` becomes `bamboo codegen`,
-`panda cssgen` becomes `bamboo cssgen`, and so on.
+The CLI is `bamboo` (`bamboocss` also works), with the same command names: `panda codegen` is `bamboo codegen`,
+`panda cssgen` is `bamboo cssgen`, and so on.
 
 ```json
 {
@@ -128,8 +114,7 @@ The CLI is `bamboo` (`bamboocss` also works). Every command keeps its name, so `
 
 ### Regenerate the output directory
 
-Delete the existing `styled-system` directory and generate it again, so nothing from the previous install is left
-behind:
+Delete `styled-system` and generate it again, so nothing from the previous install is left behind:
 
 ```bash
 rm -rf styled-system
@@ -140,16 +125,16 @@ pnpm bamboo codegen
 
 ## `cx` merges at runtime
 
-Panda's `cx` joins class strings. Bamboo's merges them: each utility class carries the property and conditions it sets,
-and `cx` keeps the last class of each, so a `className` passed in overrides the component's own for the same property
-under the same conditions. A class Bamboo did not name is kept as written. Bamboo's Vite compiler additionally
-recognizes analyzable Bamboo style arguments: it composes their declarations in argument order before allocating atoms,
-so overridden declarations do not ship. See [Merging styles](/docs/concepts/merging-styles).
+Panda's `cx` joins class strings; Bamboo's merges them. Each utility class carries the property and conditions it sets,
+and `cx` keeps the last class for each, so a `className` passed in overrides the component's own for the same property
+under the same conditions. A class Bamboo did not generate is kept as written. When the compiler can see the arguments,
+it composes their declarations in argument order before allocating atoms, so overridden declarations do not ship. See
+[Merging styles](/docs/concepts/merging-styles).
 
 ## Vite compiles slot selections directly
 
-Panda's slot recipe output carries recipe- and variant-specific classes. Bamboo's Vite compiler resolves the selection
-first, then returns one shared atom string per slot:
+Panda's slot recipe output carries recipe- and variant-specific classes. Bamboo resolves the selection first and returns
+one shared atom string per slot:
 
 ```tsx
 const classes = checkbox({ size })
@@ -160,15 +145,14 @@ return (
 )
 ```
 
-A static selection becomes a literal object. A finite runtime selection becomes a reduced lookup whose leaves are
-complete slot objects. Recipe names, slot names, `scopeRoots`, and DOM shape do not enter the emitted selectors, so
-portals require no CSS scoping accommodation. Use a stable `data-slot` attribute if application CSS or tests need a
-semantic slot selector; generated atom names are intentionally opaque.
+A static selection becomes a literal object, and a finite runtime selection a lookup of complete slot objects. Recipe
+names, slot names, `scopeRoots` and DOM shape do not enter the selectors, so portals need no CSS scoping. Generated atom
+names are opaque: if application CSS or tests need a slot selector, add a stable `data-slot` attribute.
 
 ## Vite compiles recipes to shared atoms
 
-With `@bamboocss/vite`, `cva()` and `sva()` are compile-time declarations. A selected recipe is resolved to authored
-styles and shares declaration atoms with every other recipe and `css()` call:
+With `@bamboocss/vite`, `cva()` and `sva()` are compile-time declarations. A selected recipe resolves to its styles and
+shares declaration atoms with every other recipe and `css()` call:
 
 ```js
 cva({ base: { padding: '4' }, variants: { size: { sm: { fontSize: 'sm' } } } })
@@ -176,19 +160,17 @@ cva({ base: { padding: '4' }, variants: { size: { sm: { fontSize: 'sm' } } } })
 // bamboo: compact global atoms for padding:4 and fontSize:sm
 ```
 
-The recipe name, source file, and `className` do not enter declaration identity. For analyzable `cx(recipe(), css())`,
-Bamboo composes the StyleSets in argument order before allocating classes, so overrides do not depend on stylesheet
-order.
-
-Finite runtime axes become a reduced lookup whose leaves already include matching compound variants. The recipe config
-and recipe-specific selectors do not ship. Bamboo has no extraction-only runtime recipe mode.
+The recipe name, source file and `className` do not enter declaration identity. For analyzable `cx(recipe(), css())`,
+Bamboo composes the styles in argument order before allocating classes, so overrides do not depend on stylesheet order.
+Finite runtime axes become a lookup whose leaves already include matching compound variants. The recipe config and
+recipe-specific selectors do not ship, and Bamboo has no extraction-only runtime recipe mode.
 
 ## Things that are easy to miss
 
-- **`PANDA_DEBUG`** is now `BAMBOO_DEBUG`. See [Debugging](/docs/guides/debugging).
+- **`PANDA_DEBUG`** is `BAMBOO_DEBUG`. See [Debugging](/docs/guides/debugging).
 - **There is no JSX factory.** `styled.div`, `panda.div`, `styled('button', recipe)`, `createStyleContext` and
-  `splitCssProps` have no equivalent, and `styled-system/jsx` is not generated at all. Style props become a `css()`
-  call, and a recipe component becomes an ordinary component that calls the recipe:
+  `splitCssProps` have no equivalent, and `styled-system/jsx` is not generated. Style props become a `css()` call, and a
+  recipe component becomes an ordinary component that calls the recipe:
 
   ```tsx
   // panda
@@ -202,15 +184,12 @@ and recipe-specific selectors do not ship. Bamboo has no extraction-only runtime
   }
   ```
 
-  `jsxFramework`, `jsxFactory` and `jsxStyleProps` are gone from the config with it — delete them.
-
   `createStyleContext` wrapped each slot in a component so it could see the root's variant. A slot recipe returns a
-  record of class strings, so a compound component carries that record in an ordinary context and needs no wrapper per
-  part — see [styling compound components](/docs/concepts/slot-recipes#styling-jsx-compound-components).
+  record of class strings, so a compound component passes that record through an ordinary context, with no wrapper per
+  part. See [styling compound components](/docs/concepts/slot-recipes#styling-jsx-compound-components).
 
-- **There are no JSX pattern components.** `<Stack>`, `<Box>`, `<HStack>` and the rest are not generated, and
-  `styled-system/jsx` does not exist to import them from. The pattern **functions** are unchanged and are what those
-  components wrapped, so the rewrite is mechanical:
+- **There are no JSX pattern components.** `<Stack>`, `<Box>`, `<HStack>` and the rest are not generated. Use the
+  pattern functions they wrapped:
 
   ```tsx
   // panda
@@ -238,39 +217,32 @@ and recipe-specific selectors do not ship. Bamboo has no extraction-only runtime
   const heading = css({ fontSize: '24px', fontWeight: 'bold' })
   ```
 
-  The `syntax` config key is gone with it — both values — so delete it if you set it either way.
-
-- **`firstThatWorks()`** from Panda 2 is `fallback()`, imported from `styled-system/css` the same way and written the
-  same way, most-preferred value first: `fallback('100dvh', '100vh')`. See
+- **`firstThatWorks()`** from Panda 2 is `fallback()`, imported from `styled-system/css` and written the same way,
+  most-preferred value first: `fallback('100dvh', '100vh')`. See
   [fallback values](/docs/concepts/writing-styles#fallback-values).
 - **A responsive recipe selection** fails the build. `button({ size: { base: 'sm', md: 'lg' } })` names no variant, as a
   recipe call takes one per axis: write the condition inside the variant's styles. See
   [responsive and conditional variants](/docs/concepts/recipes#responsive-and-conditional-variants).
-- **`keyframes()`** from Panda 2 is here too, imported from `styled-system/css` and called the same way. The name it
-  returns can differ from Panda's for the same stops, since it hashes them in the order they were written, and the stops
-  have to be known at build time. See [keyframes](/docs/concepts/keyframes).
+- **`keyframes()`** from Panda 2 exists too, imported from `styled-system/css` and called the same way. The name it
+  returns can differ from Panda's for the same stops, since it hashes them in the order written, and the stops have to
+  be known at build time. See [keyframes](/docs/concepts/keyframes).
 - **The ESLint plugin** is `@bamboocss/eslint-plugin`.
-- **Editor and CI caches.** The TypeScript server holds on to the old `styled-system` types; restart it after
-  regenerating.
-- **`.gitignore`.** If you generate `styled-system` in CI rather than committing it, the entry does not change, since
-  the directory name is the same.
+- **Editor caches.** The TypeScript server holds on to the old `styled-system` types; restart it after regenerating.
 
 ## Worth a look once you have migrated
 
-These are documented in full elsewhere, and none of them are required to get a migrated project building:
+None of these are needed to get a migrated project building:
 
 - [Source compilation](/docs/guides/source-transformation) – `@bamboocss/vite` resolves every style API into shared
   atoms or a finite recipe table, and rejects open runtime styling.
-- [`prune.tokens`](/docs/references/config#prune) – drops token CSS variables nothing can reach, which is usually the
-  largest single saving in render-blocking CSS. On by default.
+- [`prune.tokens`](/docs/references/config#prune) – drops token CSS variables nothing can reach, usually the largest
+  saving in render-blocking CSS. On by default.
 - [`preflight.prune`](/docs/references/config#preflightprune) – drops the parts of the reset that style elements your
-  source never renders, which is most of what is left once the tokens have gone. Off by default, and the one pruning
-  option that cannot be proven from the build.
-- [Spec files](/docs/theming/spec) – generate a machine-readable description of your design system.
+  source never renders. Off by default, and the one pruning option that cannot be proven from the build.
+- [Spec files](/docs/theming/spec) – a machine-readable description of your design system.
 - [MCP server](/docs/ai/mcp-server) and [llms.txt](/docs/ai/llms-txt) – expose your design system to AI tooling.
 
 ## Getting help
 
-If something does not carry over, check the [open issues](https://github.com/gajus/bamboocss/issues) first. If you
-cannot find it, please open [a new issue](https://github.com/gajus/bamboocss/issues/new/choose) with a minimal
-reproduction.
+If something breaks after migrating, check the [open issues](https://github.com/gajus/bamboocss/issues), or open
+[a new issue](https://github.com/gajus/bamboocss/issues/new/choose) with a minimal reproduction.

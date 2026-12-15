@@ -17,13 +17,13 @@ variant, not a colour, and the same goes for `defaultVariants` and a compound va
 is the pattern's to map: `flex({ direction: 'column' })` is `flexDirection`, not CSS `direction`. A style handed to the
 pattern beside them is judged as any other.
 
-A call, `token('colors.nope')` or `token.value('colors.nope')`, returns `undefined`, so whatever reads it gets nothing:
-in a style, the property is dropped and no rule is emitted for it. Calls are read off the build's own extraction, so a
-path it resolves through a constant or a ternary is judged as the build judges it, a path it cannot read is left alone,
-and the retired fallback argument after a path is not taken for one. A call whose result is tested or defaulted,
-`token('colors.brand') ?? '#fff'`, handles a path naming nothing itself, and is not reported. As with
-[`no-unresolved-styles`](./no-unresolved-styles.md), a file the config's `include` does not reach, one under `outdir`,
-or one the build reads rewritten — a `.vue`, `.svelte` or `.astro` file — is not checked for calls.
+A call, `token('colors.nope')` or `token.value('colors.nope')`, returns `undefined`: in a style, the property is dropped
+and no rule is emitted for it. Calls are read off the build's own extraction, so a path it resolves through a constant
+or a ternary is judged as the build judges it, a path it cannot read is left alone, and the retired fallback argument
+after a path is not taken for one. A call whose result is tested or defaulted, `token('colors.brand') ?? '#fff'`,
+handles a missing token itself and is not reported. As with [`no-unresolved-styles`](./no-unresolved-styles.md), calls
+are not checked in a file the config's `include` does not reach, one under `outdir`, or one the build reads rewritten —
+a `.vue`, `.svelte` or `.astro` file.
 
 ## Examples
 

@@ -21,7 +21,7 @@ const title = cva({ variants: { weight: { bold: { fontWeight: 'bold' }, normal: 
 
 Recipe names and files do not enter atom identity, so identical declarations from `css()`, `cva()`, `sva()`, and config
 recipes produce one CSS rule. Recipe declarations are erased, finite runtime variant choices become small decision
-tables, and any open runtime style value fails compilation. There is no runtime styling fallback to retain the engine.
+tables, and any open runtime style value fails compilation rather than falling back to a runtime engine.
 
 Bamboo [fails](/docs/concepts/build-diagnostics) the build when a call names a pattern or token that does not exist:
 
@@ -38,16 +38,11 @@ the example apps in the repository that is 36–78% of `styles.css` — one goes
 Bamboo is used in production by [Contra](https://contra.com), whose UI has more than 20,000 `css()` call sites, and is
 covered by more than 3,000 tests.
 
-Bamboo CSS is a fork of [Panda CSS](https://panda-css.com/) with a smaller API and leaner output. `css`, `cva`, `sva`,
-`cx`, patterns and recipes carry over, so [migrating](/docs/migration/panda) is mostly a rename. A few things behave
-differently beyond the smaller surface — see [why Bamboo](/docs/overview/why-bamboo) and
-[what changed](/docs/overview/faq#how-is-bamboo-css-different-from-panda-css).
-
 ## How it works
 
-Bamboo's Rust/Oxc extractor scans your configured source graph and Vite compiles its style calls, globally pools recipe
-and utility atoms, and prunes the stylesheet against the module graph. The CLI generates the typed `styled-system`
-authoring surface and can inspect or preassemble CSS; it is not a styling integration. PostCSS does not emit Bamboo CSS.
+Bamboo's Rust/Oxc extractor scans your configured source graph; Vite compiles its style calls, globally pools recipe and
+utility atoms, and prunes the stylesheet against the module graph. The CLI generates the typed `styled-system` authoring
+surface and can inspect or preassemble CSS; it is not a styling integration. PostCSS does not emit Bamboo CSS.
 
 You author styles as plain objects. Tokens, recipes and variants are generated from your config as types, so the editor
 autocompletes them and the compiler checks them.
@@ -101,7 +96,7 @@ Get familiar with the core features and concepts in Bamboo.
   <Card
     arrow
     title="Tokens"
-    description="Learn how setup and customize design tokens to customize your colors, typography, and more"
+    description="Learn how to set up and customize design tokens for your colors, typography, and more"
     href="/docs/theming/tokens"
   />
   <Card
@@ -123,7 +118,3 @@ Get familiar with the core features and concepts in Bamboo.
     href="/docs/customization/utilities"
   />
 </Cards>
-
-## Acknowledgement
-
-Bamboo CSS started as a fork of [Panda CSS](https://panda-css.com/).

@@ -1,10 +1,7 @@
 ---
 title: Effects
-description: Bamboo provides utilities or style properties for applying various visual effects to elements.
+description: Bamboo provides utilities for opacity, shadows, blend modes, filters and more.
 ---
-
-Bamboo offers a range of utilities and style properties for applying visual effects to elements. These effects include
-opacity, shadows, blending modes, filters, and more.
 
 ## Opacity
 
@@ -18,8 +15,6 @@ opacity, shadows, blending modes, filters, and more.
 
 ## Box Shadow
 
-Apply box shadows to elements.
-
 ```jsx
 <div className={css({ boxShadow: 'lg' })} />
 ```
@@ -32,8 +27,6 @@ Apply box shadows to elements.
 
 ## Mix Blend Mode
 
-Control the blending mode of an element.
-
 ```jsx
 <div className={css({ mixBlendMode: 'multiply' })} />
 ```
@@ -43,8 +36,6 @@ Control the blending mode of an element.
 | `mixBlendMode` | `mix-blend-mode` | none           |
 
 ## Filter
-
-Apply various filters to elements.
 
 ```jsx
 <div className={css({ filter: 'auto', blur: 'sm' })} />
@@ -64,8 +55,6 @@ Apply various filters to elements.
 | `dropShadow` | `--drop-shadow` | none           |
 
 ## Backdrop Filter
-
-Apply filters to the backdrop of an element.
 
 ```jsx
 <div className={css({ backdropFilter: 'auto', backdropBlur: 'sm' })} />

@@ -3,8 +3,8 @@ title: Bamboo CLI
 description: Use the Bamboo CLI for code generation and maintenance alongside the required Vite integration.
 ---
 
-The CLI uses the same [build platform requirements](/docs/installation/vite#build-platform-requirements) as the Vite
-plugin. Supported published packages include the required native extractor; Rust is only needed to build Bamboo itself.
+The CLI has the same [build platform requirements](/docs/installation/vite#build-platform-requirements) as the Vite
+plugin. The published packages include the native extractor; Rust is only needed to build Bamboo itself.
 
 <Steps>
 
@@ -41,7 +41,7 @@ plugin. Supported published packages include the required native extractor; Rust
 
 ### Configure the content
 
-Add the paths to all of your JavaScript or TypeScript code where you intend to use bamboo.
+Add the paths of all the JavaScript or TypeScript code that uses Bamboo.
 
 ```js {5}
 import { defineConfig } from '@bamboocss/dev'
@@ -76,8 +76,7 @@ style calls and emit `virtual:bamboo.css`. The Vite plugin also keeps `styled-sy
 
 ## Troubleshooting
 
-If you're not getting import autocomplete in your IDE, you may need to include the `styled-system` directory in your
-`tsconfig.json` file:
+If your IDE does not autocomplete `styled-system` imports, add that directory to `include` in `tsconfig.json`:
 
 ```json filename="tsconfig.json"
 {

@@ -26,11 +26,11 @@ On the default preset that is the difference between one declaration and several
 ## Why lint it
 
 The build already knows. `prune.tokens` reports what it could not account for, and
-[`prune: { unresolved: 'error' }`](https://bamboocss.com/docs/references/config#prune) fails the build on a token path
-it cannot follow.
+[`prune: { unresolvedPath: 'error' }`](https://bamboocss.com/docs/references/config#prune) fails the build on a token
+path it cannot follow.
 
-This rule moves the same finding to where the code is written, so it shows up in the editor rather than in a build log —
-and it fires whatever `prune.tokens` is set to, which is useful before you turn `strict` on.
+This rule reports the same finding in the editor rather than in a build log, whatever `prune.tokens` is set to, which is
+useful before you turn `strict` on.
 
 ## The two messages
 

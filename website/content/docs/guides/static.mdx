@@ -3,9 +3,7 @@ title: Static CSS Generator
 description: Bamboo can be used to generate a static set of utility classes for your project.
 ---
 
-Bamboo can be used to generate a static set of utility classes for your project.
-
-This is useful if you want to use Bamboo in an HTML project or you want absolute zero runtime.
+A static set of classes is useful if you want to use Bamboo in an HTML project or you want absolute zero runtime.
 
 ## Usage
 
@@ -17,19 +15,15 @@ default:
 export default {
   hash: false,
   staticCss: {
-    // the css properties you want to generate
     css: [],
-    // the recipes you want to generate
     recipes: {},
-    // the patterns you want to generate
     patterns: {},
-    // the theme variants you want to generate
     themes: [],
   },
 }
 ```
 
-The `staticCss` property supports four properties:
+`staticCss` takes four properties:
 
 - `css` - an array of CSS rules you want to generate, each with their `conditions`
 - `recipes` - the component recipes you want to generate, or `'*'` for every recipe and every variant
@@ -38,9 +32,7 @@ The `staticCss` property supports four properties:
 
 ## Generating CSS Properties
 
-The `css` property is an array of CSS properties you want to generate with their `conditions`.
-
-You can specify the following options:
+Each entry of `css` takes:
 
 - `properties`: an object mapping each CSS property to the array of values to generate for it. `'*'` stands for every
   value the tokens define; any other entry is generated as written.
@@ -93,7 +85,7 @@ export default {
 }
 ```
 
-You can also directly specify a recipe's `staticCss` rules from inside a recipe config, e.g.:
+You can also set a recipe's `staticCss` rules inside the recipe config:
 
 ```js
 import { defineRecipe } from '@bamboocss/dev'
@@ -111,7 +103,7 @@ const card = defineRecipe({
 })
 ```
 
-would be the equivalent of defining it inside the main config:
+This is equivalent to defining it in the main config:
 
 ```js
 import { defineConfig } from '@bamboocss/dev'
@@ -126,7 +118,7 @@ export default defineConfig({
 })
 ```
 
-Or you could even generate the CSS for every config `recipe` / `slotRecipes` (and each of their variants):
+To generate the CSS for every config `recipe` / `slotRecipes` and all their variants:
 
 ```tsx filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -139,7 +131,7 @@ export default defineConfig({
 })
 ```
 
-This is mostly useful for testing purposes with [`Storybook`](/docs/installation/storybook).
+This is mostly useful for testing with [`Storybook`](/docs/installation/storybook).
 
 ## Generating Patterns
 
@@ -250,13 +242,13 @@ Properties that rarely need `responsive: true`:
 
 Reach for [`prune`](/docs/references/config#prune) first — it drops token declarations, `@property` registrations and
 keyframes the finished stylesheet cannot reach, and [`preflight.prune`](/docs/references/config#preflightprune) drops
-the parts of the reset that style elements you never render. These read the build's own output rather than guessing from
+the parts of the reset that style elements you never render. Both read the build's own output rather than guessing from
 your markup, so they are safe in ways a selector scan is not.
 
-Note that `staticCss` works against them: every rule it emits is a rule the pruning has to keep, along with whatever it
+`staticCss` works against them: every rule it emits is a rule the pruning has to keep, along with whatever it
 references. If you added a `staticCss` entry to stop a token category being pruned, use
 [`prune.keepTokens`](/docs/references/config#prunekeeptokens) instead — it keeps the declarations without emitting a
 rule per value to hold them up.
 
-For an even smaller css output size, you can utilize [PurgeCSS](https://purgecss.com/) to treeshake and remove unused
-CSS. This tool will analyze your template and match selectors against your CSS.
+For an even smaller CSS output, [PurgeCSS](https://purgecss.com/) removes unused CSS by matching the selectors in your
+CSS against your templates.

@@ -68,8 +68,8 @@ skills/
 
 - **Skills change with the API.** A change to something a skill names (a config option, a CLI command, a compiler
   diagnostic, a generated path) updates that skill in the same commit.
-- **Verify every claim against this repository.** Bamboo diverged from Panda, so Panda's docs and skills are not a
-  source: what Panda allows, the compiler may refuse.
+- **Verify every claim against this repository.** Other libraries' docs and skills are not a source: what they allow,
+  the compiler may refuse.
 - **Keep bodies short.** A skill is a decision engine, not documentation: under 200 lines where possible and never over
   300, with depth left to the docs it links.
 - **Frontmatter.** `name` matches the directory, in lowercase with hyphens, at most 64 characters. `description` is at

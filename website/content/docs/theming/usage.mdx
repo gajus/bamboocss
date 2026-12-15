@@ -1,13 +1,11 @@
 ---
 title: Using Tokens
-description: There are various ways to consume Bamboo tokens depending on your need at that point in time.
+description: Use Bamboo tokens in style properties, composite values and JavaScript.
 ---
-
-Learn the various ways to consume Bamboo tokens in your project.
 
 ## Style Properties
 
-The recommended way to consume your tokens is in the `css` function.
+The recommended way to use your tokens is in the `css` function:
 
 ```jsx
 import { css } from '../styled-system/css'
@@ -24,8 +22,8 @@ const App = () => (
 
 ## Composite values
 
-Some CSS properties like `border`, `box-shadow` allow you to specify multiple properties in its value. Reference a token
-inside one with `token(path.to.token)` — the same spelling used for semantic token values.
+Inside a value that sets several properties, like `border` or `box-shadow`, reference a token with
+`token(path.to.token)` — the same spelling used for semantic token values.
 
 ```js
 import { css } from '../styled-system/css'
@@ -33,7 +31,7 @@ import { css } from '../styled-system/css'
 const className = css({ border: '1px solid token(colors.red.400)' })
 ```
 
-You can also use it in media queries or any other CSS at-rule.
+This also works in media queries and any other CSS at-rule:
 
 ```js
 import { css } from '../styled-system/css'
@@ -46,21 +44,17 @@ const className = css({
 ```
 
 <Callout type="info">
-  Earlier versions also accepted a curly form, `{'{colors.red.400}'}`, which meant exactly the same thing. It has been
-  removed so there is one way to write a reference, and so was the second `fallback` argument. Both are errors rather
-  than silent fallbacks: a retired reference in a token value fails the build naming the token and its replacement, and
-  one in a style value throws where it is used. A value that may not name a token is resolved where that can be answered
-  — `PatternHelpers.token(path, fallback)` inside a pattern — rather than deferred into a string.
+  Earlier versions also accepted a curly form with the same meaning, `{'{colors.red.400}'}`, and a second `fallback`
+  argument. Both are removed, and both are errors: a retired reference in a token value fails the build naming the token
+  and its replacement, and one in a style value throws where it is used. A value that may not name a token is resolved
+  where that can be answered, such as with `PatternHelpers.token(path, fallback)` inside a pattern.
 </Callout>
 
 ## Vanilla JS
 
-Use the generated `token` function to query design tokens in your project. This is useful if you need direct access to
-your design tokens in the `style` attribute or when using CSS-in-JS libraries like `styled-components` or
-`@emotion/styled`
-
-> This approach is useful for incrementally adopting Bamboo in existing projects or
-> [dynamic styling](/docs/guides/dynamic-styling#token-choices)
+The generated `token` function reads your design tokens in JavaScript: in the `style` attribute, or with CSS-in-JS
+libraries like `styled-components` or `@emotion/styled`. It helps when adopting Bamboo incrementally in an existing
+project, and for [dynamic styling](/docs/guides/dynamic-styling#token-choices).
 
 ### Style Attribute
 
@@ -78,7 +72,7 @@ function App() {
 }
 ```
 
-Each of your design tokens will be available in the generated `/tokens` folder. It looks like this:
+The generated `/tokens` folder holds every token:
 
 ```js filename="styled-system/tokens/index.mjs"
 const tokens = {
@@ -91,45 +85,41 @@ const tokens = {
 }
 ```
 
-- The `token()` function returns the CSS custom property that references the token — the same for every token.
-- The `token.value()` function returns the resolved raw value: a string, or the number for a token holding one, typed as
-  one — `token.value('zIndex.modal')` is `1400`.
+- `token()` always returns the CSS custom property that references the token.
+- `token.value()` returns the resolved raw value: a string, or the number for a token holding one, typed as one —
+  `token.value('zIndex.modal')` is `1400`.
 
 Both are typesafe and expect a known dot-separated token path. Neither takes a fallback argument: a path that names no
-token returns `undefined`, so `token('colors.brand') ?? '#fff'` supplies one in the language.
+token returns `undefined`, so write `token('colors.brand') ?? '#fff'`.
 
 Using the example above, `token('colors.blue.200')` returns `var(--colors-blue-200)` and
 `token.value('colors.blue.200')` returns `#bfdbfe`.
 
 ### Which one to reach for
 
-Prefer `token()`. A variable reference keeps responding to whatever the cascade decides, so a value read through it
-still changes when the theme does.
+Prefer `token()`. A variable reference follows the cascade, so a value read through it still changes when the theme
+does.
 
-Reach for `token.value()` only where a CSS variable cannot be resolved — a `<canvas>` fill, a charting library, or a
-`<meta name="theme-color">` tag. It is a snapshot: it stops tracking the theme.
+Use `token.value()` only where a CSS variable cannot be resolved — a `<canvas>` fill, a charting library, or a
+`<meta name="theme-color">` tag. It is a snapshot that stops tracking the theme.
 
 It also only accepts a token that _has_ a literal. A conditional token has no single value to snapshot, a virtual one
-none of its own, and a negative one resolves to a `calc()` over its counterpart — so `token.value('colors.primary')` is
-a type error rather than a variable reference handed to a canvas that cannot resolve it. Those are what `token()` is
-for.
+none of its own, and a negative one resolves to a `calc()` over its counterpart, so `token.value('colors.primary')` is a
+type error. Use `token()` for those.
 
 <Callout type="warning">
-  Before Bamboo 2, `token()` returned the raw value for a plain token and the variable reference for a conditional one —
-  so which kind you got was decided by the theme rather than by the call, and adding a `_dark` variant to a token
-  silently changed what every caller received. `token()` now always returns the reference. If you were relying on the
-  literal, rename those calls to `token.value()`. `token.var()` and the second `fallback` argument are both gone —
-  `token()` is the reference, and `?? fallback` is the fallback.
+  Before Bamboo 2, `token()` returned the raw value for a plain token and the variable reference for a conditional one,
+  so adding a `_dark` variant to a token silently changed what every caller received. `token()` now always returns the
+  reference; if you relied on the literal, rename those calls to `token.value()`. `token.var()` and the second
+  `fallback` argument are both gone — `token()` is the reference, and `?? fallback` is the fallback.
 </Callout>
 
-The extractor follows a path built from a constant or a template literal, so `token(KEY)` is seen by the reachability
-analysis behind [`prune.tokens`](/docs/references/config#prune) as well as a path spelled out at the call. A template
-with a substitution is bounded rather than lost: ``token(`colors.${shade}`)`` keeps the `colors` category, because that
-is what its static head can reach.
+The build follows a `token()` path built from a constant, as in `token(KEY)`, or from a template literal, so
+[`prune.tokens`](/docs/references/config#prune) sees it as it sees a path spelled out. A template with a substitution
+keeps the category its static head reaches: ``token(`colors.${shade}`)`` keeps `colors`.
 
-A path with no static head — `token(key)`, `token('colors.' + shade)` — is the one the build cannot follow. Name the
-category those land in with [`prune.keepTokens`](/docs/references/config#prunekeeptokens), or set
-`prune: { tokens: false }`.
+The build cannot follow a path with no static head — `token(key)`, `token('colors.' + shade)`. Name the category those
+land in with [`prune.keepTokens`](/docs/references/config#prunekeeptokens), or set `prune: { tokens: false }`.
 
 ### Styled Components
 

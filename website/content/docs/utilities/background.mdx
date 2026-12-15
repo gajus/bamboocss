@@ -1,10 +1,7 @@
 ---
 title: Background
-description:
-  Bamboo provides the following utilities or style properties for styling background colors, gradients, and images.
+description: Bamboo provides utilities for styling background colors, gradients, and images.
 ---
-
-Use these utilities to style background colors, gradients, and images.
 
 ## Background Colors
 
@@ -20,8 +17,6 @@ Use these utilities to style background colors, gradients, and images.
 
 ## Background Gradients
 
-Properties to create a background gradient based on color stops.
-
 ```jsx
 <div
   className={css({
@@ -32,7 +27,7 @@ Properties to create a background gradient based on color stops.
 />
 ```
 
-Background and text gradients can be connected to design tokens. Here's how to define a gradient token in your theme.
+Background and text gradients can use design tokens. Define a gradient token in your theme:
 
 ```ts
 const theme = {
@@ -53,7 +48,7 @@ const theme = {
 }
 ```
 
-These tokens can be used in the `bgGradient` or `textGradient` properties.
+Use these tokens in `bgGradient` or `textGradient`:
 
 ```jsx
 <div

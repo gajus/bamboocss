@@ -3,29 +3,25 @@ title: Migrating from Theme UI
 description: Migrate your project from Theme UI to Bamboo.
 ---
 
-This guide outlines the steps needed to migrate your project from Theme UI to Bamboo and highlights key design
-differences between the two libraries.
+What the two libraries share:
 
-Here are some similarities between the two libraries.
+- Design tokens and themes.
+- Layout primitives — Theme UI's are components (`Box`, `Flex`, `Grid`), Bamboo's are pattern **functions** that return
+  a class name.
 
-- Both support design tokens and themes.
-- Both ship layout primitives — Theme UI as components (`Box`, `Flex`, `Grid`), Bamboo as pattern **functions** that
-  return a class name.
-
-Below are some of the differences between the two libraries. The one that shapes the whole migration: Bamboo has no JSX
-style props and no `sx` prop. Every style is a `css()`, `cva()` or pattern call whose class name you put on an element.
+The difference that shapes the whole migration: Bamboo has no JSX style props and no `sx` prop. Every style is a
+`css()`, `cva()` or pattern call whose class name you put on an element.
 
 ## Performance
 
-Theme UI relies on `@emotion/styled` to style components. This means that every time you use the `sx` prop, runtime
-CSS-in-JS is required to compute the styles in the browser. This can lead to performance issues in larger applications.
+Theme UI styles components with `@emotion/styled`, so every `sx` prop computes its styles in the browser at runtime,
+which can slow down larger applications.
 
 Bamboo's Vite compiler converts CSS-in-JS styles to static CSS at build time, avoiding runtime style computation.
 
 ## Theming
 
-In Theme UI, you need to wrap your application in a `ThemeProvider` component which is a wrapper around `@emotion/react`
-theme context.
+In Theme UI, you wrap your application in a `ThemeProvider`, a wrapper around `@emotion/react`'s theme context.
 
 ```jsx
 import { ThemeProvider } from 'theme-ui'
@@ -50,11 +46,8 @@ export default function App({ Component, pageProps }) {
 }
 ```
 
-In Bamboo, you don't need to wrap your application in a `ThemeProvider` component. Instead, you can pass the theme
-object to the `bamboo.config.js` file.
-
-The theme object in Bamboo is broken down into multiple parts, `tokens` and `semanticTokens`. The theme specification
-also required passing the tokens as `{ value: XX }`
+In Bamboo, there is no `ThemeProvider`: the theme goes in `bamboo.config.js`. It is split into `tokens` and
+`semanticTokens`, and each token is written as `{ value: XX }`.
 
 ```js filename="bamboo.config.js"
 import { defineConfig } from '@bamboocss/dev'
@@ -119,14 +112,13 @@ Reach for [`cva`](/docs/concepts/recipes) instead when the styles need a name an
 
 ## Variants
 
-In Theme UI, variants are used to create groups of styles based on the theme. It offers variant groups in the theme for
-several components.
+In Theme UI, variants are groups of styles in the theme. Several components read a variant group:
 
 - `Grid` maps to `theme.grids`
-- `Button`, `IconButton` maps to `theme.buttons`
-- `NavLink`, `Link` maps to `theme.links`
-- `Input`, `Select`, `Textarea` maps to `theme.forms`
-- `Heading`, `Text` maps to `theme.text`
+- `Button`, `IconButton` map to `theme.buttons`
+- `NavLink`, `Link` map to `theme.links`
+- `Input`, `Select`, `Textarea` map to `theme.forms`
+- `Heading`, `Text` map to `theme.text`
 
 ```js filename="theme.js"
 export default {
@@ -155,9 +147,8 @@ export default {
 <button sx={{ variant: 'buttons.primary' }} />
 ```
 
-In Bamboo, multi-variant styles are called recipes. Under Vite, inline and configured recipes resolve into the same
-globally shared declaration atoms as `css()`. What you choose is where the recipe lives and how its typed API is
-generated; recipe identity does not affect emitted CSS identity.
+In Bamboo, multi-variant styles are called recipes. Under Vite, inline and configured recipes compile to the same shared
+atoms as `css()`, so you only choose where the recipe lives and how its typed API is generated.
 
 Colocated with the component, using the `cva` function:
 
@@ -187,8 +178,7 @@ and projects and generates only the variants the project uses. You then import i
 
 ## Color Modes
 
-In Theme UI, colors modes can be used to create a user-configurable light and dark mode values that are automatically
-applied to components depending on color mode.
+In Theme UI, color modes hold user-configurable light and dark values that components pick up automatically.
 
 ```jsx filename="theme.js"
 const theme = {
@@ -206,8 +196,8 @@ const theme = {
 const Demo = () => <button sx={{ color: 'primary' }} />
 ```
 
-In Bamboo, color mode values are defined as `semanticTokens` in the theme. Semantic tokens change depending on the color
-mode, so the call site stays an ordinary `css({ color: 'primary' })`.
+In Bamboo, color mode values are `semanticTokens` in the theme. They change with the color mode, so the call site stays
+an ordinary `css({ color: 'primary' })`.
 
 ```js filename="bamboo.config.js"
 import { defineConfig } from '@bamboocss/dev'
@@ -267,7 +257,7 @@ export default defineConfig({
 
 ## Component Styles
 
-Theme UI offers pre-defined layout components like `Box`, `Stack`, `Grid`, `Flex`
+Theme UI offers predefined layout components like `Box`, `Stack`, `Grid` and `Flex`.
 
 ```jsx
 import { Box, Grid } from 'theme-ui'
@@ -282,10 +272,10 @@ const Demo = () => (
 )
 ```
 
-In Bamboo, these are called "layout patterns", or "patterns" for short. Each one is a function that returns a class
-name, so it composes with any element. Theme UI's `width` on a `Grid` is the minimum column width, which is
-`minChildWidth` here. Its responsive array becomes a condition object — an array is not a style value in Bamboo — so
-`[128, null, 192]` becomes `{ base: '128px', md: '192px' }`.
+In Bamboo, these are called "layout patterns", or "patterns" for short: functions that return a class name, so they
+compose with any element. Theme UI's `width` on a `Grid` is the minimum column width, `minChildWidth` here. An array is
+not a style value in Bamboo, so the responsive `[128, null, 192]` becomes a condition object,
+`{ base: '128px', md: '192px' }`.
 
 ```jsx
 import { css } from '../styled-system/css'

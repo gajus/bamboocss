@@ -1,26 +1,25 @@
 ---
 title: Presets
-description: Creating your own reusable preset for utilities and theme
+description: Create your own reusable preset for utilities and theme.
 ---
 
-By default, any configuration you add in your own `bamboo.config.js` file is smartly merged with the
-[default configuration](/docs/customization/theme), allowing you to override or extend specific parts of the
-configuration.
+By default, your `bamboo.config.js` is merged with the [default configuration](/docs/customization/theme), so you can
+override or extend specific parts of it.
 
-You can specify a preset in your `bamboo.config.js` file by using the `presets` option:
+Add a preset with the `presets` option:
 
 ```js
 import { defineConfig } from '@bamboocss/dev'
+import { defaultPresets } from '@bamboocss/dev/presets'
 
 export default defineConfig({
-  presets: ['@acmecorp/bamboo-preset'],
+  presets: [...defaultPresets, '@acmecorp/bamboo-preset'],
 })
 ```
 
 ## Creating a preset
 
-Presets are also valid Bamboo configuration objects, taking a similar shape to the configuration you would add in your
-`bamboo.config.ts` file.
+A preset is a Bamboo configuration object, with a shape similar to your `bamboo.config.ts`.
 
 > **Note:** Every preset must have a unique name.
 
@@ -43,18 +42,19 @@ export default definePreset({
 })
 ```
 
-You can then use this preset in your `bamboo.config.ts` file:
+Then use it in `bamboo.config.ts`:
 
 ```js filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
+import { defaultPresets } from '@bamboocss/dev/presets'
 import myPreset from './my-preset'
 
 export default defineConfig({
-  presets: [myPreset],
+  presets: [...defaultPresets, myPreset],
 })
 ```
 
-The available keys for a preset are:
+A preset can set these keys:
 
 - [`conditions`](/docs/concepts/conditional-styles)
 - [`global.css`](/docs/concepts/writing-styles#global-styles)
@@ -65,13 +65,12 @@ The available keys for a preset are:
 - [`presets`](#creating-a-preset) — a preset may itself nest presets
 - [`staticCss`](/docs/guides/static)
 - [`theme`](/docs/customization/theme)
-- [`themes`](/docs/guides/multiple-themes)
+- [`theme.variants`](/docs/guides/multiple-themes)
 - [`utilities`](/docs/customization/utilities)
 
 ### Asynchronous presets
 
-There are cases where you need to perform logic to determine the content of your preset, you'd call functions to do
-this. In cases where they're asynchronous; bamboo allows promises, given that they resolve to a valid preset object.
+When a preset's content takes asynchronous logic to determine, return a promise that resolves to a valid preset object:
 
 ```js filename="my-preset.js"
 export default async function myPreset() {
@@ -90,33 +89,30 @@ export default async function myPreset() {
 }
 ```
 
-You can then use this preset in your `bamboo.config.ts` file:
+Then call it in `bamboo.config.ts`:
 
 ```js filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
+import { defaultPresets } from '@bamboocss/dev/presets'
 import myPreset from './my-preset'
 
 export default defineConfig({
-  presets: [myPreset()],
+  presets: [...defaultPresets, myPreset()],
 })
 ```
 
 ## Which bamboo presets will be included ?
 
-![Visual helper](/stately-presets-merging.png)
-
-- `@bamboocss/preset-base`: included by `defaultPresets`, which is what an unset `presets` loads
-
-- `@bamboocss/preset-bamboo`: only included by default if you haven't specified the `presets` config option, otherwise
-  you'll have to include that preset by yourself like so:
+- `@bamboocss/preset-base` and `@bamboocss/preset-bamboo`: loaded by `defaultPresets`, which is what an unset `presets`
+  loads. A listed `presets` is the complete list, so spread `defaultPresets` to keep them:
 
 ```ts
-import bambooPreset from '@bamboocss/preset-bamboo'
 import { defineConfig } from '@bamboocss/dev'
+import { defaultPresets } from '@bamboocss/dev/presets'
 
 export default defineConfig({
   // ...
-  presets: [bambooPreset, myCustomPreset],
+  presets: [...defaultPresets, myCustomPreset],
 })
 ```
 

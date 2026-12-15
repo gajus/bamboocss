@@ -1,6 +1,6 @@
 ---
 title: Browser Support
-description: Learn about the browser support for Bamboo
+description: Browser support for Bamboo's CSS output
 ---
 
 Bamboo emits modern CSS and supports the latest stable releases of major browsers with:
@@ -40,8 +40,8 @@ A semantic token with a `_osDark` value and nothing else conditional is emitted 
 }
 ```
 
-`color-scheme` is emitted with the tokens rather than the reset. A sheet using `preflight: false` still needs it for
-`light-dark()` to select its dark arm. It has zero specificity, so an application can override it on a subtree:
+`color-scheme` is emitted with the tokens rather than the reset, since `light-dark()` needs it to select its dark arm
+even with `preflight: false`. It has zero specificity, so you can override it on a subtree:
 
 ```css
 [data-theme='dark'] {
@@ -53,9 +53,8 @@ A semantic token with a `_osDark` value and nothing else conditional is emitted 
 would otherwise lower it for any target older than the baseline, and the lowered form settles each token where the token
 is declared — the root — so the override above would change nothing.
 
-A token that also carries `_osLight` keeps its media blocks, because folding it would put a media declaration and a
-`light-dark()` arm in play for the same variable. `_dark` also remains separate because it is a selector rather than an
-operating-system media query.
+A token that also carries `_osLight` keeps its media blocks, and `_dark` stays separate because it is a selector rather
+than an operating-system media query.
 
 ## Additional CSS processing
 

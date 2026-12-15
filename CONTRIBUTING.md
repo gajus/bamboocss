@@ -1,11 +1,6 @@
-Thanks for showing interest to contribute to Bamboo CSS 💖, you rock!
-
-When it comes to open source, there are different ways you can contribute, all of which are valuable. Here's a few
-guidelines that should help you as you prepare your contribution.
+Thanks for your interest in contributing to Bamboo CSS 💖. These guidelines should help you prepare your contribution.
 
 ## Setup the Project
-
-The following steps will get you up and running to contribute to Bamboo CSS:
 
 Install Node.js and the pnpm version named in the root `package.json`, plus Rust through rustup. The native extractor's
 `packages/native-extractor/rust-toolchain.toml` pins the Rust toolchain; rustup installs it when the package builds.
@@ -17,33 +12,31 @@ the TypeScript packages. Consumers of published Bamboo packages use bundled bina
 2. Clone your fork locally
 
 ```sh
-git clone https://github.com/<your_github_username>/bamboo.git
-cd bamboo
+git clone https://github.com/<your_github_username>/bamboocss.git
+cd bamboocss
 ```
 
-3. Setup all the dependencies and packages by running `pnpm install`. This command will install dependencies.
+3. Run `pnpm install` to install the dependencies and build the packages.
 
-> If you run into any issues during this step, kindly reach out to the Bamboo CSS team here:
-> [Bamboo Discord](https://discord.gg/VQrkpsgSx7)
+> If you run into any issues during this step, [open an issue](https://github.com/gajus/bamboocss/issues).
 
 ## Development
 
-To improve our development process, we've set up tooling and systems. Bamboo CSS uses a monorepo structure with the
-following structure:
+Bamboo CSS is a monorepo.
 
 ### Directory Structure
 
-| Package                                       | Description                                                  |
-| --------------------------------------------- | ------------------------------------------------------------ |
-| [cli](packages/cli)                           | CLI package installed by the end user                        |
-| [core](packages/core)                         | Contains core features of Bamboo (utility, recipes, etc)     |
-| [config](packages/config)                     | Contains functions for reading and merging the bamboo config |
-| [generator](packages/generator)               | Contains codegen artifacts (js, css, jsx)                    |
-| [is-valid-prop](packages/is-valid-prop)       | Contains code for checking if a prop is a valid css prop     |
-| [node](packages/node)                         | Contains the Node.js API of Bamboo's features                |
-| [native-extractor](packages/native-extractor) | Rust/Oxc extraction, static evaluation and fold analysis     |
-| [token-dictionary](packages/token-dictionary) | Contains code used to process tokens and semantic tokens     |
-| [shared](packages/shared)                     | Contains shared TS                                           |
+| Package                                       | Description                                              |
+| --------------------------------------------- | -------------------------------------------------------- |
+| [cli](packages/cli)                           | CLI package installed by the end user                    |
+| [core](packages/core)                         | Core features of Bamboo (utility, recipes, etc)          |
+| [config](packages/config)                     | Functions for reading and merging the bamboo config      |
+| [generator](packages/generator)               | Codegen artifacts (js, css, types)                       |
+| [is-valid-prop](packages/is-valid-prop)       | Checks whether a prop is a valid css prop                |
+| [node](packages/node)                         | The Node.js API of Bamboo's features                     |
+| [native-extractor](packages/native-extractor) | Rust/Oxc extraction, static evaluation and fold analysis |
+| [token-dictionary](packages/token-dictionary) | Processes tokens and semantic tokens                     |
+| [shared](packages/shared)                     | Shared TS                                                |
 
 ### Tooling
 
@@ -69,13 +62,12 @@ all components.
 
 ## Think you found a bug?
 
-Please conform to the issue template and provide a clear path to reproduction with a code example. The best way to show
-a bug is by sending a minimal reproduction as a GitHub repo, CodeSandbox, or StackBlitz.
+Follow the issue template and include a minimal reproduction, ideally as a GitHub repo, CodeSandbox or StackBlitz.
 
 ## Proposing new or changed API?
 
-Please provide thoughtful comments and some sample API code. Proposals that don't line up with our roadmap or don't have
-a thoughtful explanation will be closed.
+Explain the proposal and include sample API code. Proposals that don't line up with our roadmap or lack a thoughtful
+explanation will be closed.
 
 ## Making a Pull Request?
 
@@ -84,59 +76,44 @@ counts as one.
 
 ### Commit Convention
 
-Before you create a Pull Request, please check whether your commits comply with the commit conventions used in this
-repository.
+Write commit messages as `category(scope or module): message`, using one of these categories:
 
-When you create a commit we kindly ask you to follow the convention `category(scope or module): message` in your commit
-message while using one of the following categories:
+- `feat / feature`: new code or new features
+- `fix`: a bug fix (reference the issue, if there is one)
+- `refactor`: a code change that is neither a fix nor a feature
+- `docs`: new or changed documentation (README, usage docs for a library or the CLI)
+- `build`: changes to the build or to dependencies, including new ones
+- `test`: new or changed tests
+- `ci`: continuous integration configuration (GitHub Actions, CI system)
+- `chore`: anything that fits none of the above
 
-- `feat / feature`: all changes that introduce completely new code or new features
-- `fix`: changes that fix a bug (ideally you will additionally reference an issue if present)
-- `refactor`: any code related change that is not a fix nor a feature
-- `docs`: changing existing or creating new documentation (i.e. README, docs for usage of a lib or cli usage)
-- `build`: all changes regarding the build of the software, changes to dependencies or the addition of new dependencies
-- `test`: all changes regarding tests (adding new tests or changing existing ones)
-- `ci`: all changes regarding the configuration of continuous integration (i.e. github actions, ci system)
-- `chore`: all changes to the repository that do not fit into any of the above categories
-
-If you are interested in the detailed specification you can visit https://www.conventionalcommits.org/ or check out the
+For the full specification, see https://www.conventionalcommits.org/ or the
 [Angular Commit Message Guidelines](https://github.com/angular/angular/blob/22b96b9/CONTRIBUTING.md#-commit-message-guidelines).
 
 ### Steps to PR
 
-1. Fork of the bamboo repository and clone your fork
+1. Fork the bamboo repository and clone your fork
 
-2. Create a new branch out of the `main` branch. We follow the convention `[type/scope]`. For example
-   `fix/accordion-hook` or `docs/menu-typo`. `type` can be either `docs`, `fix`, `feat`, `build`, or any other
-   conventional commit type. `scope` is just a short id that describes the scope of work.
+2. Create a branch off `main`, named `[type/scope]`, for example `fix/accordion-hook` or `docs/menu-typo`. `type` is
+   `docs`, `fix`, `feat`, `build` or any other conventional commit type; `scope` is a short id describing the work.
 
 3. Make and commit your changes following the
    [commit convention](https://github.com/gajus/bamboocss/blob/main/CONTRIBUTING.md#commit-convention). As you develop,
-   you can run `pnpm pkg <module> build` and `pnpm pkg <module> test` to make sure everything works as expected. Please
-   note that you might have to run `pnpm boot` first in order to build all dependencies.
+   run `pnpm build` and `pnpm test <path>` (for example `pnpm test packages/core`) from the repository root to check
+   your work.
 
-4. Run `pnpm changeset` to create a detailed description of your changes. This will be used to generate a changelog when
-   we publish an update. [Learn more about Changeset](https://github.com/atlassian/changesets/tree/master/packages/cli).
-   Please note that you might have to run `git fetch origin main:master` (where origin will be your fork on GitHub)
-   before `pnpm changeset` works.
-5. Also, if you provide `jsx` snippets to the changeset, please turn off the live preview by doing the following at the
-   beginning of the snippet: ` ```jsx live=false`
+4. Run `pnpm changeset` to describe your changes for the changelog.
+   [Learn more about Changeset](https://github.com/atlassian/changesets/tree/master/packages/cli).
 
-> If you made minor changes like CI config, oxfmt, etc, you can run `pnpm changeset add --empty` to generate an empty
-> changeset file to document your changes.
+> For minor changes such as CI config or oxfmt, run `pnpm changeset add --empty` to generate an empty changeset file.
 
 ### Tests
 
 All commits that fix bugs or add features need a test.
 
-## Want to write a blog post or tutorial
-
-That would be amazing! Reach out to the core team here: https://discord.gg/VQrkpsgSx7. We would love to support you any
-way we can.
-
 ## Want to help improve the docs?
 
-Our docsite lives in the [monorepo](./website/pages/docs/).
+The docs site lives in [`website/content/docs`](./website/content/docs/).
 
 ## License
 

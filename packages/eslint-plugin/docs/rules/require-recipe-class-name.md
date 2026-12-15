@@ -11,10 +11,9 @@ const button = cva({ base: { padding: '4' } })
 // → 'cva_a1b2c3'
 ```
 
-That name is derived twice — once by the build while it emits the stylesheet, once by the browser. The build hashes the
-config it could **read**; the browser hashes the one it **holds**. Anything the build cannot resolve makes those two
-objects differ, so the two derive different names, the element carries classes no rule was emitted under, and it renders
-with **no styles at all**.
+The build hashes the config it could **read**; the browser hashes the one it **holds**. Anything the build cannot
+resolve makes the two differ, so the element carries classes no rule was emitted under and renders with **no styles at
+all**.
 
 ```jsx
 // ⚠️ the build cannot resolve the spread, so it hashes a different object
@@ -25,9 +24,8 @@ const button = cva({
 
 ## How to fix it
 
-Name the recipe. The identity short-circuits on `className` and never hashes the styles, so extraction fidelity stops
-deciding what the classes are called — and a declaration the build could not read costs only itself, rather than
-everything:
+Name the recipe. Its classes are then named after `className`, never a hash of its styles, so a declaration the build
+could not read costs only itself, rather than everything:
 
 ```jsx
 const button = cva({

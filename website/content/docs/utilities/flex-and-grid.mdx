@@ -1,21 +1,14 @@
 ---
 title: Flex and Grid
-description:
-  Bamboo provides a set of utilities and style properties for flexible box layout (Flex) and grid layout (Grid). These
-  utilities are designed to make it easy to create responsive and dynamic layouts in your application.
+description: Bamboo provides utilities for flexible box layout (Flex) and grid layout (Grid).
 ---
-
-Bamboo provides a set of utilities and style properties for flexible box layout (Flex) and grid layout (Grid). These
-utilities are designed to make it easy to create responsive and dynamic layouts in your application.
 
 ## Flex
 
-Flex utilities are designed to control the layout and behavior of flex containers and items.
-
 ### Flex Basis
 
-The `flexBasis` utility sets the initial main size of a flex item, distributing the available space along the main axis.
-It supports `sizes` tokens and fractional literal values like “1/2”, “2/3", etc.
+The `flexBasis` utility sets the initial main size of a flex item. It supports `sizes` tokens and fractions such as
+`1/2` and `2/3`.
 
 ```jsx
 <div className={css({ flexBasis: '1/2' })} />
@@ -23,7 +16,7 @@ It supports `sizes` tokens and fractional literal values like “1/2”, “2/3"
 
 ### Flex
 
-The `flex` utility defines the flexibility of a flex container or item. Supported values:
+The `flex` utility supports these values:
 
 | Value     |            |
 | --------- | ---------- |
@@ -34,7 +27,7 @@ The `flex` utility defines the flexibility of a flex container or item. Supporte
 
 ### Flex Direction
 
-The `flexDirection` utility sets the direction of the main axis in a flex container. It's shorthand is `flexDir`.
+The `flexDirection` utility, shorthand `flexDir`, sets the direction of a flex container's main axis.
 
 ```jsx
 <div className={css({ flexDir: 'column' })} />
@@ -42,20 +35,13 @@ The `flexDirection` utility sets the direction of the main axis in a flex contai
 
 ## Grid
 
-Grid utilities offer control over various grid layout properties, providing a powerful system for creating layouts with
-rows and columns.
-
 ### Grid Template Columns
-
-The `gridTemplateColumns` utility defines the columns of a grid container.
 
 ```jsx
 <div className={css({ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' })} />
 ```
 
 ### Grid Template Rows
-
-The `gridTemplateRows` utility defines the rows of a grid container.
 
 ```jsx
 <div className={css({ gridTemplateRows: 'repeat(3, minmax(0, 1fr))' })} />

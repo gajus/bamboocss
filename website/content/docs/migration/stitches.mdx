@@ -3,25 +3,17 @@ title: Migrating from Stitches
 description: Migrate your project from Stitches to Bamboo.
 ---
 
-This guide helps you migrate from Stitches to Bamboo and understand the design differences between the libraries.
+What the two libraries share:
 
-> **Disclaimer:** This isn't about comparing which one is best. Bamboo and Stitches are two different CSS-in-JS
-> solutions with design decisions.
-
-Here are some similarities between the two libraries.
-
-- Bamboo uses the object literal syntax to define styles. It also supports the shorthand syntax for the `margin` and
-  `padding` properties.
-- Bamboo supports the `variants`, `defaultVariants` and `compoundVariants` APIs.
-- Bamboo supports design tokens and themes.
-- Bamboo supports all the variants of nested selectors (attribute, class, pseudo, descendant, child, sibling selectors
-  and more). It also requires the use of the `&` to chain selectors.
-
-Below are some of the differences between the two libraries.
+- Object literal styles, with shorthands for `margin` and `padding`.
+- The `variants`, `defaultVariants` and `compoundVariants` APIs.
+- Design tokens and themes.
+- Every kind of nested selector (attribute, class, pseudo, descendant, child, sibling and more). Bamboo requires `&` to
+  chain them.
 
 ## css function
 
-In Stitches, the `css` function is used to author both regular style objects and variant style objects.
+In Stitches, the `css` function authors both regular and variant style objects.
 
 ```tsx
 import { css } from '@stitches/react'
@@ -42,8 +34,7 @@ const styles = css({
 <button className={styles({ variant: 'primary' })} />
 ```
 
-In Bamboo, the `css` function is only used to author atomic styles, and the `cva` function to create variant style
-objects.
+In Bamboo, `css` authors atomic styles only, and `cva` creates variant style objects.
 
 **The css function**
 
@@ -102,12 +93,10 @@ const Button = styled('button', {
 // => <button class="c-coNKBW c-coNKBW-dnSdJM-variant-primary">Button</button>
 ```
 
-Bamboo has no `styled` factory. Base styles go under the `base` key of a recipe. With Vite, inline and configured
-recipes compile into the same globally shared atom pool; the choice is about organization and generated API, not CSS
-identity.
+Bamboo has no `styled` factory. Base styles go under the `base` key of a recipe, which you define in one of two places.
+With Vite, both compile to the same shared atoms, so the choice is about organization and generated API, not CSS.
 
-- **Colocated** with the component, using the `cva` function. Static selections compile directly; finite runtime axes
-  compile to reduced decision tables containing only complete reachable style sets.
+- **Colocated** with the component, using the `cva` function.
 
 ```tsx
 import { cva } from '../styled-system/css'
@@ -122,11 +111,10 @@ const button = cva({
 // => <button class="button">Button</button>
 ```
 
-`className` is optional extraction metadata. It does not enter Vite's declaration identity or the names of the atoms it
-emits.
+`className` is optional extraction metadata: it does not name the atoms Vite emits.
 
-- **In the config**, by defining the recipe in `bamboo.config.ts`. It uses the same Vite lowering as an inline recipe,
-  while codegen exposes a named import and its variant types.
+- **In the config**, by defining the recipe in `bamboo.config.ts`. Codegen exposes it as a named import, with its
+  variant types.
 
 ```ts
 import { defineConfig, defineRecipe } from '@bamboocss/dev'
@@ -164,7 +152,7 @@ import { buttonStyle } from '../styled-system/recipes'
 
 ## Responsive Styles
 
-In Stitches, you configure breakpoints in the `media` key of the `createStitches` method, and use it via the
+In Stitches, you configure breakpoints in the `media` key of the `createStitches` method and use them with the
 `@<breakpoint>` syntax.
 
 ```ts
@@ -187,7 +175,7 @@ const styles = css({
 })
 ```
 
-In Bamboo, you configure breakpoints in the `theme.breakpoints` key of the `bamboo.config` function
+In Bamboo, you configure breakpoints in the `theme.breakpoints` key of the `bamboo.config` function:
 
 ```ts
 import { defineConfig } from '@bamboocss/dev'
@@ -214,9 +202,7 @@ const styles = css({
 })
 ```
 
-In Stitches, you use the `@initial` keyword to target the base styles.
-
-In Bamboo, you use the `base` key to target the base styles.
+Where Stitches targets the base styles with the `@initial` keyword, Bamboo uses the `base` key.
 
 ## Tokens and Theme
 
@@ -273,8 +259,8 @@ const styles = css({
 })
 ```
 
-Notice that in Bamboo, you don't need to use the `$` prefix to access the tokens. If you want to keep it across the
-board, format the token names in a hook rather than renaming every token:
+Bamboo tokens take no `$` prefix. To keep it everywhere, format the token names in a hook rather than renaming every
+token:
 
 ```ts
 import { defineConfig } from '@bamboocss/dev'
@@ -298,7 +284,7 @@ export default defineConfig({
 
 ### Themes
 
-In Stitches, the `createTheme` function is used to define dark theme values.
+In Stitches, the `createTheme` function defines dark theme values.
 
 ```tsx
 import { createStitches } from '@stitches/react'
@@ -319,8 +305,7 @@ const darkTheme = createTheme({
 </div>
 ```
 
-In Bamboo, themes are designed as semantic tokens. You can define the semantic tokens in the `semanticTokens` key of the
-`bamboo.config` function.
+In Bamboo, themes are semantic tokens, defined in the `semanticTokens` key of the `bamboo.config` function.
 
 ```ts
 import { defineConfig } from '@bamboocss/dev'
@@ -343,7 +328,7 @@ export default defineConfig({
 
 ### Token Aliases
 
-In Stitches, you can create locally scoped tokens using the `$$` prefix
+In Stitches, you create locally scoped tokens with the `$$` prefix.
 
 ```ts
 import { styled } from '@stitches/react'
@@ -354,8 +339,7 @@ const Button = styled('button', {
 })
 ```
 
-In Bamboo, there's no special syntax, you need to use the css variable syntax. CSS variables are able to query the theme
-tokens directly using dot notation
+Bamboo has no special syntax: use a CSS variable, which can reference theme tokens directly with dot notation.
 
 ```ts
 import { css } from '../styled-system/css'
@@ -436,7 +420,7 @@ const style = css({
 
 ## Utils
 
-In Stitches, you can define utilities by using the `utils` key in the `createStitches` method.
+In Stitches, you define utilities in the `utils` key of the `createStitches` method.
 
 ```ts
 import { createStitches, type PropertyValue } from '@stitches/react'
@@ -450,10 +434,8 @@ const { styled, css } = createStitches({
 })
 ```
 
-In Bamboo, you get a lot of built-in utilities (like mx, marginX, my, py, etc.) that you can use out of the box. You can
-also create custom utilites using the `utilities` key in the `bamboo.config` function.
-
-The utilities API allows you define the connected token scale, generated className, and transform function.
+Bamboo has many built-in utilities, such as `mx`, `marginX`, `my` and `py`. Create custom ones in the `utilities` key of
+the `bamboo.config` function, with their connected token scale, generated className and transform function.
 
 ```ts
 import { defineConfig } from '@bamboocss/dev'
@@ -478,9 +460,9 @@ export default defineConfig({
 })
 ```
 
-> Running `bamboo codegen` will update the typings for the utilities, allowing for a type-safe developer experience.
+> `bamboo codegen` updates the typings for the utilities.
 
-Then you can use the utility in your styles.
+Then use the utility in your styles.
 
 ```tsx
 import { css } from '../styled-system/css'
@@ -505,10 +487,9 @@ const globalStyles = globalCss({
 globalStyles()
 ```
 
-In Bamboo, you define the global styles in the `bamboo.config.ts` under `global.css`, using the `defineGlobalStyles`
-helper.
+In Bamboo, you define them in `bamboo.config.ts` under `global.css`, with the `defineGlobalStyles` helper.
 
-> The styles are emitted automatically under the `base` cascade layer by the Vite plugin
+> The Vite plugin emits them automatically under the `base` cascade layer.
 
 ```ts {3-5}
 import { defineConfig, defineGlobalStyles } from '@bamboocss/dev'
@@ -544,7 +525,7 @@ const buttonClass = css({
 })
 ```
 
-In Bamboo, you need to use the native selector directly. This is largely due to the static nature of Bamboo
+In Bamboo, styles are static, so use the native selector directly.
 
 ```tsx
 import { css } from '../styled-system/css'
@@ -566,10 +547,9 @@ const buttonClass = css({
 Stitches needs per-framework SSR wiring — `getCssText()` from `createStitches`, and its output placed into the document
 head by hand.
 
-Bamboo needs none of it. Styles are extracted and emitted at build time by the Vite plugin, so there is nothing to
-collect at request time.
+Bamboo needs none of it: the Vite plugin emits styles at build time, so there is nothing to collect at request time.
 
 ## Conclusion
 
-Before choosing your preferred CSS-in-JS library, be sure to consider your engineering and design goals. Both Stitches
-and Bamboo are capable of achieving many of the same styling goals, but they have different approaches.
+The two libraries reach many of the same styling goals by different approaches; weigh them against your engineering and
+design goals.

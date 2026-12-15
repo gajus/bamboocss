@@ -3,12 +3,9 @@ title: Config Functions
 description: Functions to expose types for your config.
 ---
 
-Config functions help define and provide type information for your configuration. These utilities enhance code
-readability, enforce consistency, and ensure robust type checking.
+Config functions add type information to your configuration as you define it.
 
 ## Config Creators
-
-To help defining config in a type-safe way, you can use the following helpers:
 
 ### `defineConfig`
 
@@ -247,7 +244,7 @@ const defineTheme = defineThemeContract({
 ### `defineMixins`
 
 Function for [mixin](/docs/theming/mixins) definitions. Replaces `defineTextStyles`, `defineLayerStyles` and
-`defineAnimationStyles`, which differed only in which css properties the value could set.
+`defineAnimationStyles`.
 
 ```ts
 import { defineMixins } from '@bamboocss/dev'
@@ -274,13 +271,10 @@ export const mixins = defineMixins({
 
 ### `defineStyles`
 
-Function for style definitions.
+Function for reusable style definitions in the config, such as styles shared by several variants of a
+[recipe](/docs/concepts/recipes#config-recipe).
 
-This comes in handy when you want to define reusable styles in the config.
-
-E.g. a set of styles to be used in multiple variants within a [recipe](/docs/concepts/recipes#config-recipe).
-
-```ts {3, 14, 18} filename="recipes/button.ts"
+```ts {3, 15, 19} filename="recipes/button.ts"
 import { defineRecipe, defineStyles } from '@bamboocss/dev'
 
 const buttonVisualStyles = defineStyles({
@@ -307,8 +301,6 @@ export const buttonRecipe = defineRecipe({
 ```
 
 ## Token Creators
-
-To help defining tokens in a type-safe way, you can use the following helpers:
 
 ### `defineTokens`
 

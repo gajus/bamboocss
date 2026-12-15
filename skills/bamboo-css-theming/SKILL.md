@@ -27,8 +27,7 @@ Bamboo's config keys are named after these words. A loose word turns into the wr
 - **Primitive token**: a raw scale value in `theme.tokens`, named for what it is (`blue.500`, `spacing.4`).
 - **Semantic token**: a value in `theme.semanticTokens`, named for its role (`fg.muted`, `danger`), free to differ per
   condition.
-- **Mixin**: a named bundle of declarations in `theme.mixins`, applied with `css({ mixin: 'heading.h1' })`. It replaces
-  Panda's text, layer and animation styles.
+- **Mixin**: a named bundle of declarations in `theme.mixins`, applied with `css({ mixin: 'heading.h1' })`.
 - **Recipe**: a component's styles and variants, from `cva` in a file or `theme.recipes` in config. A **slot recipe**
   (`sva`, `theme.slotRecipes`) styles several named parts, its **slots**. The slot list is the component's anatomy.
 - **Variant axis**: one key under `variants`. A **compound variant** applies when several axes match at once.

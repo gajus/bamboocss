@@ -1,10 +1,7 @@
 ---
 title: Focus Ring
-description: Style focus states with accessibility-first focus ring utilities.
+description: Style focus and focus-visible states with focus ring utilities.
 ---
-
-Focus rings are essential for accessibility, helping users identify which element currently has keyboard focus. Bamboo
-provides comprehensive focus ring utilities that work with both regular focus and focus-visible states.
 
 ## Focus Ring Variants
 
@@ -43,15 +40,11 @@ The `focusVisibleRing` utility only applies focus styles during keyboard navigat
 
 ### Focus Ring vs. Focus Visible Ring
 
-The Focus Visible Ring functions similarly to the Focus Ring, but with a key difference: it only applies focus indicator
-styles when an element receives keyboard focus.
-
-This ensures that the focus ring is visible only when navigating via keyboard, improving accessibility without affecting
-mouse interactions.
+Unlike `focusRing`, `focusVisibleRing` shows the ring only on keyboard focus, so mouse interactions are unaffected.
 
 ## Customization
 
-You can customize focus ring appearance with additional utilities:
+Customize the ring with these utilities:
 
 ```jsx
 <button
@@ -76,13 +69,12 @@ You can customize focus ring appearance with additional utilities:
 | `focusRingStyle`   | `--focus-ring-style`      | `borderStyles` | Focus ring style         |
 | `focusRingOffset`  | `--focus-ring-offset`     | `spacing`      | Distance from element    |
 
-The four modifiers emit a custom property and nothing else. They do not style anything on their own — a `focusRing` or
-`focusVisibleRing` variant is what reads them. The variables inherit, so setting them on an ancestor themes the rings of
-its whole subtree.
+The four modifiers only set a custom property, which a `focusRing` or `focusVisibleRing` variant reads; alone, they
+style nothing. The variables inherit, so setting them on an ancestor themes every ring in its subtree.
 
 ## Global Ring Color
 
-You can set a global focus ring color by defining the CSS custom property:
+Set a global focus ring color with the `--global-color-focus-ring` custom property:
 
 ```ts filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -98,7 +90,7 @@ export default defineConfig({
 })
 ```
 
-This color will be used as the default for all focus rings unless overridden by the `focusRingColor` prop.
+It is the default for every focus ring that `focusRingColor` does not override.
 
 ## Examples
 

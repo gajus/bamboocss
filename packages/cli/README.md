@@ -1,6 +1,6 @@
 # Bamboo CLI
 
-[Bamboo](https://bamboocss.com/) is a CSS-in-JS tool with build time generated styles, RSC compatible, multi-variant
-support, and best-in-class developer experience.
+[Bamboo](https://bamboocss.com/) is a CSS-in-JS tool with styles generated at build time, RSC compatibility and
+multi-variant support.
 
-This package is the CLI - documentation can be found at https://bamboocss.com/docs/installation/cli.
+This package is the CLI; its documentation is at https://bamboocss.com/docs/installation/cli.

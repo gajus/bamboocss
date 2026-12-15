@@ -3,27 +3,26 @@ title: Spec
 description: Document your design system in Bamboo.
 ---
 
-A spec is a readable JSON representation of the theme structure in your bamboo config. They're designed to be used for
-**documentation purposes** in your own docs websites and Storybook. Some common use cases:
+A spec is a readable JSON representation of the theme in your bamboo config, for **documentation** in your own docs
+website or Storybook. Common uses:
 
 - Document tokens in your theme (colors, spacing, fonts, etc.)
-- Showcase the recipes and slot recipes (include their variants and default variants)
+- Showcase the recipes and slot recipes (with their variants and default variants)
 - Document the typography styles and layer styles
 
 ## Spec Command
 
-To create the spec files, run the following command in your terminal:
+Generate the spec files with:
 
 ```bash
 pnpm bamboo spec
 ```
 
-Learn more about the spec CLI flags [here](/docs/references/cli#spec)
+See the [CLI reference](/docs/references/cli#spec) for its flags.
 
 ## Spec Output
 
-The spec command generates a set of JSON files that represent your entire design system. Here's an example of the output
-structure:
+The command writes a set of JSON files that represent your design system:
 
 ```sh
 styled-system/
@@ -39,17 +38,15 @@ styled-system/
     └── tokens.json               # Raw design tokens grouped by category
 ```
 
-`color-palette.json` and `themes.json` are only written when there is something to write: the first when the theme
-defines at least one color palette and `theme.colorPalette.enabled` is not `false`, the second when `themes` is
-non-empty. The other nine are always emitted, with an empty `data` array if nothing is configured.
-
-Below is a breakdown of what each file contains and how it can be used.
+`color-palette.json` is written only when the theme defines at least one color palette and `theme.colorPalette.enabled`
+is not `false`, and `themes.json` only when `themes` is non-empty. The other nine are always written, with an empty
+`data` array if nothing is configured.
 
 ### `tokens.json`
 
 #### Structure
 
-This file contains an array of raw design tokens grouped by category
+An array of raw design tokens, grouped by category:
 
 ```json
 {
@@ -81,7 +78,7 @@ Each token in the `values` array includes:
 
 #### Usage
 
-Here's an example of how to document color tokens:
+To document color tokens:
 
 ```tsx
 import { grid } from 'styled-system/patterns'
@@ -110,7 +107,7 @@ const Demo = () => {
 }
 ```
 
-Your color token documentation should look similar to this:
+The result looks like this:
 
 ![Token Spec Documentation](/token-spec.png)
 
@@ -118,8 +115,7 @@ Your color token documentation should look similar to this:
 
 #### Structure
 
-This file contains an array of semantic token definitions grouped by category, with conditional values for different
-modes (e.g., light/dark).
+An array of semantic tokens, grouped by category, with their value per condition (e.g., light/dark):
 
 ```json
 {
@@ -158,7 +154,7 @@ Each semantic token in the `values` array includes:
 
 #### Structure
 
-This file contains an array of recipe definitions for styling components with variant support.
+An array of recipe definitions with their variants:
 
 ```json
 {
@@ -193,7 +189,7 @@ Each recipe in the `data` array includes:
 
 #### Usage
 
-Here's an example of how to document a button recipe within a table:
+To document a button recipe in a table:
 
 ```tsx
 import recipes from 'styled-system/specs/recipes.json'
@@ -233,25 +229,22 @@ const Demo = () => {
 }
 ```
 
-Your button recipe documentation should look similar to this:
+The result looks like this:
 
 ![Recipe Spec Documentation](/recipe-spec.png)
 
 ### `color-palette.json`
 
-Contains a list of all color names defined in your palette.
+Lists the palette names, not their color scales (e.g., 500, 600):
 
 - `values` – an array of color keys (e.g., `"blue"`, `"teal"`, `"pink"` and more).
-- Does not contain the color scales (e.g., 500, 600); it only lists the available palette names.
 - `functionExamples` – examples of how to use `colorPalette` in the `css` function
-
-This file is only written when the theme has at least one color palette and `theme.colorPalette.enabled` is not `false`.
 
 ### `mixins.json`
 
 #### Structure
 
-This file contains an array of the named style bundles the theme declares.
+An array of the mixins the theme declares:
 
 ```json
 {
@@ -271,14 +264,13 @@ Each mixin in the `data` array includes:
 - **description**: optional description of the bundle
 - **functionExamples**: examples of how to apply it in the `css` function
 
-The declarations themselves are not part of the spec. If no mixins are configured in your `bamboo.config.ts` file, this
-file will contain an empty data array.
+The declarations themselves are not part of the spec.
 
 ### `keyframes.json`
 
 #### Structure
 
-This file contains an array of keyframe definitions for CSS animations.
+An array of keyframe definitions:
 
 ```json
 {
@@ -301,7 +293,7 @@ Each keyframe in the `data` array includes:
 
 #### Structure
 
-This file contains an array of pattern definitions for layout utilities.
+An array of pattern definitions:
 
 ```json
 {
@@ -333,7 +325,7 @@ Each pattern in the `data` array includes:
 
 #### Usage
 
-Here's an example of how to document patterns with their properties:
+To document patterns and their properties:
 
 ```tsx
 import patterns from 'styled-system/specs/patterns.json'
@@ -373,7 +365,7 @@ const Demo = () => {
 
 ### `conditions.json`
 
-Contains an array of condition entries. Each entry includes:
+An array of conditions, each with:
 
 - `name` – the condition key used in style objects (e.g.,`_hover`, `_focus`, `_focusWithin`)
 - `value` – the CSS selector or media query that the condition maps to
@@ -381,7 +373,7 @@ Contains an array of condition entries. Each entry includes:
 
 ### `themes.json`
 
-Contains one entry per theme declared in `themes`. Each entry includes:
+One entry per theme declared in `themes`, each with:
 
 - `name` – the theme key
 - `tokens` – the token groups the theme overrides, in the same shape as `tokens.json`
@@ -391,6 +383,5 @@ Contains one entry per theme declared in `themes`. Each entry includes:
 
 ### Can I edit the spec files directly?
 
-**No.** The spec files are **generated** files–you should **not** edit your design tokens, recipes, or theme directly in
-these files. All configuration changes must be made in your `bamboo.config.ts` file. The spec files exist purely for
-documentation and visualization purposes.
+**No.** The spec files are **generated**, for documentation only. Make every configuration change in your
+`bamboo.config.ts`.

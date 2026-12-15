@@ -1,11 +1,11 @@
 ---
 title: Merging Styles
-description: Learn how to merge multiple styles without conflicts.
+description: Merge multiple styles without conflicts.
 ---
 
 ## Merging `css` objects
 
-You can merge multiple style objects together using the `css` function.
+Pass several style objects to the `css` function to merge them.
 
 ```js
 import { css } from 'styled-system/css'
@@ -22,11 +22,10 @@ const style2 = {
 const className = css(style1, style2) // => '_w1ddk4:bg_blue _Btm_AK:c_white'
 ```
 
-In some cases though, the style object might not be colocated in the same file as the component. In this case, you can
-use the `css.raw` function to preserve the original style object.
+When a style object is not in the same file as the component, define it with the `css.raw` function.
 
-> `css.raw(...)` is an identity function: it returns its input, and serves as a hint to the compiler that the value is a
-> style object. Recipes have no `.raw()` — to combine a recipe with other styles, see the `cx()` sections below.
+> `css.raw(...)` is an identity function: it returns its input, and tells the compiler the value is a style object.
+> Recipes have no `.raw()` — to combine a recipe with other styles, see the `cx()` sections below.
 
 ```js filename="style.js"
 import { css } from 'styled-system/css'
@@ -51,8 +50,7 @@ const className = css(style1, style2) // => '_w1ddk4:bg_blue _Btm_AK:c_white'
 
 > **Added in v1.6.1**
 
-You can also spread `css.raw` objects within style declarations. This is particularly useful for reusing styles in
-nested selectors, conditions, and complex compositions:
+You can spread `css.raw` objects within style declarations, to reuse styles in nested selectors and conditions:
 
 ### Child selectors
 
@@ -84,8 +82,7 @@ const card = css({
 
 ## Merging `cva` + `css` styles
 
-Compose an inline `cva` recipe with a style object through `cx()`. The compiler merges both StyleSets before allocating
-classes, so the later argument wins.
+Compose an inline `cva` recipe with a style object through `cx()`. The later argument wins.
 
 ```js
 import { css, cx, cva } from 'styled-system/css'
@@ -150,9 +147,8 @@ const className = cx(
 
 ## Merging config recipe and style object
 
-With the Vite compiler, an analyzable `cx()` composes the recipe and utility StyleSets before allocating shared atoms.
-Later arguments win by property and conditions, as the runtime `cx` merges, and losing declarations are not emitted for
-that composition.
+Compose a config recipe with a style object through `cx()` too. Later arguments win by property and conditions, as the
+runtime `cx` merges, and losing declarations are not emitted for that composition.
 
 ```js
 import { css, cx } from 'styled-system/css'
@@ -168,8 +164,8 @@ const className = cx(
 // => a shared atom string containing the final red background
 ```
 
-That override works because Vite can see and compose both Bamboo StyleSets. If one argument is an arbitrary runtime
-class, the generated `cx` merges it at runtime instead, keeping the last class per property and conditions — see
+This works when the compiler can see both arguments. If one is an arbitrary runtime class, the generated `cx` merges it
+at runtime instead, keeping the last class per property and conditions — see
 [Classname concatenation](/docs/concepts/writing-styles#classname-concatenation).
 
 ## Merging within JSX component
@@ -204,6 +200,6 @@ function Demo() {
 }
 ```
 
-`css(base, props.css)` with an open runtime prop cannot be compiled. Renaming the prop or wrapping its value in
-`css.raw()` does not change that requirement. For values such as a dragged offset or user-selected color, use an inline
-style or a CSS variable as described in [dynamic styling](/docs/guides/dynamic-styling).
+`css(base, props.css)` with an open runtime prop cannot be compiled, even if you rename the prop or wrap its value in
+`css.raw()`. For values such as a dragged offset or user-selected color, use an inline style or a CSS variable as
+described in [dynamic styling](/docs/guides/dynamic-styling).

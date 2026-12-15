@@ -1,13 +1,10 @@
 ---
 title: Conditional Styles
-description: Learn how to use conditional and responsive styles in Bamboo.
+description: Write conditional and responsive styles in Bamboo.
 ---
 
-When writing styles, you might need to apply specific changes depending on a specific condition, whether it's based on
-breakpoint, css pseudo state, media query or custom data attributes.
-
-Bamboo allows you to write conditional styles, and provides common condition shortcuts to make your life easier. Let's
-say you want to change the background color of a button when it's hovered. You can do it like this:
+Conditional styles apply only under a condition: a breakpoint, a CSS pseudo state, a media query or a data attribute.
+Bamboo provides shortcuts for the common ones. To change a button's background color when it's hovered:
 
 ```jsx
 <button
@@ -24,8 +21,7 @@ say you want to change the background color of a button when it's hovered. You c
 
 ### Property based condition
 
-This works great, but might be a bit verbose. You can apply the condition `_hover` directly to the `bg` property,
-leading to a more concise syntax:
+For a more concise syntax, apply the condition `_hover` directly to the `bg` property:
 
 ```diff
 <button
@@ -39,14 +35,12 @@ leading to a more concise syntax:
 </button>
 ```
 
-> Note: The `base` key is used to define the default value of the property, without any condition.
+> Note: The `base` key holds the property's default value, which applies without any condition.
 
 ### Nested condition
 
-Conditions in Bamboo can be nested, which means you can apply multiple conditions to a single property or another
-condition.
-
-Let's say you want to change the background color of a button when it's focused and hovered. You can do it like this:
+Conditions can be nested, so you can apply several to a single property or another condition. To change the background
+color of a button when it's both focused and hovered:
 
 ```jsx
 <button
@@ -90,7 +84,7 @@ one order in every build, and nesting one condition inside the other settles it.
 
 ### Built-in conditions
 
-Bamboo includes a set of common pseudo states that you can use to style your components:
+Bamboo includes these common conditions:
 
 - Pseudo Class: `_hover`, `_active`, `_focus`, `_focusVisible`, `_focusWithin`, `_disabled`
 - Pseudo Element: `_before`, `_after`
@@ -99,8 +93,7 @@ Bamboo includes a set of common pseudo states that you can use to style your com
 
 ## Arbitrary selectors
 
-What if you need a one-off selector that is not defined in your config's conditions? You can use the `css` function to
-generate classes for arbitrary selectors:
+For a one-off selector that is not among your config's conditions, write the selector itself as a key:
 
 ```tsx
 import { css } from '../styled-system/css'
@@ -175,7 +168,7 @@ Every pseudo class in the [Reference](#reference) has a `_` modifier that works 
 
 ### Before and After
 
-You can style the `::before` and `::after` pseudo elements of an element using their `_before` and `_after` modifier:
+Style an element's `::before` and `::after` pseudo elements with the `_before` and `_after` modifiers:
 
 ```jsx
 <div
@@ -189,9 +182,8 @@ You can style the `::before` and `::after` pseudo elements of an element using t
 
 #### Notes
 
-- **Before and After**: Ensure you wrap the content value in double quotes.
-- **Mixing with Conditions**: When using condition and pseudo elements, prefer to place the condition **before** the
-  pseudo element.
+- **Before and After**: Wrap the `content` value in double quotes.
+- **Mixing with Conditions**: Place the condition **before** the pseudo element.
 
 ```jsx
 css({
@@ -202,8 +194,7 @@ css({
 })
 ```
 
-The reason `_backdrop: { _dark: { color: 'red' } }` doesn't work is because it generated an invalid CSS structure that
-looks like:
+The second form generates invalid CSS:
 
 ```css
 &::backdrop {
@@ -267,8 +258,8 @@ User-preference media features have `_` modifiers of their own, and compose like
 
 ## Group Selectors
 
-When you need to style an element based on its parent element's state or attribute, you can add the `group` class to the
-parent element, and use any of the `_group*` modifiers on the child element.
+To style an element based on its parent's state or attribute, add the `group` class to the parent and use a `_group*`
+modifier on the child:
 
 ```jsx
 <div className="group">
@@ -276,13 +267,12 @@ parent element, and use any of the `_group*` modifiers on the child element.
 </div>
 ```
 
-This modifer for every pseudo class modifiers like `_groupHover`, `_groupActive`, `_groupFocus`, and `_groupDisabled`,
-etc.
+There is one for every pseudo class modifier, such as `_groupHover`, `_groupActive`, `_groupFocus` and `_groupDisabled`.
 
 ## Sibling Selectors
 
-When you need to style an element based on its sibling element's state or attribute, you can add the `peer` class to the
-sibling element, and use any of the `_peer*` modifiers on the target element.
+To style an element based on a sibling's state or attribute, add the `peer` class to the sibling and use a `_peer*`
+modifier on the target element:
 
 ```jsx
 <div>
@@ -291,14 +281,13 @@ sibling element, and use any of the `_peer*` modifiers on the target element.
 </div>
 ```
 
-> Note: This only works for when the element marked with `peer` is a previous siblings, that is, it comes before the
-> element you want to start.
+> Note: This only works when the element marked with `peer` comes before the element you style.
 
 ## Data Attribute
 
 ### LTR and RTL
 
-You can style an element based on the direction of the text using the `_ltr` and `_rtl` modifiers:
+Style an element based on the text direction with the `_ltr` and `_rtl` modifiers:
 
 ```jsx
 <div dir="ltr">
@@ -313,15 +302,14 @@ You can style an element based on the direction of the text using the `_ltr` and
 </div>
 ```
 
-For this to work, you need to set the `dir` attribute on the parent element. In most cases,you can set this on the
-`html` element.
+This needs the `dir` attribute on a parent element, usually `html`.
 
-> **Note:** Consider using logical css properties like `marginInlineStart` and `marginInlineEnd` instead their physical
-> counterparts like `marginLeft` and `marginRight`. This will reduce the need to use the `_ltr` and `_rtl` modifiers.
+> **Note:** Logical properties like `marginInlineStart` and `marginInlineEnd`, in place of physical ones like
+> `marginLeft` and `marginRight`, reduce the need for the `_ltr` and `_rtl` modifiers.
 
 ### State
 
-You can style an element based on its `data-{state}` attribute using the corresponding `_{state}` modifier:
+Style an element based on its `data-{state}` attribute with the matching `_{state}` modifier:
 
 ```jsx
 <div
@@ -348,13 +336,12 @@ This also works for common states like `data-active`, `data-disabled`, `data-foc
 </div>
 ```
 
-> Most of the `data-{state}` attributes typically mirror the corresponding browser pseudo class. For example,
-> `data-hover` is equivalent to `:hover`, `data-focus` is equivalent to `:focus`, and `data-active` is equivalent to
-> `:active`.
+> Most `data-{state}` attributes mirror a browser pseudo class: `data-hover` is equivalent to `:hover`, `data-focus` to
+> `:focus`, and `data-active` to `:active`.
 
 ### Orientation
 
-You can style an element based on its `data-orientation` attribute using the `_horizontal` and `_vertical` modifiers:
+Style an element based on its `data-orientation` attribute with the `_horizontal` and `_vertical` modifiers:
 
 ```jsx
 <div
@@ -370,7 +357,7 @@ You can style an element based on its `data-orientation` attribute using the `_h
 
 ## ARIA Attribute
 
-You can style an element based on its `aria-{state}=true` attribute using the corresponding `_{state}` modifier:
+Style an element based on its `aria-{state}=true` attribute with the matching `_{state}` modifier:
 
 ```jsx
 <div
@@ -383,12 +370,12 @@ You can style an element based on its `aria-{state}=true` attribute using the co
 </div>
 ```
 
-> Most of the `aria-{state}` attributes typically mirror the support ARIA states in the browser pseudo class. For
-> example, `aria-checked=true` is styled with `_checked`, `aria-disabled=true` is styled with `_disabled`.
+> Most `aria-{state}` attributes share a modifier with the matching pseudo class: `aria-checked=true` is styled with
+> `_checked`, and `aria-disabled=true` with `_disabled`.
 
 ## Container queries
 
-You can define container names and sizes in your theme configuration and use them in your styles.
+Define container names and sizes in your theme configuration:
 
 ```ts
 export default defineConfig({
@@ -406,7 +393,7 @@ export default defineConfig({
 })
 ```
 
-The default container sizes in the `@bamboocss/preset-bamboo` preset are shown below:
+`@bamboocss/preset-bamboo` sets these default container sizes:
 
 ```ts
 export const containerSizes = {
@@ -425,9 +412,7 @@ export const containerSizes = {
 }
 ```
 
-Then use them in your styles by referencing using `@<container-name>/<container-size>` syntax:
-
-> The default container syntax is `@/<container-size>`.
+Reference them in your styles as `@<container-name>/<container-size>`, or `@/<container-size>` without a name:
 
 ```ts
 import { css } from '/styled-system/css'
@@ -445,7 +430,7 @@ function Demo() {
 }
 ```
 
-This will generate the following CSS:
+This generates:
 
 ```css
 ._4z0hpy\:cq-t_inline-size {
@@ -470,7 +455,7 @@ Container sizes carry the same range set as breakpoints. Alongside `@/sm`, which
 
 As with breakpoints, the upper bound is exclusive, so `@/smOnly` stops exactly where `@/md` starts.
 
-You can also named container queries:
+Named container queries work the same way:
 
 ```ts
 import { css } from 'styled-system/css'
@@ -490,7 +475,7 @@ function Demo() {
 
 ## Reference
 
-Here's a list of all the condition shortcuts you can use in Bamboo:
+Every condition shortcut Bamboo provides:
 
 | Condition name         | Selector                                                                                         |
 | ---------------------- | ------------------------------------------------------------------------------------------------ |
@@ -607,5 +592,4 @@ Here's a list of all the condition shortcuts you can use in Bamboo:
 
 ## Custom conditions
 
-Bamboo lets you create your own conditions, so you're not limited to the ones in the default preset. Learn more about
-customizing conditions [here](/docs/customization/conditions).
+You can also create your own conditions; see [customizing conditions](/docs/customization/conditions).

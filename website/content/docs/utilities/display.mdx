@@ -1,9 +1,7 @@
 ---
 title: Display
-description: Bamboo provides style properties for styling display of an element
+description: Bamboo provides style properties for an element's display.
 ---
-
-Bamboo provides utilities and style properties for styling display of an element.
 
 ## Display Property
 
@@ -31,8 +29,7 @@ A width the breakpoints do not name is an [arbitrary at-rule](/docs/concepts/con
 ```
 
 <Callout type="info">
-  `hideFrom` and `hideBelow` utilities used to spell the first two of these. They were removed: they said nothing the
-  conditions did not, and the two spellings had already disagreed once at a boundary — `hideBelow` resolved to an
-  inclusive `max-width` for a raw value and to an exclusive range for a breakpoint token, so `hideBelow="800px"` and an
-  `800px` breakpoint behaved differently at exactly 800px.
+  The `hideFrom` and `hideBelow` utilities were removed in favor of these conditions. `hideBelow` with a raw value was
+  an inclusive `max-width`, so `hideBelow="800px"` also hid the element at exactly 800px, which an `800px` breakpoint
+  does not.
 </Callout>

@@ -1,16 +1,14 @@
 ---
 title: Writing Styles
-description: Bamboo generates the utilities you need to style your components with confidence.
+description: Write styles as objects with `css`, then nest, compose and type them.
 ---
 
 Styles in Bamboo are written as objects.
 
 ## Atomic Styles
 
-When you write styles in Bamboo, it generates an atomic stylesheet scoped to the `@layer utilities` cascade layer.
-
-Bamboo exposes a `css` function that can be used to author styles. It accepts a style object and returns a className
-string.
+Bamboo generates an atomic stylesheet from your styles, in the `@layer utilities` cascade layer. Author them with the
+`css` function, which accepts a style object and returns a className string.
 
 ```jsx
 import { css } from '../styled-system/css'
@@ -30,7 +28,7 @@ const styles = css({
 </div>
 ```
 
-The styles generated at build time end up like this:
+At build time, this generates:
 
 ```css
 @layer utilities {
@@ -59,11 +57,8 @@ Each class starts with `_`, five characters coding the property and conditions i
 
 ### Shorthand Properties
 
-Bamboo provides shorthands for common css properties to help improve the speed of development and reduce the visual
-density of your style declarations.
-
-Properties like `borderRadius`, `backgroundColor`, and `padding` can be swapped to their shorthand equivalent `rounded`,
-`bg`, and `p`.
+Bamboo provides shorthands for common CSS properties: `borderRadius`, `backgroundColor` and `padding` can be swapped for
+`rounded`, `bg` and `p`.
 
 ```jsx
 import { css } from '../styled-system/css'
@@ -90,9 +85,8 @@ const styles = css({
 
 ### Type safety
 
-Bamboo is built with TypeScript and provides type safety for all style properties and shorthands. Most of the style
-properties are connected to either the native CSS properties or their respective token value defined as defined in the
-`theme` object.
+Bamboo types every style property and shorthand. Most properties accept either native CSS values or the tokens defined
+in the `theme` object.
 
 ```ts
 import { css } from '../styled-system/css'
@@ -101,8 +95,7 @@ import { css } from '../styled-system/css'
 const styles = css({ bg: '|' })
 ```
 
-> You can also enable the `strictValues` setting in the Bamboo configuration. `true` allows only token values and
-> prevents the use of custom or raw CSS values. A _misspelled_ token needs no setting — the build reports it either way;
+> You can also restrict values with two settings. A _misspelled_ token needs neither — the build reports it either way;
 > see [below](#a-misspelled-token-is-the-builds-job-not-typescripts).
 
 - `config.strictValues` asks for `[14px]` around a raw css value. A keyword is not a raw value, so `display: 'flex'` is
@@ -115,8 +108,7 @@ const styles = css({ bg: '|' })
 
 #### strictValues
 
-With `config.strictValues` enabled, you can only use token values in your styles. This prevents the use of custom or raw
-CSS values.
+With `config.strictValues` enabled, you can only use token values in your styles.
 
 ```ts filename="bamboo.config.ts"
 import { css } from '../styled-system/css'
@@ -147,25 +139,20 @@ css({ bg: 'red.400/50' }) // ✅ Valid
 css({ bg: 'rd.400!' }) // ❌ Error: `rd.400` is not a token, mark or no mark
 ```
 
-What follows the mark is **not** checked — `bg: 'red.400!nonsense'` typechecks. Spelling that out as a closed set of
-templates multiplies every token in the union by five, and it was around half the cost of typechecking a `css()` call
-against the token union. [`unresolvedToken`](/docs/references/config#unresolvedtoken) resolves the path underneath the
-mark, so the build still reports the value — failing the build by default, exactly like `rd.400` above.
+What follows the mark is **not** checked — `bg: 'red.400!nonsense'` typechecks.
+[`unresolvedToken`](/docs/references/config#unresolvedtoken) resolves the path underneath the mark, so the build still
+reports the value — failing the build by default, exactly like `rd.400` above.
 
 #### A misspelled token is the build's job, not TypeScript's
 
-`color: 'mutedd'` names no token. It used to be accepted by TypeScript and by the build, ship as `color: mutedd`, and be
-dropped by the browser at compute time — surfacing as a colour that never applied, a long way from the typo.
-
-The build reports it now, with no setting to turn on and no migration to do:
+`color: 'mutedd'` names no token, and the browser would drop it. The build reports it, with no setting to turn on:
 
 ```text
 `color: mutedd` — no such `colors` token. It is emitted as written, and the browser will drop it.
 Write `[mutedd]` to mean it literally.
 ```
 
-It reads the CSS grammar rather than a TypeScript union, which is what lets it be precise about the interesting case — a
-name that exists, on the wrong shelf:
+It reads the CSS grammar rather than a TypeScript union, so it also catches a name that exists, on the wrong shelf:
 
 ```text
 `top: navH` — `navH` is declared under `sizes`, but `top` reads `spacing`.
@@ -173,13 +160,8 @@ It is emitted as written, and the browser will drop it.
 Use a `spacing` token, or write `[navH]` to mean it literally.
 ```
 
-No type error can say that. TypeScript can only report that a string is not assignable to a union of two hundred
-members, and guess a near-miss by spelling — which is how `transitionProperty: 'color'`, ordinary CSS, came to be
-rejected in favour of `'colors'`, a utility value that emits seven declarations instead of one.
-
 It also sees what the types cannot: values in `globalCss`, in config recipes, in a `.vue` or `.svelte` template, and in
-any project not using TypeScript at all. Two of the four findings on this documentation site were in config recipes,
-which `tsc` never checked.
+any project not using TypeScript at all.
 
 Grade it with [`unresolvedToken`](/docs/references/config#unresolvedtoken): a nonexistent token name like `navH` above
 fails the build by default, a keyword the CSS grammar itself doesn't recognize only warns, and `'off'` silences either
@@ -187,8 +169,7 @@ half.
 
 #### strictPropertyValues
 
-With `config.strictPropertyValues` enabled, you can only use valid CSS values for properties that do have a predefined
-list of values in your styles. This prevents the use of custom or raw CSS values.
+With `config.strictPropertyValues` enabled, a property that has a predefined list of values accepts only those values.
 
 ```ts filename="bamboo.config.ts"
 css({ display: 'flex' }) // ✅ Valid
@@ -202,22 +183,20 @@ css({ content: '""' }) // ✅ Valid, since `content` does not have a predefined 
 css({ flex: '0 1' }) // ✅ Valid, since `flex` does not have a predefined list of values
 ```
 
-`config.strictPropertyValues` only applies to properties that have a fixed set of values — layout, box-model and
-text-flow properties such as `display`, `position`, `overflow`, `flexDirection`, `alignItems`, `visibility` and the
-`*Style` border properties. Border shorthands such as `border` and `borderTop` are not in the set. The generated
-`styled-system/types/style-props.d.ts` is the authoritative list: a restricted property is typed there as a union of its
-allowed values.
+The restricted properties are layout, box-model and text-flow properties such as `display`, `position`, `overflow`,
+`flexDirection`, `alignItems`, `visibility` and the `*Style` border properties. Border shorthands such as `border` and
+`borderTop` are not in the set. The generated `styled-system/types/style-props.d.ts` is the authoritative list: a
+restricted property is typed there as a union of its allowed values.
 
 ## Nested Styles
 
-Bamboo provides different ways of nesting style declarations. You can use the native css nesting syntax, or the built-in
-pseudo props like `_hover` and `_focus`. Pseudo props are covered more in-depth in the next section.
+You can nest style declarations with the native CSS nesting syntax, or with pseudo props like `_hover` and `_focus`.
 
 ### Native CSS Nesting
 
-Bamboo supports the native css nesting syntax. You can use the `&` selector to create nested styles.
+Bamboo supports the native CSS nesting syntax. Use the `&` selector to create nested styles.
 
-> **Important:** It is required to use the "&" character when nesting styles.
+> **Important:** Nesting requires the `&` character.
 
 ```jsx
 <div
@@ -243,20 +222,16 @@ You can also target children and siblings using the `&` syntax.
 />
 ```
 
-We recommend not using descendant selectors, and the reason is worth knowing before you reach for one: `& span` is
-`(0,1,1)` where a class is `(0,1,0)`, so it outranks any `css()` applied to that span directly. Cascade layers do not
-separate the two — both are in `utilities`, where specificity decides — so the span carries the class it was given and
-renders with the other value, with nothing to report. See
+We recommend not using descendant selectors. `& span` is `(0,1,1)` where a class is `(0,1,0)`, and both are in
+`utilities`, where specificity decides, so it silently outranks any `css()` applied to that span directly. See
 [inside a layer, specificity still decides](/docs/concepts/cascade-layers#inside-a-layer-specificity-still-decides).
 
 Colocating styles directly on the element is the preferred way of writing styles in Bamboo.
 
 ### Using Pseudo Props
 
-Bamboo provides a set of pseudo props that can be used to create nested styles. The pseudo props are prefixed with an
-underscore `_` to avoid conflicts with the native pseudo selectors.
-
-For example, to create a hover style, you can use the `_hover` pseudo prop.
+Pseudo props create nested styles. They are prefixed with an underscore `_` to avoid conflicts with the native pseudo
+selectors. For example, `_hover` creates a hover style:
 
 ```jsx
 <div
@@ -273,10 +248,8 @@ For example, to create a hover style, you can use the `_hover` pseudo prop.
 
 ## Global styles
 
-Global styles are useful for applying additional global resets or font faces. Use the `global.css` property in the
-`bamboo.config.ts` file to define global styles.
-
-Global styles are inserted at the top of the stylesheet and are scoped to the `@layer base` cascade layer.
+Use the `global.css` property in `bamboo.config.ts` for global resets or font faces. Global styles are inserted at the
+top of the stylesheet, in the `@layer base` cascade layer.
 
 > For resets, global variables, theming patterns, and more examples, see [Global styles](/docs/concepts/global-styles).
 
@@ -296,7 +269,7 @@ export default defineConfig({
 })
 ```
 
-The styles generated at build time will look like this:
+This generates:
 
 ```css
 @layer base {
@@ -312,8 +285,7 @@ The styles generated at build time will look like this:
 
 ### Merging styles
 
-Passing multiple styles to the `css` function will deeply merge the styles, allowing you to override styles in a
-predictable way.
+The `css` function deeply merges multiple style objects, so later ones override earlier ones predictably.
 
 ```jsx
 import { css } from '../styled-system/css'
@@ -365,20 +337,18 @@ const button = cva({ base: { display: 'flex', color: 'red.500' } })
 const recipeClass = cx(button(), css({ color: 'blue.400' }))
 ```
 
-Both examples preserve the layout and select the blue color before allocating classes. A slot of an inline `sva`
-composes the same way: `cx(card({ size }).root, css({ color: 'blue.400' }))`.
+Both examples keep the layout and apply the blue color. A slot of an inline `sva` composes the same way:
+`cx(card({ size }).root, css({ color: 'blue.400' }))`.
 
 ### Classname concatenation
 
 Bamboo provides a `cx` function for combining class names, and the later argument wins wherever two set the same
 property under the same conditions:
 
-- when every Bamboo argument is analyzable, the compiler merges their StyleSets before allocating classes, the same way;
-- when an arbitrary runtime class is present — a `className` a component forwards, usually — the other arguments are
-  still merged at build time, and the generated helper merges the runtime class with them. Each class Bamboo names
-  carries the property and conditions it sets, and `cx` keeps the last class of each, so a `className` passed in
-  overrides what the component set itself, however many components forward it on the way, in development and production
-  alike.
+- when every Bamboo argument is analyzable, the compiler merges them at build time;
+- when an arbitrary runtime class is present — usually a `className` a component forwards — the other arguments are
+  still merged at build time, and `cx` merges the runtime class with them at runtime. A `className` passed in overrides
+  what the component set itself, however many components forward it, in development and production alike.
 
 ```jsx
 import { css, cx } from '../styled-system/css'
@@ -411,8 +381,8 @@ A `const` holding a `css()` call is as analyzable as the call, declared beside t
 choice between such arguments with `&&` or `?:`: `cx(base, active && selected)` compiles to one complete class string
 per answer, chosen by a ternary.
 
-The compiler cannot see the declarations behind `className` in the component example, so that merge happens at runtime,
-once per distinct join. When style objects are statically available, compose them before allocating classes instead:
+The `className` in the component example is merged at runtime, once per distinct join. When style objects are statically
+available, compose them at build time instead:
 
 ```jsx
 const base = { padding: '4' }
@@ -423,8 +393,7 @@ const className = css(base, compact)
 Statically available means the value is the one the source writes. A binding that is reassigned, or written into
 anywhere in its module (`base.padding = '2'`, `delete base.padding`, `Object.assign(base, { padding: '2' })`,
 `fonts.push('serif')`), is not. Neither is the result of a helper whose body goes beyond declarations, `if` and
-`return`: a `switch`, a loop, `try`, or a statement run for its effect. The compiler rejects such a call rather than
-compiling the value as it was first written.
+`return`: a `switch`, a loop, `try`, or a statement run for its effect. The compiler rejects such a call.
 
 Use a declared recipe variant when a component needs a finite public choice. An arbitrary runtime style-object prop is
 not statically available, so replacing `className` with `css(base, props.css)` does not make it compilable.
@@ -443,16 +412,16 @@ A class that is not a utility atom is kept as written. A hand-written one, or on
 anyway: everything Bamboo emits lives in a cascade layer, and unlayered CSS beats layered CSS whatever its specificity.
 A recipe class `staticCss` emits sits in the `recipes` layer, below every utility.
 
-The compiler cannot see what an opaque string holds, so it reports every such mix under `opaque-composition`, apart from
-an ordinary rejected call, so [`reportSkipped`](/docs/guides/source-transformation) and the build summary can name them.
+The compiler reports every mix with an opaque string under `opaque-composition`, apart from ordinary rejected calls, so
+[`reportSkipped`](/docs/guides/source-transformation) and the build summary can name them.
 
 ### Hashing
 
-The `hash` option shortens class names and CSS variables, and it is the only thing that does. The Vite compiler and CLI
-artifacts read the same setting, so a project sets it here rather than per command. Class names are readable in the Vite
-dev server and hashed in production and CLI output unless you set it; `hash: true` below hashes class names and CSS
-variables everywhere. See the [hash reference](/docs/references/config#hash) for independent class-name and CSS-variable
-settings, and for when `hash: false` is needed.
+The `hash` option shortens class names and CSS variables; nothing else does. The Vite compiler and CLI artifacts read
+the same setting, so set it in the config rather than per command. Unless you set it, class names are readable in the
+Vite dev server and hashed in production and CLI output; `hash: true` below hashes class names and CSS variables
+everywhere. See the [hash reference](/docs/references/config#hash) for independent class-name and CSS-variable settings,
+and for when `hash: false` is needed.
 
 ```ts filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -479,7 +448,7 @@ const styles = css({
 })
 ```
 
-The hash generated css will look like:
+The hashed CSS looks like:
 
 ```css
 ._Fg8Gj5\:vasr3 {
@@ -498,7 +467,7 @@ The hash generated css will look like:
 Each name starts with the code for its property and conditions and a colon, as a readable name does, so the runtime `cx`
 merges hashed classes as it merges readable ones.
 
-> We recommend that you use this in production builds only, as it can make debugging a bit harder.
+> We recommend hashing in production builds only, as it makes debugging harder.
 
 ## Important styles
 
@@ -520,9 +489,9 @@ css({
 
 ## Fallback values
 
-Some CSS values have no single spelling every browser understands. CSS handles this by letting you declare the same
-property more than once – a browser keeps the last declaration it can parse and discards the rest. A style object can't
-express that, since it can't hold the same key twice, so Bamboo gives you `fallback(...)`.
+Some CSS values have no single spelling every browser understands. CSS lets you declare the same property more than
+once, and a browser keeps the last declaration it can parse. A style object can't hold the same key twice, so Bamboo
+gives you `fallback(...)`.
 
 Write the candidates **most-preferred first**, either as a string or through the `fallback` helper:
 
@@ -532,9 +501,8 @@ import { css, fallback } from '../styled-system/css'
 css({ height: fallback('calc(100dvh - 100px)', 'calc(100vh - 100px)') })
 ```
 
-Both compile to the same value. The helper exists so the feature has an import to find and a signature to hover; the
-string form is the one to reach for when a candidate is itself built by a call, since `token()` and friends cannot be
-resolved from inside another function call:
+Both compile to the same value. Use the string form when a candidate is itself built by a call, since `token()` and
+friends cannot be resolved from inside another function call:
 
 ```js
 css({ height: `fallback(${token('sizes.4')}, 100vh)` }) // ✅
@@ -559,7 +527,7 @@ css({
 ```
 
 The declarations come out in reverse, so a browser that doesn't understand `dvh` stops at the `vh` line and every other
-browser reaches the one you actually wanted.
+browser reaches the one you wanted.
 
 You can list as many candidates as you like, and each one resolves the same way a normal value would – tokens, the
 `[...]` escape hatch and shorthand properties all work inside a fallback:
@@ -577,13 +545,12 @@ css({
 
 ### What it can't do
 
-The cascade only arbitrates between declarations of the **same property**: the browser keeps the last `height` it can
-parse. So every candidate has to resolve to exactly one declaration. Most utilities do.
+The cascade only arbitrates between declarations of the **same property**, so every candidate has to resolve to exactly
+one declaration. Most utilities do.
 
 Some don't. `transitionProperty` emits a `--transition-prop` variable beside the property, `lineClamp` emits four
-declarations for a number and one for `none`, and `divideX` emits a nested rule. The extra declarations aren't part of
-the contest – they'd apply unconditionally, whichever candidate the browser actually took, so the variable and the
-property could end up disagreeing. Bamboo will not guess: it warns and applies your preferred candidate on its own.
+declarations for a number and one for `none`, and `divideX` emits a nested rule. The extra declarations would apply
+whichever candidate the browser took, so Bamboo warns and applies your preferred candidate on its own.
 
 ```text
 ⚠️ `lineClamp: fallback(none, 3)` does not resolve to a single declaration per candidate,
@@ -638,8 +605,7 @@ exactly as written.
 
 ### When you get it wrong
 
-Anything Bamboo can recognise as a broken `fallback(...)` is reported at build time and the declaration is dropped,
-rather than written out as text that isn't CSS:
+Bamboo reports anything it recognises as a broken `fallback(...)` at build time and drops the declaration:
 
 - **`fallback(100dvh, 100vh`** – an unbalanced `(` or `[` can't be parsed as a candidate list.
 - **`fallback(fallback(a, b), c)`** – nesting has no meaning; group the candidates in one call instead.
@@ -685,8 +651,7 @@ css(buttonStyles({ marginTop: '4' })) // ✅
 css(buttonStyles({ color: 'red.500' })) // ❌ a type error: color is not a placement
 ```
 
-The styles reach `css()` where the build can read them, at the call site, which is why the restriction types a helper's
-parameter rather than a component's prop: `css(props.css)` is a value only known at runtime, and
+Type a helper's parameter this way, not a component's prop: `css(props.css)` is a value only known at runtime, and
 [fails the build](/docs/guides/dynamic-styling). A component takes a `className` instead.
 
 A shorthand is a property of its own: list `mt` beside `marginTop` to take both.
@@ -735,16 +700,12 @@ would in `css(a, b)`: `css({ bg: 'red', background: { _hover: 'blue' } })` sets 
 
 ## Global vars
 
-You can use the `global.vars` property to define global
-[CSS variables](https://developer.mozilla.org/en-US/docs/Web/CSS/--*) or custom CSS
-[`@property`](https://developer.mozilla.org/en-US/docs/Web/CSS/@property) definitions.
+Use the `global.vars` property to define global [CSS variables](https://developer.mozilla.org/en-US/docs/Web/CSS/--*) or
+custom CSS [`@property`](https://developer.mozilla.org/en-US/docs/Web/CSS/@property) definitions. Bamboo generates them
+in the [`cssVarRoot`](/docs/references/config#cssvarroot) near your tokens, and suggests them in your style objects.
 
-Bamboo will automatically generate the corresponding CSS variables and suggest them in your style objects.
-
-> They will be generated in the [`cssVarRoot`](/docs/references/config#cssvarroot) near your tokens.
-
-This can be especially useful when using a 3rd party library that provides custom CSS variables, like a popper library
-that exposes a `--popper-reference-width`.
+This is useful with a third-party library that provides custom CSS variables, like a popper library that exposes a
+`--popper-reference-width`.
 
 ```ts filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -765,7 +726,7 @@ export default defineConfig({
 })
 ```
 
-> Note: Keys defined in `global.vars` will be available as a value for _every_ utilities, as they're not bound to token
+> Note: Keys defined in `global.vars` are available as a value for _every_ utility, as they're not bound to token
 > categories.
 
 ```ts

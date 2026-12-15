@@ -3,14 +3,13 @@ title: MCP Server
 description: Expose your Bamboo CSS design system to AI assistants using the Model Context Protocol (MCP).
 ---
 
-The Bamboo MCP Server allows AI assistants like Claude, Cursor, VS Code Copilot, Windsurf, and Codex to understand and
-work with your project's design system. It provides tools for querying tokens, recipes, patterns, conditions, and more.
+The Bamboo MCP Server gives AI assistants like Claude, Cursor, VS Code Copilot, Windsurf, and Codex tools for querying
+your project's design system: tokens, recipes, patterns, conditions, and more.
 
 ## What is MCP?
 
 The [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) is an open standard for connecting AI assistants to
-external tools and data sources. Bamboo's MCP server exposes your design system through a set of specialized tools that
-AI assistants can use to:
+external tools and data sources. Bamboo's MCP server exposes your design system through tools that AI assistants use to:
 
 - Look up design tokens and their values
 - Understand available component recipes and variants
@@ -27,7 +26,7 @@ Run the interactive setup command in your project:
 pnpm bamboo init-mcp
 ```
 
-This will prompt you to select which AI clients to configure:
+It prompts for the AI clients to configure:
 
 ```text
 ◆  Bamboo MCP Setup
@@ -42,7 +41,7 @@ This will prompt you to select which AI clients to configure:
 
 ### 2. Use with Your AI Assistant
 
-Once configured, your AI assistant will automatically have access to Bamboo CSS tools. You can ask questions like:
+Once configured, your AI assistant has the Bamboo CSS tools. Ask questions like:
 
 - "What color tokens are available in my design system?"
 - "Show me the button recipe variants"
@@ -73,8 +72,8 @@ pnpm bamboo init-mcp --cwd ./my-project
 
 ### The server itself
 
-The server ships as its own package, `@bamboocss/mcp`, and is started through `npx` rather than through the Bamboo CLI.
-That is what the generated config does, so you rarely run it by hand:
+The server ships as its own package, `@bamboocss/mcp`, and is started through `npx` rather than the Bamboo CLI. The
+generated config does that, so you rarely run it by hand:
 
 ```bash
 npx -y @bamboocss/mcp
@@ -92,16 +91,13 @@ npx -y @bamboocss/mcp --cwd ./my-project
 | `--cwd <path>`        | Current working directory  |
 | `--help, -h`          | Show usage and exit        |
 
-It is packaged separately because the Model Context Protocol SDK brings an HTTP server and a JOSE implementation with it
-– around 18 MB, several times the weight of Bamboo's own CSS toolchain. Keeping it out of `@bamboocss/dev` means a
-project only downloads it if an AI client actually starts the server.
+Because `@bamboocss/mcp` is separate from `@bamboocss/dev`, a project downloads the Model Context Protocol SDK, around
+18 MB, only if an AI client starts the server.
 
 `bamboo mcp` no longer exists. If you configured a client before this change, re-run `bamboo init-mcp` to rewrite the
 config.
 
 ## Supported AI Clients
-
-The MCP server supports the following AI assistants:
 
 | Client   | Config Path          | Description                    |
 | -------- | -------------------- | ------------------------------ |
@@ -112,8 +108,6 @@ The MCP server supports the following AI assistants:
 | Codex    | `.codex/mcp.json`    | OpenAI Codex CLI               |
 
 ## Available Tools
-
-The MCP server exposes these tools to AI assistants:
 
 | Tool                  | Description                                                         | Input                                                                             |
 | --------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -128,21 +122,20 @@ The MCP server exposes these tools to AI assistants:
 | `get_config`          | Get the resolved Bamboo CSS configuration                           | -                                                                                 |
 | `get_usage_report`    | Analyze design system usage across the codebase                     | `scope?` - `'all'`, `'token'`, `'recipe'`, `'pattern'`, `'utility'`, `'keyframe'` |
 
-The `get_usage_report` tool is particularly useful for auditing your design system: it counts how often each token,
-recipe, pattern, utility and keyframe is used, lists the tokens, recipes, patterns and keyframes nothing uses, and finds
-missing definitions.
+`get_usage_report` audits your design system: it counts how often each token, recipe, pattern, utility and keyframe is
+used, lists the tokens, recipes, patterns and keyframes nothing uses, and finds missing definitions.
+
+The names under `unused` are the ones the stylesheet ships without, and are safe to remove. A count can be 0 for
+something the build still keeps, such as keyframes reached through a semantic animation token or a mixin, so each
+pattern and keyframe entry also says `unused: true` or `false`.
 
 The server reads the config again when it, or a file it imports, has changed, so a token or a recipe you add shows up on
 the next call without restarting the client. A config that fails to load fails the call with its error until it is
 fixed.
 
-The names under `unused` are the build's own answer, the ones the stylesheet ships without, and are what is safe to
-remove. A count can be 0 for something the build still keeps, such as keyframes reached through a semantic animation
-token or a mixin, so each pattern and keyframe entry also says `unused: true` or `false`.
-
 ## Generated Configuration
 
-When you run `bamboo init-mcp`, the following configuration is generated for each selected client:
+`bamboo init-mcp` generates this configuration for each selected client:
 
 ```json
 {
@@ -155,14 +148,13 @@ When you run `bamboo init-mcp`, the following configuration is generated for eac
 }
 ```
 
-The version is pinned to the Bamboo you generated it with, so the server reads your design system through the same
-release that defines it – re-run `bamboo init-mcp` after upgrading. The server loads your `bamboo.config.ts` from the
-current working directory when started.
+The version is pinned to the Bamboo you generated it with, so the server matches your release; re-run `bamboo init-mcp`
+after upgrading. The server loads your `bamboo.config.ts` from the current working directory when started.
 
 ## Manual Configuration
 
-If you prefer to configure MCP manually, create the config file your client expects — the paths are in the table above —
-with these contents. Replace `<version>` with your installed Bamboo version:
+To configure a client by hand, create the config file it expects (see the table above) with these contents, replacing
+`<version>` with your installed Bamboo version:
 
 ```json
 {
@@ -175,8 +167,8 @@ with these contents. Replace `<version>` with your installed Bamboo version:
 }
 ```
 
-VS Code is the one exception: `.vscode/mcp.json` names the top-level key `servers` rather than `mcpServers`. Everything
-under it is the same.
+VS Code is the one exception: `.vscode/mcp.json` names the top-level key `servers` rather than `mcpServers`, with the
+same contents under it.
 
 If your Bamboo config is not in the default location, pass it explicitly:
 
@@ -195,23 +187,17 @@ If your Bamboo config is not in the default location, pass it explicitly:
 
 ### Server Not Starting
 
-If the MCP server fails to start:
-
 1. Ensure Bamboo CSS is installed: `pnpm add -D @bamboocss/dev`
 2. Verify you have a valid `bamboo.config.ts` in your project
 3. Check that `npx -y @bamboocss/mcp` runs without errors
 
 ### Tools Not Available
 
-If tools aren't showing up in your AI assistant:
-
 1. Restart the AI assistant after adding the MCP configuration
 2. Verify the config file is in the correct location
 3. Check the AI assistant's MCP documentation for any additional setup steps
 
 ### Usage Report Empty
-
-If `get_usage_report` returns empty results:
 
 1. Ensure your `include` paths in `bamboo.config.ts` cover your source files
 2. Run `pnpm bamboo codegen` to ensure the project is properly set up

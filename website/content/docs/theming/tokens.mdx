@@ -1,21 +1,20 @@
 ---
 title: Tokens
-description: Design tokens are the platform-agnostic way to manage design decisions in your application or website.
+description: Manage your design decisions as platform-agnostic tokens.
 ---
 
-Design tokens provide a platform-agnostic way to manage design decisions through key-value pairs that describe
-fundamental visual styles.
+Design tokens are platform-agnostic key-value pairs that describe fundamental visual styles.
 
 > Design tokens in Bamboo are largely influenced by the [W3C Token Format](https://tr.designtokens.org/format/).
 
-A design token consists of the following properties:
+A design token has these properties:
 
-- `value`: The value of the token. This can be any valid CSS value.
-- `description`: An optional description of what the token can be used for.
+- `value`: Any valid CSS value.
+- `description`: An optional description of what the token is for.
 
 ## Core Tokens
 
-Tokens are defined in the `bamboo.config` file under the `theme` key
+Define tokens in `bamboo.config` under the `theme` key:
 
 ```js filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -38,10 +37,10 @@ export default defineConfig({
 })
 ```
 
-> ⚠️ Token values need to be nested in an object with a `value` key. This is to allow for additional properties like
-> `description` and more in the future.
+> ⚠️ A token's value must be nested in an object with a `value` key, which leaves room for properties like
+> `description`.
 
-After defining tokens, you can use them in authoring components and styles.
+Then use them in your styles:
 
 ```jsx
 import { css } from '../styled-system/css'
@@ -60,14 +59,13 @@ function App() {
 }
 ```
 
-A value that looks like a token path but names no token is reported at build time. Bamboo warns with the value, the
-property and the token category it searched, since the unresolved path is otherwise emitted verbatim — valid CSS that
-the browser then drops, which surfaces much later as "this style never applied". Wrap the value in `[…]` if it really is
-a literal.
+A value that looks like a token path but names no token is reported at build time, with the value, the property and the
+token category searched: the path is emitted verbatim, as valid CSS the browser then drops. Wrap the value in `[…]` if
+it really is a literal.
 
-You can also add an optional description to your tokens. This will be used in the autogenerate token documentation.
+A token can also take a `description`, used in the generated token documentation:
 
-```js {8}
+```js {9}
 import { defineConfig } from '@bamboocss/dev'
 
 export default defineConfig({
@@ -86,16 +84,12 @@ export default defineConfig({
 
 ## Semantic Tokens
 
-Semantic tokens are tokens that are designed to be used in a specific context. In most cases, the value of a semantic
-token references to an existing token.
+Semantic tokens are meant for a specific context. Their value usually references an existing token.
 
-> To reference a value in a semantic token, write `token(path)`: `token(colors.red)`. The curly form, `{colors.red}`, is
-> retired, and a config still using it fails to load, naming the replacement.
+> Reference a token with `token(path)`, as in `token(colors.red)`. The curly form, `{colors.red}`, is retired: a config
+> still using it fails to load, naming the replacement.
 
-For example, assuming we've defined the following tokens:
-
-- `red` and `green` are raw tokens that define the color red and green.
-- `danger` and `success` are semantic tokens that reference the `red` and `green` tokens.
+Here the semantic tokens `danger` and `success` reference the raw tokens `red` and `green`:
 
 ```js
 import { defineConfig } from '@bamboocss/dev'
@@ -118,13 +112,9 @@ export default defineConfig({
 })
 ```
 
-> ⚠️ Semantic Token values need to be nested in an object with a `value` key. This is to allow for additional properties
-> like `description` and more in the future.
+> ⚠️ Semantic token values, too, must be nested in an object with a `value` key.
 
-Semantic tokens can also be changed based on the [conditions](/docs/concepts/conditional-styles) like light and dark
-modes.
-
-For example, if you want a color to change automatically based on light or dark mode.
+A semantic token can also change with [conditions](/docs/concepts/conditional-styles), such as light and dark mode:
 
 ```js
 import { defineConfig } from '@bamboocss/dev'
@@ -149,17 +139,16 @@ export default defineConfig({
 > NOTE 🚨: The conditions used in semantic tokens must be an at-rule or parent selector
 > [condition](/docs/concepts/conditional-styles#reference).
 
-A token whose only conditional value is `_osDark` is emitted differently: the `base` and `_osDark` pair folds into a
-single `light-dark()` declaration instead of a `@media (prefers-color-scheme: dark)` block, and
-`color-scheme: light dark` is declared on `cssVarRoot`. Because `light-dark()` reads the inherited `color-scheme`
-property, an explicit toggle is `color-scheme: dark` on a subtree rather than a second copy of every token. A token that
-also defines `_osLight` keeps the media-query form.
+A token whose only conditional value is `_osDark` folds its `base` and `_osDark` pair into a single `light-dark()`
+declaration instead of a `@media (prefers-color-scheme: dark)` block, and `color-scheme: light dark` is declared on
+`cssVarRoot`. Since `light-dark()` follows the inherited `color-scheme`, set `color-scheme: dark` on a subtree to switch
+it explicitly. A token that also defines `_osLight` keeps the media-query form.
 
 ## Token Nesting
 
-Tokens can be nested to create a hierarchy of tokens. This is useful when you want to group tokens together.
+Nest tokens to group them into a hierarchy.
 
-> Tip: You can use the `DEFAULT` key to define the default value of a nested token.
+> Tip: The `DEFAULT` key defines the default value of a nested token.
 
 ```js
 import { defineConfig } from '@bamboocss/dev'
@@ -179,7 +168,7 @@ export default defineConfig({
 })
 ```
 
-This allows the use of the `bg` token in the following ways:
+Then use `bg` on its own or as `bg.muted`:
 
 ```jsx
 import { css } from '../styled-system/css'
@@ -237,8 +226,7 @@ The remaining six types accept composite values.
 
 ### Colors
 
-Colors have meaning and support the purpose of the content, communicating things like hierarchy of information, and
-states. It is mostly defined as a string value or reference to other tokens.
+Colors are mostly defined as a string value or a reference to another token.
 
 ```jsx
 const theme = {
@@ -252,8 +240,7 @@ const theme = {
 
 ### Gradients
 
-Gradient tokens represent a smooth transition between two or more colors. Its value can be defined as a string or a
-composite value.
+A gradient token's value is a string or a composite value.
 
 ```ts
 type Gradient =
@@ -296,7 +283,7 @@ const theme = {
 
 ### Borders
 
-A border is a line surrounding a UI element. You can define them as string values or as a composite value
+A border token's value is a string or a composite value:
 
 ```jsx
 const theme = {
@@ -318,8 +305,7 @@ const theme = {
 
 ### Shadows
 
-Shadow tokens represent the shadow of an element. Its value is defined as single or multiple values containing a string
-or a composite value.
+A shadow token's value is a string or a composite value, or an array of either.
 
 ```ts
 type CompositeShadow = {
@@ -363,8 +349,7 @@ const theme = {
 
 ### Easings
 
-Easing tokens represent the easing function of an animation or transition. Its value is defined as a string or an array
-of values representing the cubic bezier.
+An easing token's value is a string or an array of cubic bezier values.
 
 ```jsx
 const theme = {
@@ -383,7 +368,7 @@ const theme = {
 
 ### Assets
 
-Asset tokens represent a url or svg string. Its value is defined as a string or a composite value.
+An asset token holds a url or svg string, as a string or a composite value.
 
 ```ts
 type CompositeAsset = { type: 'url' | 'svg'; value: string }
@@ -409,12 +394,11 @@ const theme = {
 
 ## Token Helpers
 
-To help defining tokens in a type-safe way, you can use the tokens
-[Config Functions](/docs/customization/config-functions#token-creators).
+To define tokens type-safely, use the token [Config Functions](/docs/customization/config-functions#token-creators).
 
 ## CSS variables
 
-The generated CSS variables will be scoped using the `cssVarRoot` selector defined in the config.
+Generated CSS variables are scoped to the `cssVarRoot` selector set in the config:
 
 ```js
 import { defineConfig } from '@bamboocss/dev'
@@ -425,7 +409,7 @@ export default defineConfig({
 })
 ```
 
-This will generate a CSS file similar to the following:
+This generates CSS like:
 
 ```css
 :where(:root, :host) {
@@ -435,9 +419,8 @@ This will generate a CSS file similar to the following:
 }
 ```
 
-Only the tokens something asks for are declared there. [`prune.tokens`](/docs/references/config#prunetokens) is on by
-default, and the gap is usually wide — the `vite-ts` example in this repository ships 480 tokens in `tokens/index.mjs`
-and declares 45 of them in `styles.css`. Set it to `false` to declare every token, or name the ones to keep with
+Only the tokens something uses are declared there, since [`prune.tokens`](/docs/references/config#prunetokens) is on by
+default. Set it to `false` to declare every token, or name the ones to keep with
 [`prune.keepTokens`](/docs/references/config#prunekeeptokens).
 
 You can also define type-safe CSS variables using [`global.vars`](/docs/concepts/writing-styles#property-conflicts).

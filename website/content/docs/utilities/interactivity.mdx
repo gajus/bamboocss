@@ -1,17 +1,12 @@
 ---
 title: Interactivity
 description:
-  Bamboo CSS provides a variety of utility classes to enhance interactivity and user experience on your web
-  applications.
+  Bamboo CSS provides utilities for accent and caret colors, scrollbars, scroll margin and padding, and scroll snapping.
 ---
-
-Bamboo CSS provides a variety of utility classes to enhance interactivity and user experience on your web applications.
-These utilities cover aspects such as accent color, caret color, scrolling behavior, scrollbar customization, scroll
-margins and paddings, and scroll snapping.
 
 ## Accent Color
 
-The `accentColor` utility class sets the accent color of an element. It supports `colors` tokens.
+The `accentColor` utility supports `colors` tokens.
 
 ```jsx
 <div className={css({ accentColor: 'blue.500' })}>Accent color applied</div>
@@ -19,8 +14,7 @@ The `accentColor` utility class sets the accent color of an element. It supports
 
 ## Caret Color
 
-The `caretColor` utility class sets the color of the text cursor (caret) in an input or textarea. It supports `colors`
-tokens.
+The `caretColor` utility sets the color of the text cursor in an input or textarea, and supports `colors` tokens.
 
 ```jsx
 <input className={css({ caretColor: 'red.400' })} />
@@ -28,8 +22,7 @@ tokens.
 
 ## Scrollbar
 
-The `scrollbar` utility allows customization of scrollbar appearance. It supports `visible` and `hidden` values which
-respectively show or hide the scrollbar.
+The `scrollbar` utility shows or hides the scrollbar, with `visible` or `hidden`.
 
 ```jsx
 <div className={css({ scrollbar: 'hidden' })}>Scrollbar hidden</div>
@@ -40,7 +33,7 @@ respectively show or hide the scrollbar.
 `scrollbarWidth` is `auto`, `thin` or `none` — `scrollbar-width` takes no length.
 
 The colours are two utilities that compose: `scrollbarThumb` and `scrollbarTrack`, each taking a `colors` token. Set
-either or both; a side left unset is the colour of the text for the thumb, and transparent for the track.
+either or both; an unset thumb is the colour of the text, and an unset track is transparent.
 
 ```jsx
 <div
@@ -107,8 +100,6 @@ Scroll padding utilities set padding inside scroll containers.
 
 ## Scroll Snapping
 
-Scroll snapping utilities provide control over the scroll snap behavior.
-
 ### Scroll Snap Margin
 
 | Prop                     | CSS Property                | Token Category |
@@ -121,7 +112,7 @@ Scroll snapping utilities provide control over the scroll snap behavior.
 
 ### Scroll Snap Strictness
 
-It's values can be `mandatory` or `proximity` values, and maps to `var(--scroll-snap-strictness)`.
+`scrollSnapStrictness` takes `mandatory` or `proximity`, and maps to `var(--scroll-snap-strictness)`.
 
 ```jsx
 <div className={css({ scrollSnapStrictness: 'proximity' })}>Scroll container with proximity scroll snap</div>

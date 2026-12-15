@@ -52,11 +52,9 @@ The class sets `view-transition-class`, and the pseudo-element rules match on it
 
 ## You still set `view-transition-name`
 
-`view-transition-name` has to be **unique per element** — two elements sharing one breaks the transition. So bamboo
-cannot set it for you, and does not try.
-
-`view-transition-class` is the opposite: it is shared on purpose, exactly like a CSS class. That is what makes a
-transition something bamboo can extract, deduplicate and emit once. You pair the two:
+`view-transition-name` has to be **unique per element** — two elements sharing one breaks the transition — so bamboo
+cannot set it for you. `view-transition-class` is shared on purpose, like a CSS class, which is what lets bamboo
+extract, deduplicate and emit a transition once. Pair the two:
 
 ```tsx
 <img className={slide} style={{ viewTransitionName: `photo-${id}` }} src={src} alt="" />
@@ -95,10 +93,9 @@ const fade = viewTransition({
 ```
 
 Conditions that lower to a **selector** rather than an at-rule — `_hover`, `_dark`, `_before` — do not work here, and
-are not rejected. A `::view-transition-*` pseudo-element lives in its own overlay tree: it is not a descendant of the
-element carrying the class, so `_dark`'s `.dark &` can never reach it, and nothing may follow a pseudo-element, so
-`_hover` cannot attach to it either. Both emit a rule that simply never matches. Stick to `@media`, `@supports` and
-`@container` conditions inside a slot.
+are not rejected: they emit a rule that never matches. A `::view-transition-*` pseudo-element is not a descendant of the
+element carrying the class, so `_dark`'s `.dark &` cannot reach it, and nothing may follow a pseudo-element, so `_hover`
+cannot attach to it. Stick to `@media`, `@supports` and `@container` conditions inside a slot.
 
 ## Keyframes
 
@@ -132,9 +129,8 @@ viewTransition({ group: { animationDuration: '0.4s' }, old: { animationName: 'x'
 viewTransition({ old: { animationName: 'x' }, group: { animationDuration: '0.4s' } })
 ```
 
-Two calls with the same options anywhere in your codebase emit one set of rules.
-
-Keys that are not slots are ignored — including by the hash — so a stray property cannot silently fork the class.
+Two calls with the same options anywhere in your codebase emit one set of rules. Keys that are not slots are ignored —
+including by the hash — so a stray property cannot silently fork the class.
 
 ## Sharing a transition
 
@@ -154,9 +150,8 @@ Import it anywhere. The CSS is emitted once, from wherever the extractor found t
 
 ## Limitations
 
-- **The whole bag has to be static.** This is stricter than `css()`, and the difference matters. Because one class
-  covers all four slots, a single value bamboo cannot resolve at build time changes the hash for the _entire_ bag — so
-  the static slots lose their CSS too, not just the dynamic one:
+- **The whole bag has to be static.** This is stricter than `css()`: one class covers all four slots, so a single value
+  bamboo cannot resolve at build time changes the hash for the _entire_ bag, and the static slots lose their CSS too:
 
   ```ts
   import { duration } from './theme-config'
@@ -169,20 +164,19 @@ Import it anywhere. The CSS is emitted once, from wherever the extractor found t
   })
   ```
 
-  Keep the options a literal. If part of a transition is genuinely dynamic, split it into its own bag so it cannot take
-  the static half down with it.
+  Keep the options a literal. If part of a transition is dynamic, split it into its own bag so it cannot take the static
+  half down with it.
 
 - **Selector conditions do not apply.** See [Slots](#slots) — use at-rule conditions inside a slot.
 - **Not resolvable inside a style object.** `css({ viewTransitionClass: viewTransition({ … }) })` is a call expression
   where a static value is expected, so the declaration is dropped. Assign the class to a variable and pass it as a
   `className`.
-- **Compiled by Vite.** A static `viewTransition()` bag becomes its compact class literal. Its carrier selector,
-  pseudo-element selectors, and `view-transition-class` value are renamed and pruned as one unit. An open runtime bag
-  fails compilation because no finite emitted transition rule can back it.
+- **Compiled by Vite.** A static `viewTransition()` bag becomes its compact class literal, and its selectors and
+  `view-transition-class` value are renamed and pruned as one unit. An open runtime bag fails compilation.
 - **No view-transition-type conditions.** Styling by transition type (`:active-view-transition-type()`) is not exposed
   as a condition yet.
 
 ## Browser support
 
 The View Transitions API is [not supported everywhere](https://caniuse.com/view-transitions). Where it is missing, the
-emitted CSS is inert and the page changes state without animating — so this degrades on its own, with nothing to guard.
+emitted CSS is inert and the page changes state without animating, so there is nothing to guard.

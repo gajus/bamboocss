@@ -3,8 +3,7 @@ title: Custom Font
 description: How to use custom fonts in your project.
 ---
 
-Adding custom fonts to your application or website is a typical requirement for projects. Bamboo recommends using custom
-fonts through CSS variables for consistency.
+Bamboo recommends using custom fonts through CSS variables, for consistency.
 
 ## Setup
 
@@ -23,21 +22,19 @@ live in the root module or layout of a supported Vite framework.
 
 ### Fontsource
 
-[Fontsource](https://fontsource.org/) streamlines the process of integrating fonts into your web application.
-
-To begin, install your desired font package:
+To use [Fontsource](https://fontsource.org/), install the font's package:
 
 ```bash
 pnpm add @fontsource-variable/fira-code
 ```
 
-Next, import the font into your project:
+Import the font into your project:
 
 ```jsx
 import '@fontsource-variable/fira-code'
 ```
 
-Lastly, create a variable to use it as a token in the bamboo config
+Then create a variable for it, to use as a token in the Bamboo config:
 
 ```css filename="src/fonts.css"
 :root {
@@ -59,7 +56,7 @@ Declare self-hosted fonts in the stylesheet imported above:
 }
 ```
 
-Then alias the font names to css variables.
+Then alias the font names to CSS variables:
 
 ```css
 :root {
@@ -67,20 +64,18 @@ Then alias the font names to css variables.
 }
 ```
 
-Declared this way the family name means nothing to Bamboo, which is why the steps below alias it to a variable and then
-to a `fonts` token — the token is what `fontFamily` ends up accepting. [Global Font Face](#global-font-face) skips that
-by registering the name for you.
+Bamboo does not know a family declared this way, so the steps below alias it to a variable and then to a `fonts` token,
+which `fontFamily` accepts. [Global Font Face](#global-font-face) registers the name for you instead.
 
 ### Global Font Face
 
-You can also define global font face in your bamboo config. A family takes one face or an array of them, and each face's
-`src` takes one source or an array of them.
+You can also define global font faces in your Bamboo config. A family takes one face or an array of them, and each
+face's `src` takes one source or an array of them.
 
-This is the option to reach for rather than writing `@font-face` into [`global.css`](/docs/references/config#globalcss).
-Both emit the same rule, but a family declared here is also registered as a value `fontFamily` accepts — so
-`css({ fontFamily: 'Fira' })` autocompletes and typechecks without a token. Written as a raw `@font-face` in
-`global.css`, the name is a string Bamboo has never seen, and under
-[`strictPropertyValues`](/docs/references/config#strictpropertyvalues) it is a type error.
+Prefer this to writing `@font-face` into [`global.css`](/docs/references/config#globalcss). Both emit the same rule, but
+a family declared here is also registered as a value `fontFamily` accepts, so `css({ fontFamily: 'Fira' })`
+autocompletes and typechecks without a token. A raw `@font-face` in `global.css` names a family Bamboo has never seen,
+and under [`strictPropertyValues`](/docs/references/config#strictpropertyvalues) using it is a type error.
 
 ```js
 export default defineConfig({
@@ -105,7 +100,7 @@ export default defineConfig({
 })
 ```
 
-Then expose the font names to css variables.
+Then expose the font names to CSS variables:
 
 ```css
 :root {
@@ -113,7 +108,7 @@ Then expose the font names to css variables.
 }
 ```
 
-You can also use [global.vars](/docs/concepts/writing-styles#global-vars) in your bamboo config to define the variables.
+Or define the variables with [global.vars](/docs/concepts/writing-styles#global-vars) in your Bamboo config:
 
 ```js
 export default defineConfig({

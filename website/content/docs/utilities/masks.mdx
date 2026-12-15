@@ -3,8 +3,7 @@ title: Masks
 description: Fade an edge, spotlight an image, or stack both without writing mask-image gradients by hand.
 ---
 
-Fading the bottom of a hero meant writing the same gradient twice, once for `maskImage` and once for
-`-webkit-mask-image`. Now you set a stop:
+Fade an edge by setting a stop:
 
 ```tsx
 css({ maskBottomFrom: '40%' })
@@ -151,8 +150,7 @@ A color reads `colors` the same way: `maskBottomFromColor: 'red.500'`, or `'[reb
 ## How it works
 
 The helpers write variables, `--mask-linear`, `--mask-bottom-from-position` and the rest, each registered with
-`@property`. A registration does not inherit, so a fade on a parent does not reach a child, and the stylesheet keeps
-only the registrations its rules read: a project that never masks carries none of them.
+`@property` as non-inheriting, so a fade on a parent does not reach a child.
 
 Set a variable yourself where a helper does not cover the case:
 

@@ -1,6 +1,6 @@
 ---
 title: Using TanStack Start
-description: Easily use Bamboo with TanStack Start with our dedicated integration.
+description: Set up Bamboo with TanStack Start.
 ---
 
 ## Start a new project
@@ -9,7 +9,7 @@ description: Easily use Bamboo with TanStack Start with our dedicated integratio
 
 ### Create project
 
-To get started, we will need to create a new TanStack Start project using the official
+Create a TanStack Start project with the official
 [TanStack CLI](https://tanstack.com/start/latest/docs/framework/react/getting-started).
 
 <Tabs items={['pnpm', 'npm', 'yarn', 'bun']}>
@@ -41,8 +41,8 @@ The CLI asks for a package manager and offers optional add-ons. Leave out Tailwi
 
 ### Install Bamboo
 
-Install bamboo and create your `bamboo.config.ts` file. TanStack Start builds with Vite, so this is the Vite integration
-— `@bamboocss/vite` is the compiler, and it is what keeps the style engine out of your client bundle.
+Install bamboo and create your `bamboo.config.ts` file. TanStack Start builds with Vite, so `@bamboocss/vite` is the
+integration: the compiler that keeps the style engine out of your client bundle.
 
 <Tabs items={['pnpm', 'npm', 'yarn', 'bun']}>
   {/* <!-- prettier-ignore-start --> */}
@@ -78,21 +78,16 @@ Install bamboo and create your `bamboo.config.ts` file. TanStack Start builds wi
 Add `"prepare": "bamboo codegen"` to `scripts`. It runs [codegen](/docs/references/cli#codegen) after every dependency
 install, so the output directory can stay in `.gitignore`.
 
-The build itself needs neither `bamboo codegen` nor `bamboo cssgen`. The Vite plugin generates `styled-system/` in
-`buildStart`, before anything resolves an import of it, and emits the stylesheet that `virtual:bamboo.css` imports, so a
-fresh clone builds with no separate step. Don't add either command to the build, or run one from a plugin hook: each
-starts another Node process that loads the config again, and `cssgen` extracts the whole project again, which together
-can take longer than the rest of a small build. Keep the `prepare` script regardless: `tsc` and your editor read the
-generated types without ever running the plugin.
+The build needs neither `bamboo codegen` nor `bamboo cssgen`: the Vite plugin generates `styled-system/` and the
+stylesheet itself, so a fresh clone builds with no separate step. Don't add either command to the build or run one from
+a plugin hook, which only repeats that work in another process. Keep the `prepare` script regardless: `tsc` and your
+editor read the generated types without running the plugin.
 
 ### Configure the content
 
-Make sure that all of the paths of your TanStack Start components are included in the `include` section of the
-`bamboo.config.ts` file.
-
-This matters more under the compiler than it used to: a module it compiles that the extractor never read would have
-class names with no rules behind them, so the build fails instead. `./src/**/*` covers `src/router.tsx` and every route
-under `src/routes`.
+Make sure `include` in `bamboo.config.ts` covers all of your TanStack Start components. A module the compiler transforms
+but the extractor never read would have class names with no rules behind them, so the build fails. `./src/**/*` covers
+`src/router.tsx` and every route under `src/routes`.
 
 ```ts {8} filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -162,18 +157,17 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 }
 ```
 
-The root route is the place for it, because TanStack Start picks up a route's CSS imports by itself. The development
-server links them into the server-rendered page, so the first paint is already styled, and a production build links the
-emitted stylesheet the same way. Imported from `src/router.tsx` instead, the stylesheet still applies, but the
-development server does not collect it for server-rendered HTML, so pages render unstyled until the client hydrates.
+TanStack Start links a route's CSS imports into the server-rendered page, in development and in production builds, so
+the first paint is already styled. Imported from `src/router.tsx` instead, the stylesheet still applies, but the
+development server leaves it out of server-rendered HTML, so pages render unstyled until the client hydrates.
 
 The template links `src/styles.css` through a `?url` import and a `links` entry instead. Bamboo's stylesheet can be
 linked the same way, with `import bambooCss from 'virtual:bamboo.css?url'` and `{ rel: 'stylesheet', href: bambooCss }`
 in `links`, but that makes it an asset of its own rather than part of the CSS Vite bundles with the root route. Prefer
 the import above unless you need the URL itself.
 
-It also has to be a JavaScript import. `@import` from a stylesheet does not reach it, because Vite resolves CSS
-`@import` before plugin resolution and the id names a virtual module this plugin resolves.
+It also has to be a JavaScript import: Vite resolves CSS `@import` before plugin resolution, so an `@import` from a
+stylesheet never reaches this virtual module.
 
 Create `src/vite-env.d.ts`, or add the second line to it if your project already has one, so TypeScript accepts that
 import:

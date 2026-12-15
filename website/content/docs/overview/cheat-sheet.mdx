@@ -55,11 +55,11 @@ button({ size: 'lg' }) // shared atoms for this complete selection
 const [variantProps, rest] = button.splitVariantProps(props)
 ```
 
-The Vite compiler resolves the selected recipe and any statically analyzable `cx()` composition before allocating
-globally shared atoms in `utilities`. Declaring the same shape in `theme.recipes` generates only reachable finite
-variant states — see [inline vs config recipes](/docs/concepts/recipes#should-i-use-an-inline-or-config-recipe).
+The compiler resolves the selected recipe, and any statically analyzable `cx()` composition, to globally shared atoms in
+`utilities`. Declaring the same shape in `theme.recipes` generates only reachable finite variant states — see
+[inline vs config recipes](/docs/concepts/recipes#should-i-use-an-inline-or-config-recipe).
 
-`sva` is the same for multi-part components. Under Vite, each selected slot receives its complete atom string:
+`sva` is the same for multi-part components; each selected slot gets its complete atom string:
 
 ```jsx
 const checkbox = sva({ slots: ['root', 'control'] /* … */ })
@@ -68,7 +68,7 @@ classes.root // shared atoms for the selected root styles
 classes.control // shared atoms for the selected control styles
 ```
 
-`scopeRoots` remains accepted as recipe metadata for compatibility, but compiled slot selections do not emit `@scope`.
+`scopeRoots` is still accepted as recipe metadata, but compiled slot selections do not emit `@scope`.
 
 ## Patterns
 

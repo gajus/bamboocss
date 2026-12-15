@@ -5,11 +5,8 @@ description: How can I debug my styles or profile the extraction process?
 
 ## bamboo debug
 
-Bamboo's built-in debug command helps you see which files are processed, what styles are generated, and your final
-config.
-
-By default it will scan and output debug files for the entire project depending on your `include` and `exclude` options
-from your config file.
+The `debug` command shows which files are processed, what styles are generated, and your final config. By default it
+writes debug files for every file your config's `include` and `exclude` options cover.
 
 <Tabs items={['pnpm', 'npm', 'yarn', 'bun']}>
   {/* <!-- prettier-ignore-start --> */}
@@ -25,7 +22,7 @@ from your config file.
   <Tab>
     ```bash
     npx bamboo debug
-    # # You can also debug a specific file or folder
+    # You can also debug a specific file or folder
     # using the optional glob argument
     npx bamboo debug src/components/Button.tsx
     npx bamboo debug "./src/components/**"
@@ -34,7 +31,7 @@ from your config file.
   <Tab>
     ```bash
     yarn bamboo debug
-    # # You can also debug a specific file or folder
+    # You can also debug a specific file or folder
     # using the optional glob argument
     yarn bamboo debug src/components/Button.tsx
     yarn bamboo debug "./src/components/**"
@@ -43,7 +40,7 @@ from your config file.
   <Tab>
     ```bash
     bun bamboo debug
-    # # You can also debug a specific file or folder
+    # You can also debug a specific file or folder
     # using the optional glob argument
     bun bamboo debug src/components/Button.tsx
     bun bamboo debug "./src/components/**"
@@ -59,7 +56,7 @@ The command also takes:
 - `--outdir [dir]` – where the debug files go, `./styled-system/debug` by default
 - `--silent`, `-c, --config <path>`, `--cwd <cwd>`, `--cpu-prof` and `--logfile <file>`, as on the other commands
 
-This would generate a `debug` folder in your `config.outdir` folder with the following structure:
+It writes a `debug` folder into your `config.outdir`:
 
 <FileTree>
   <FileTree.Folder name="styled-system" defaultOpen>
@@ -71,13 +68,10 @@ This would generate a `debug` folder in your `config.outdir` folder with the fol
   </FileTree.Folder>
 </FileTree>
 
-The `config.json` file will contain the resolved config result, meaning the output after merging config presets in your
-own specific options.
+`config.json` holds the resolved config, after your presets are merged into your own options. Check it for everything
+your app expects, such as tokens or recipes.
 
-It can be useful to check if your config contains everything you expect for your app to be working, such as tokens or
-recipes.
-
-`*.ast.json` files will look like:
+`*.ast.json` files look like:
 
 ```json
 [
@@ -112,18 +106,17 @@ recipes.
 ]
 ```
 
-And the `.css` file associated would just contain the styles generated from the extraction process on that file only.
+Each `.css` file holds only the styles extracted from that file.
 
 ## BAMBOO_DEBUG env variable
 
-You can prefix any of the Bamboo CLI command with the `BAMBOO_DEBUG` environment variable to show debug logs.
+Prefix any Bamboo CLI command with the `BAMBOO_DEBUG` environment variable to show debug logs.
 
 ```bash
 BAMBOO_DEBUG=* pnpm bamboo
 ```
 
-This can be useful to check if a specific file is being processed or not, or if a specific function/component has been
-extracted.
+Use it to check whether a file is processed, or whether a function or component was extracted:
 
 ```text
 ❯ BAMBOO_DEBUG=* pnpm bamboo cssgen
@@ -145,11 +138,11 @@ extracted.
 
 ## Performance profiling
 
-If Bamboo is taking too long to process your files, you can use the `--cpu-prof` with the `bamboo`, `bamboo cssgen`,
-`bamboo codegen` and `bamboo debug` commands to generate a flamegraph of the whole process, which will allow you (or us
-as maintainers) to see which part of the process is taking the most time.
+If Bamboo takes too long to process your files, pass `--cpu-prof` to `bamboo`, `bamboo cssgen`, `bamboo codegen` or
+`bamboo debug` to generate a flamegraph of the whole process, which shows you (or the maintainers) which part takes the
+most time.
 
-This will generate a `bamboo-{command}-{timestamp}.cpuprofile` file, which can be opened in tools like
+This writes a `bamboo-{command}-{timestamp}.cpuprofile` file, which can be opened in tools like
 [Speedscope](https://www.speedscope.app/). It is written to the directory `--cwd` resolves to, not to `process.cwd()`,
 and the bare command is named `cli` rather than after a subcommand:
 
@@ -166,12 +159,11 @@ wrote each rule's atom, which DevTools shows beside the rule. See
 
 ## Some CSS is missing when using absolute imports
 
-This can happen when `tsconfig` (with `paths` or `baseUrl`) or with package.json
-[`#imports`](https://nodejs.org/api/packages.html#subpath-imports). Bamboo tries to automatically infer and read the
-custom paths defined in `tsconfig.json` file. However, there might be scenarios that won't work.
+This can happen with `tsconfig` `paths` or `baseUrl`, or with package.json
+[`#imports`](https://nodejs.org/api/packages.html#subpath-imports). Bamboo reads the custom paths in `tsconfig.json`
+automatically, but not every setup works.
 
-To fix this add the `importMap` option to your `bamboo.config.js` file, setting it's value to match the way you import
-the `outdir` modules.
+To fix it, set the `importMap` option in your `bamboo.config.js` to match the way you import the `outdir` modules.
 
 ```tsx filename="app.tsx"
 import { css } from '~/styled-system/css'
@@ -188,7 +180,7 @@ import { css } from '@my-monorepo/ui-kit/css'
 
 import { css } from '#styled-system/css'
 // package.json#imports
-// -> importMap: "#styled-system
+// -> importMap: "#styled-system"
 ```
 
 ```js filename="bamboo.config.js"
@@ -197,6 +189,6 @@ export default defineConfig({
 })
 ```
 
-This will ensure that the paths are resolved correctly, and HMR works as expected.
+This makes the paths resolve correctly, and HMR work as expected.
 
 The rest of the troubleshooting answers live in the [FAQ](/docs/overview/faq).

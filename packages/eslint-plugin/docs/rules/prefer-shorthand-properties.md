@@ -15,7 +15,7 @@ turn on one of them. The `all` config turns on that one and not this.
 Only a style's key is read, in a `css()`, `cva`, `sva` or pattern call. Not a recipe's variants — an axis declared under
 `variants`, the argument a recipe is called with, `defaultVariants`, a compound variant's conditions — nor a property a
 pattern declares, since the recipe or pattern reads those by name: a variant called `padding` is not `p`. JSX props are
-not read: with the JSX factory gone, an attribute is a component's prop, never a style.
+not read: an attribute is a component's prop, never a style.
 
 ## Examples
 

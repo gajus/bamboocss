@@ -1,27 +1,23 @@
 ---
 title: Customizing Patterns
-description:
-  Bamboo provides the ability to customize the built-in patterns, as well as creating your own custom patterns. This is
-  useful to create your own layout pattern abstractions that can be used in your application.
+description: Customize the built-in patterns, or create your own layout abstractions.
 ---
 
-Bamboo allows you to customize built-in patterns and create custom patterns for reusable layout abstractions.
+Customize the built-in patterns, or create your own for reusable layout abstractions.
 
 A pattern accepts the following parameters:
 
 - `description` - The description of the pattern.
 - `properties` - The list of properties that the pattern accepts.
-- `defaultValues` - The default values for the properties. This is useful when you want to provide a default value for a
-  property.
+- `defaultValues` - The default values for the properties.
 - `transform` - The function that accepts the properties and a set of [helpers](#transform-helpers), and returns a css
   object.
-- `cssProps` - Which css properties the pattern accepts beside its own: `'all'`, `'none'`, or `{ except: [...] }`. Can
-  be used to ensure strict typings when using the pattern.
+- `cssProps` - Which css properties the pattern accepts beside its own: `'all'`, `'none'`, or `{ except: [...] }`.
 - `strict` - Whether to only generate types for the specified properties. This will disallow css properties.
 
 ## Transform helpers
 
-`transform` receives a second argument with everything it needs to shape values it cannot inspect itself:
+`transform` receives these helpers as its second argument:
 
 | helper                   | returns                                                                       |
 | ------------------------ | ----------------------------------------------------------------------------- |
@@ -31,8 +27,8 @@ A pattern accepts the following parameters:
 | `isCssVar(value)`        | whether the value is a `var(...)` reference                                   |
 | `isCssFunction(value)`   | whether the value is a css function call                                      |
 
-`token` is what lets a pattern accept either a token name or a raw css value, which is how the built-in `bleed`, `grid`
-and `spacer` patterns work:
+`token` lets a pattern accept either a token name or a raw css value, as the built-in `bleed`, `grid` and `spacer`
+patterns do:
 
 ```ts
 transform(props, { token, isCssUnit }) {
@@ -42,13 +38,12 @@ transform(props, { token, isCssUnit }) {
 }
 ```
 
-Resolve the token here rather than emitting a reference for the css pipeline to read later — the build, the extractor
-and the browser all answer through this helper, so the value a pattern produces is the same in each.
+Resolve the token with this helper rather than emitting a reference for the css pipeline to read later, so the value a
+pattern produces is the same in the build, the extractor and the browser.
 
 ## Creating a Pattern
 
-To create a pattern, you can use the `patterns` property in the config. Let's say we want to create a "Scrollable"
-pattern that applies preset styles to a container that allows for scrolling.
+Add a pattern under `patterns` in the config. This `scrollable` pattern styles a container that allows for scrolling:
 
 ```js
 const config = {
@@ -61,9 +56,7 @@ const config = {
           hideScrollbar: true,
         },
         properties: {
-          // The direction of the scroll
           direction: { type: 'enum', value: ['horizontal', 'vertical'] },
-          // Whether to hide the scrollbar
           hideScrollbar: { type: 'boolean' },
         },
         // disallow the `overflow` property (in TypeScript)
@@ -88,13 +81,13 @@ const config = {
 }
 ```
 
-Then you can run the following command to generate the pattern JS code:
+Then generate the pattern JS code:
 
 ```bash
 pnpm bamboo codegen
 ```
 
-Now you can import the pattern and use it in your application:
+Import and use it:
 
 ```js
 import { scrollable } from '../styled-system/patterns'
@@ -110,8 +103,7 @@ const App = () => {
 
 ## Customizing Built-in Patterns
 
-You can extend the [default patterns](/docs/concepts/patterns#predefined-patterns) by using the `patterns.extend`
-property in the config.
+Extend the [default patterns](/docs/concepts/patterns#predefined-patterns) with `patterns.extend`:
 
 ```ts filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -131,7 +123,7 @@ export default defineConfig({
 })
 ```
 
-Then you can run the following command to update the pattern JS code:
+Then update the pattern JS code:
 
 ```bash
 pnpm bamboo codegen

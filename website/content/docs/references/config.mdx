@@ -23,8 +23,7 @@ export default defineConfig({
 
 The set of reusable and shareable configuration presets.
 
-By default, any preset you add will be smartly merged with the default configuration, with your own configuration acting
-as a set of overrides and extensions.
+By default, presets are merged with the default configuration, and your own configuration overrides and extends them.
 
 ```json
 {
@@ -32,9 +31,8 @@ as a set of overrides and extensions.
 }
 ```
 
-`presets` is the complete list: what you write is what is loaded. Leaving it unset loads `defaultPresets` (the two
-above); setting it to `[]` loads nothing, which is what the removed `eject: true` meant. To add a preset without
-restating the defaults:
+`presets` is the complete list of what is loaded. Leaving it unset loads `defaultPresets` (the two above); `[]` loads
+nothing, which is what the removed `eject: true` meant. To add a preset without restating the defaults:
 
 ```ts
 import { defaultPresets } from '@bamboocss/dev/presets'
@@ -50,9 +48,9 @@ export default defineConfig({
 
 **Default**: `false`
 
-Whether to enable css reset styles. See also [Global styles](/docs/concepts/global-styles) for how reset interacts with
-global variables and layering, and [`preflight.prune`](#preflightprune) for dropping the parts of the reset that style
-elements your source never renders.
+Whether to enable css reset styles. See [Global styles](/docs/concepts/global-styles) for how the reset interacts with
+global variables and layering, and [`preflight.prune`](#preflightprune) to drop the parts that style elements your
+source never renders.
 
 Enable preflight:
 
@@ -62,10 +60,7 @@ Enable preflight:
 }
 ```
 
-You can also scope the preflight; Especially useful for being able to scope the CSS reset to only a part of the app for
-some reason.
-
-Enable preflight and customize the scope:
+Set `scope` to apply the reset to only part of the app:
 
 ```json
 {
@@ -73,7 +68,7 @@ Enable preflight and customize the scope:
 }
 ```
 
-The resulting `reset` css would look like this:
+The resulting `reset` css looks like this:
 
 ```css
 .extension button,
@@ -95,9 +90,8 @@ Setting `level: 'element'` (defaults to `parent`) puts the scope on the element 
 
 Whether to drop the parts of the reset that style elements your source never renders.
 
-Two thirds of the reset is bound to specific elements – 41 of them, covering `table`, `pre`, `kbd`, `optgroup` and the
-rest of the long tail. The reset is a fixed size, so it dominates a small stylesheet rather than amortising like the
-utilities layer does.
+Two thirds of the reset styles 41 specific elements, such as `table`, `pre`, `kbd` and `optgroup`, and its fixed size
+dominates a small stylesheet.
 
 ```json
 {
@@ -105,36 +99,31 @@ utilities layer does.
 }
 ```
 
-Measured on the example apps in this repository:
+Measured on the example apps in this repository, the saving holds up under compression:
 
 | app     |    raw |   gzip | brotli |
 | ------- | -----: | -----: | -----: |
 | vite-ts | -13.2% | -14.8% | -14.2% |
 | svelte  | -33.9% | -29.1% | -29.3% |
 
-Unlike most CSS size work, this holds up under compression, because it emits less rather than spelling the same thing
-differently.
-
 A selector list loses only the parts naming unrendered elements, so a rule shared between `button` and
-`::file-selector-button` keeps the half that still applies. A rule goes only when every part does. `html` and `body` are
-never removed, and a selector naming no element at all – `*`, `::backdrop`, `[hidden]`, a class – is always kept, since
-nothing about it says which element it reaches.
+`::file-selector-button` keeps the half that still applies. A rule goes only when every part does. `html`, `body` and a
+selector naming no element at all – `*`, `::backdrop`, `[hidden]`, a class – are always kept.
 
 <Callout type="warning">
-  This one cannot be made safe by default, and it is the only pruning option here that cannot. The token and keyframe
-  passes have something to prove reachability against; this has a textual scan of your own source and nothing else. An
-  element rendered by a dependency's component, by `dangerouslySetInnerHTML`, or by markdown is invisible to it. What
-  you get wrong is an element quietly losing its reset – no error, no warning, just a `<table>` that has its browser
-  default border spacing back. Reach for it when you control the markup, and check the result.
+  Unlike the token and keyframe prunes, this one cannot be made safe by default: it relies on a textual scan of your own
+  source. An element rendered by a dependency's component, by `dangerouslySetInnerHTML`, or by markdown is invisible to
+  it, and quietly loses its reset – no error, no warning, just a `<table>` with its browser default border spacing back.
+  Use it when you control the markup, and check the result.
 
-Bamboo's own documentation site is the example: its `include` covers `./src` and `./app`, its prose lives in `.mdx`
-under `content/`, and the scan therefore sees 49 elements. Turning this on there removes the reset for twenty it never
-sees — including `h5`, which the docs render today, and `input`, which a search dialog renders from a dependency. It
-saves 450 bytes of a 2,973-byte reset, or 165 compressed.
+On Bamboo's own documentation site, whose `include` covers `./src` and `./app` while its prose lives in `.mdx` under
+`content/`, turning this on would remove the reset for twenty elements the scan never sees — including `h5`, which the
+docs render, and `input`, which a search dialog renders from a dependency — to save 450 bytes of a 2,973-byte reset, or
+165 compressed.
 
 </Callout>
 
-Because being wrong is silent, the build names what it removed — all of it, once per project — whenever this is on:
+Whenever this is on, the build names everything it removed, once per project:
 
 ```text
 🎋 info [prune:preflight] Reset rules removed for 20 element(s) your source never renders: abbr, audio, b, canvas,
@@ -145,22 +134,21 @@ check the list, or set `preflight: { prune: false }`.
 
 The list says a rule for that element went, not that nothing styles it any more.
 
-**Check your entry template first.** The scan reads the files [`include`](#include) covers, and `include` conventionally
-covers components rather than markup: `./src/**/*.tsx` does not match `index.html`, where `<noscript>`, a static
-`<table>` and the rest of a page's hand-written markup usually live. Name the template – or any other markup outside
-`include`, such as an email template or a server-rendered layout – alongside your components; the scan reads any file
-`include` covers, not only ones the parser understands:
+**Check your entry template first.** The scan reads only the files [`include`](#include) covers, which are usually
+components rather than markup: `./src/**/*.tsx` does not match `index.html`, where `<noscript>`, a static `<table>` and
+the rest of a page's hand-written markup usually live. Add the template – and any other markup outside `include`, such
+as an email template or a server-rendered layout – alongside your components; the scan reads any file `include` covers,
+not only ones the parser understands:
 
 ```ts
 include: ['./src/**/*.{ts,tsx}', './index.html']
 ```
 
-Each file is read from disk rather than from the parsed copy the build holds, so a `.svelte` or `.vue` file keeps the
-markup its transform to TSX would have dropped.
+Each file is read as it is on disk, so the markup of a `.svelte` or `.vue` file is seen too.
 
 A [scoped reset](#preflight) is handled – `preflight: { scope: '.app' }` writes `.app table`, and the scope is stripped
-before the element is read out. `bamboo cssgen preflight` prunes as well, so the `reset.css` it writes matches the one a
-full build produces.
+before the element is read. `bamboo cssgen preflight` prunes as well, so the `reset.css` it writes matches a full
+build's.
 
 ### emitTokensOnly
 
@@ -233,7 +221,7 @@ the [shared example](#prefix) would result in:
 }
 ```
 
-You should update the layer in your root css also.
+Update the layer in your root css to match.
 
 ### separator
 
@@ -272,12 +260,12 @@ Measured on the example apps in this repository:
 | vite-ts | -21.6% | -5.6% |  -4.8% |
 | svelte  | -20.4% | -6.6% |  -7.3% |
 
-If you import the stylesheet through Vite you probably do not need this. Vite and any PostCSS setup with `cssnano`
+If you import the stylesheet through Vite you probably do not need this: Vite and any PostCSS setup with `cssnano`
 already minify CSS in their production build. It matters when you ship `styled-system/styles.css` as-is: linked straight
 from an HTML file, served from a CDN, or published inside a component library.
 
-Pass `--minify` to [`bamboo cssgen`](/docs/references/cli#cssgen) to enable it for a single build without changing the
-config. [`bamboo debug`](/docs/references/cli#debug) always writes unminified css, whatever this is set to.
+Pass `--minify` to [`bamboo cssgen`](/docs/references/cli#cssgen) to enable it for a single build.
+[`bamboo debug`](/docs/references/cli#debug) always writes unminified css.
 
 ### hash
 
@@ -290,11 +278,10 @@ hashes them in production builds and CLI output; the Vite integration sets the d
 in every mode, and `false` never does. The object form sets each independently, and a key it leaves out keeps its
 default.
 
-Class names are hashed in production by default because a readable name costs every server render that writes it. A name
-holding any of `& " ' < >` — a selector condition, a quoted value — makes React escape the whole attribute, and the
-names are long. On the css-in-js benchmark's product grid, React rendered readable names at 65% of plain React's speed
-and hashed ones as fast as plain React. The gzipped stylesheet is about 4% larger, because readable names repeat and
-hashes do not.
+Class names are hashed in production by default because readable ones slow server rendering: they are long, and one
+holding any of `& " ' < >` makes React escape the whole attribute. On the css-in-js benchmark's product grid, React
+rendered readable names at 65% of plain React's speed and hashed ones as fast as plain React. Hashing makes the gzipped
+stylesheet about 4% larger.
 
 Set `hash: false` only if markup written by hand names Bamboo's classes — an HTML page, or a class
 [`staticCss`](#staticcss) emits for a name assembled at runtime. Such markup spells a utility's code too, which is the
@@ -326,9 +313,7 @@ of each property and conditions, so a `className` passed in overrides a componen
 alike; see [classname concatenation](/docs/concepts/writing-styles#classname-concatenation). Recipe classes keep their
 names.
 
-This option applies to every build path, Vite included — it is the only thing that shortens class names. Vite's compiler
-composes StyleSets before naming and then emits the names the stylesheet is written under, so hashing changes what those
-names look like without changing `cx` semantics.
+This option applies to every build path, Vite included — it is the only thing that shortens class names.
 
 ### watermark
 
@@ -355,9 +340,7 @@ recognize Bamboo's stylesheet after a bundler merges or minifies it.
 
 **Default**: `true`
 
-Whether to update the .gitignore file.
-
-Will add your [`outdir`](#outdir) to your `.gitignore` file:
+Whether to add your [`outdir`](#outdir) to your `.gitignore` file:
 
 ```txt
 ## Bamboo
@@ -401,7 +384,7 @@ The output directory for the generated css.
 **Default**:
 `{ "css": "styled-system/css", "recipes": "styled-system/recipes", "patterns": "styled-system/patterns", "tokens": "styled-system/tokens" }`
 
-Allows you to customize the import paths for the generated outdir.
+Customize the import paths for the generated outdir.
 
 ```json
 {
@@ -424,8 +407,7 @@ A string is the base import path with the default entrypoints appended – `"@sc
 
 An array of either form is also accepted, and matches an entrypoint imported from any of them.
 
-Check out the [Component Library](/docs/guides/component-library) guide for more information on how to use the
-`importMap` option.
+See the [Component Library](/docs/guides/component-library) guide for how to use `importMap`.
 
 ### include
 
@@ -441,10 +423,10 @@ List of files glob to watch for changes.
 }
 ```
 
-Besides JavaScript and TypeScript, `.vue`, `.svelte`, `.astro` and `.mdx` files are read, each through a conversion. Of
-an MDX document, what MDX runs is read — its imports and exports, its JSX and `{expressions}` — and its prose and code
-examples are not, so a `css()` in a code block is never a style. Under the Vite plugin, the module MDX's own plugin
-(`@mdx-js/rollup`) compiles a document to is compiled in turn.
+Besides JavaScript and TypeScript, `.vue`, `.svelte`, `.astro` and `.mdx` files are read. Of an MDX document, only what
+MDX runs is read — its imports and exports, its JSX and `{expressions}` — so a `css()` in prose or a code block is never
+a style. Under the Vite plugin, the module MDX's own plugin (`@mdx-js/rollup`) compiles a document to is compiled in
+turn.
 
 ### exclude
 
@@ -462,8 +444,7 @@ List of files glob to ignore.
 
 Explicit list of config related files that should trigger a context reload on change.
 
-> We automatically track the config file and (transitive) files imported by the config file as much as possible, but
-> sometimes we might miss some. You can use this option as a workaround for those edge cases.
+> The config file and the files it imports, transitively, are tracked automatically. Use this for any that are missed.
 
 ```json
 {
@@ -479,9 +460,8 @@ Explicit list of config related files that should trigger a context reload on ch
 
 Whether to watch for changes and regenerate the css.
 
-This is the CLI's own watcher — `bamboo --watch`. A bundler integration does not read it and does not need it:
-`@bamboocss/vite` re-extracts as you edit source, and declares your config to Vite as a config file, so editing it — or
-a preset it imports — restarts the dev server.
+This is the CLI's own watcher — `bamboo --watch`. A bundler integration ignores it: `@bamboocss/vite` re-extracts as you
+edit source, and editing your config — or a preset it imports — restarts the dev server.
 
 ### poll
 
@@ -532,16 +512,14 @@ It lowers what your [`browserslist`](#browserslist) targets lack, except `light-
 `color-scheme` toggle keeps switching semantic tokens; see
 [Browser Support](/docs/overview/browser-support#semantic-tokens-and-light-dark).
 
-There was a `lightningcss: boolean` option whose only job was to push that plugin into this list. Naming the plugin from
-inside `@bamboocss/node` made it a static import, so every project installed a native binary whether or not the flag was
-ever set — the package is separate precisely so that cost is opt-in.
+This replaces the removed `lightningcss: boolean` option, which made every project install LightningCSS's native binary
+whether or not the flag was set.
 
 ### browserslist
 
 **Type**: `string[]`
 
-**Default**: unset – `@bamboocss/plugin-lightningcss` fills it in from the browserslist config found in your project
-when you do not set it.
+**Default**: unset – `@bamboocss/plugin-lightningcss` then uses the browserslist config found in your project.
 
 Browserslist query to target specific browsers. Only used by the LightningCSS optimizer.
 
@@ -574,8 +552,7 @@ Whether to allow shorthand properties.
 **Default**: `{ tokens: true, unresolvedPath: 'off', propertyRegistrations: true, keyframes: true }`
 
 What to drop from the generated stylesheet. Each key is an independent switch, and setting one keeps the defaults for
-the rest. The reset is not here — it is pruned by [`preflight.prune`](#preflightprune), alongside the option that emits
-it and the `scope` that pruning has to strip.
+the rest. The reset is pruned by [`preflight.prune`](#preflightprune) instead.
 
 ```json
 {
@@ -587,9 +564,9 @@ it and the `scope` that pruning has to strip.
 
 Whether to drop token css variables nothing asks for. On by default.
 
-The token layer declares every token in your theme, and an app typically uses a small fraction of them, so this is
-usually the largest single saving in render-blocking css. It scales with the size of your design system rather than the
-size of your app. Across the example apps in this repository it is worth 10–67% of the gzipped stylesheet.
+The token layer declares every token in your theme and an app typically uses a small fraction, so this is usually the
+largest single saving in render-blocking css: 10–67% of the gzipped stylesheet across the example apps in this
+repository.
 
 ```json
 {
@@ -600,33 +577,27 @@ size of your app. Across the example apps in this repository it is worth 10–67
 A variable is kept when the generated css references it, when a kept variable's own value references it, or when
 javascript under [`include`](#include) names it — a `token()` or `token.value()` call, or a literal `var(--x)` written
 by hand. Paths are read through a constant or a template literal the extractor can follow, not only from a literal
-spelled at the call. Anything a theme refers to is kept as well, since themes ship as separate artifacts injected at
-runtime.
+spelled at the call. Anything a theme refers to is kept as well, since themes are injected at runtime.
 
-A path the build **cannot** follow keeps every declaration rather than dropping one something still asks for: `token()`
-hands back a `var()` for every token, so an unreadable path could name any of them. That fallback is what
+A path the build **cannot** follow keeps every declaration, since it could name any token. That fallback is what
 [`unresolvedPath`](#pruneunresolvedpath) reports and [`keepTokens`](#prunekeeptokens) replaces with a bound you declare.
 
 Turning it off does **not** bring back the `@property` rules your utilities register: those are not tokens, so
 reachability never applied to them, and a preset ships the set it composes from regardless of what you draw.
 
 <Callout>
-  This was three strategies — `'off' | 'reachable' | 'accounted'` — which conflated how hard to try with what to say
-  when it fails. `'reachable'` answered one cheap question, *does any javascript reach for a token*, and threw away
-  everything else it had read, so a single `token()` call anywhere kept all 468 declarations of the default preset.
-  `'accounted'` did the work properly but was framed as an assertion, so it reported by default and had to be asked for.
-  Doing the work is now the default, saying so is [`unresolvedPath`](#pruneunresolvedpath), and a file that never spells
-  `token` is skipped entirely — so the accounting costs nothing where there is nothing to account for.
+  This used to be three strategies, `'off' | 'reachable' | 'accounted'`. The full accounting is now the default,
+  reporting on it is [`unresolvedPath`](#pruneunresolvedpath), and a file that never spells `token` is skipped, so the
+  accounting costs nothing there.
 </Callout>
 
 #### prune.unresolvedPath
 
 What to do about a token path the build cannot follow. `'off'` (the default) falls back and says nothing; `'warn'` falls
-back and reports; `'error'` fails the build. The keeps are identical across all three — this decides how loudly, and
-nothing else. It is inert under `tokens: false`, which keeps everything and runs no accounting pass.
+back and reports; `'error'` fails the build. What is kept is the same under all three. It is inert under
+`tokens: false`, which keeps everything.
 
-It defaults to `'off'` because pruning is an inference the build makes on its own rather than a claim you asked it to
-check. Reach for `'warn'` when the token layer is larger than you expect — it names what is holding the keep set open:
+Reach for `'warn'` when the token layer is larger than you expect — it names the references that keep every declaration:
 
 ```text
 ⚠ tokens:unresolved  2 token reference(s) could not be resolved, so every token declaration is kept.
@@ -638,18 +609,13 @@ check. Reach for `'warn'` when the token layer is larger than you expect — it 
 ```
 
 Set `prune: { unresolvedPath: 'error' }` to assert that every token path in your project is spelled out at the call, so
-the fallback can never ship unnoticed. Reach for `'warn'` first: it runs the same accounting and prints the same
-references, so you can see what `'error'` would reject before a build depends on it.
-
-A reference it cannot read is never pruned — the declaration it might have named is kept. So the assertion is never less
-safe than leaving it off, and the message tells you why when it cannot prune.
+the fallback can never ship unnoticed. Reach for `'warn'` first: it prints the same references, so you can see what
+`'error'` would reject.
 
 ##### A dynamic path is bounded, not declined
 
-``token(`colors.${shade}`)`` cannot say which token it wants, but it says which it **cannot**. The static head is a
-bound on everything the expression can produce, so the `colors` category is kept and nothing else — no decline, no
-fallback. That covers the commonest dynamic read outright, and it is worth knowing before you conclude that your project
-cannot be pruned:
+``token(`colors.${shade}`)`` cannot say which token it wants, but its static head bounds everything it can produce, so
+the `colors` category is kept and the rest pruned, with no fallback. That covers the commonest dynamic read:
 
 ```ts
 // bounded — keeps `colors.*`, prunes the rest
@@ -669,8 +635,8 @@ items.map((token) => token.value) // a parameter, not the artifact
 ```
 
 Bamboo resolves the binding rather than the spelling, so a parameter (destructuring included), a catch variable, a
-function or class declaration, a named function or class expression, and a variable destructured off one of those are
-all skipped. A type or class member named `token` names a property and reads nothing, so it is skipped too.
+function or class declaration, a named function or class expression, a variable destructured off one of those, and a
+type or class member named `token` are all skipped.
 
 What still declines is anything whose value the build cannot see:
 
@@ -690,12 +656,10 @@ Token paths to keep whatever the build can see, as exact names or `*` patterns.
 }
 ```
 
-This is the bound the build could not infer, written by hand. It exists because the fallback is otherwise total: **one**
-reference the accounting cannot follow keeps every declaration in the project, so a codebase with a single `token(key)`
-in it ships the same stylesheet as one that never prunes.
-
-It does two things — it keeps what it matches, and it stands in for what could not be followed, in place of the blanket
-keep. Measured on `sandbox/vite-ts` with one unfollowable `token(key)` in it:
+This is the bound the build could not infer, written by hand. Without it, **one** reference the accounting cannot follow
+keeps every declaration in the project, so a codebase with a single `token(key)` in it ships the same stylesheet as one
+that never prunes. `keepTokens` keeps what it matches, and stands in for what could not be followed in place of that
+blanket keep. Measured on `sandbox/vite-ts` with one unfollowable `token(key)` in it:
 
 | setting                        | declarations | stylesheet |
 | ------------------------------ | -----------: | ---------: |
@@ -714,27 +678,23 @@ leading `!` excluding. `colors.*` keeps every colour, `colors.brand.*` one palet
   name on its own (`colors`) is not a path either.
 </Callout>
 
-A pattern matching no token is reported rather than ignored, and names the spelling that would have worked, because it
-is nearly always a typo and keeping nothing is otherwise silent. A list holding **only** exclusions is reported too: `!`
-subtracts from a selection, so `['!colors.legacy.*']` on its own selects everything else rather than nothing.
+A pattern matching no token is reported, with the spelling that would have worked. So is a list holding **only**
+exclusions: `!` subtracts from a selection, so `['!colors.legacy.*']` on its own selects everything else rather than
+nothing.
 
 <Callout type="warning">
-  Saying `keepTokens: ['colors.*']` is saying **the reads you cannot follow land in colours** — an assertion about your
-  own code, which is why nothing infers it for you. Nothing verifies it: a read landing outside the patterns loses its
-  declaration and resolves to a `var()` with nothing behind it, which inherits rather than falling back. The references
-  being covered are still printed under `'warn'`, so check them.
+  `keepTokens: ['colors.*']` asserts that **the reads the build cannot follow land in colours**, and nothing verifies
+  it: a read landing outside the patterns loses its declaration and resolves to a `var()` with nothing behind it, which
+  inherits rather than falling back. The references being covered are still printed under `'warn'`, so check them.
 </Callout>
 
 `'error'` and `keepTokens` do not combine, and the build says so: one asserts every path resolves, the other declares
 where the ones that do not will land. A project that cannot make the first assertion wants `'warn'`.
 
-With nothing to stand in for, this is additive only — naming a token nothing in the stylesheet references and no
-javascript here reads, such as one consumed by a sibling package or by css outside `include`. It is inert under
-`tokens: false`, which keeps everything already.
+With nothing to stand in for, this only adds — naming a token nothing in the stylesheet references and no javascript
+here reads, such as one consumed by a sibling package or by css outside `include`. It is inert under `tokens: false`.
 
-This replaces [`staticCss`](#staticcss) as the way to keep a token category alive. `staticCss` emits utility _classes_,
-so keeping the colours meant shipping a rule per colour purely to hold the declarations up — usually a larger stylesheet
-than the pruning saved.
+This replaces [`staticCss`](#staticcss) as the way to keep a token category alive, without emitting a rule per token.
 
 These resolve, and cost nothing:
 
@@ -745,16 +705,11 @@ t('colors.red.300') // `import { token as t }`
 ds.token('colors.red.300') // `import * as ds`
 ```
 
-Two things keep `strict` inert rather than wrong, and both are reported. A file whose parsed tree carries syntax errors
-declines — a `.js` file using TypeScript-only syntax, or one a `parser:before` hook rewrote. And a `.vue` or `.svelte`
-file mentioning `token` anywhere declines, because a single-file component is stored post-transform and the tree is not
-the code that ships.
+Two things keep `strict` inert rather than wrong, and both are reported: a file whose parsed tree carries syntax errors
+— a `.js` file using TypeScript-only syntax, or one a `parser:before` hook rewrote — and a `.vue` or `.svelte` file
+mentioning `token` anywhere, because a single-file component is stored post-transform.
 
-A path built from a template literal is _bounded_ rather than reported: Bamboo cannot tell which token
-``token(`colors.${shade}`)`` wants, but it knows the answer starts with `colors.`, so it keeps that category and prunes
-the rest. An empty head — ``token(`${path}`)`` — bounds nothing and is reported.
-
-These are reported and keep the whole layer:
+A template literal with an empty head bounds nothing. These are reported and keep the whole layer:
 
 ```ts
 token(`${name}`) // built at runtime, with nothing to bound it
@@ -766,21 +721,20 @@ import { token } from '@acme/ui' // a barrel Bamboo cannot classify
 ```
 
 <Callout type="warning">
-  `strict` is an assertion, and one thing it cannot check for you: a caller **outside** `include`. That scopes style
-  extraction, not everything that may import — a build script, a config file, or a sibling workspace package calling
-  `token()` is invisible, and pruning against it produces a `var()` with no declaration, which inherits rather than
-  falling back. Check that `include` covers every file that reaches for a token before turning this on. `bamboo init`
-  scaffolds `./src/**` and `./pages/**`; a React Router `./app/**` directory, including `./app/root.tsx`, or plain `.ts`
-  files under a `.tsx`-only glob are the common gaps.
+  `strict` cannot check a caller **outside** `include`, which scopes style extraction, not everything that may import —
+  a build script, a config file, or a sibling workspace package calling `token()` is invisible, and pruning against it
+  produces a `var()` with no declaration, which inherits rather than falling back. Check that `include` covers every
+  file that reaches for a token before turning this on. `bamboo init` scaffolds `./src/**` and `./pages/**`; a React
+  Router `./app/**` directory, including `./app/root.tsx`, or plain `.ts` files under a `.tsx`-only glob are the common
+  gaps.
 </Callout>
 
 #### prune.keyframes
 
 Whether to drop `@keyframes` rules nothing in the generated css can reach.
 
-A preset declares every animation it offers and an app uses a handful; the rest sit in the same render-blocking
-stylesheet. Like [`prune.tokens`](#prune), the saving scales with the size of your design system rather than the size of
-your app. The two are independent – either can be switched off without the other.
+A preset declares every animation it offers and an app uses a handful. Like [`prune.tokens`](#prune), the saving scales
+with the size of your design system rather than your app, and either can be switched off without the other.
 
 ```json
 {
@@ -792,25 +746,18 @@ Only keyframes your theme declares are ever removed, so one emitted by [`global.
 is kept when an animation property in the generated css names it, when a theme names it, when it is named by a custom
 property that is itself reachable, or when it appears anywhere under [`include`](#include).
 
-That last clause is a textual scan, and it is deliberately over-inclusive: it covers an animation name assembled at
-runtime or handed to an inline `style` rather than to Bamboo, neither of which the css can show. A name matching a word
-in unrelated prose keeps its keyframe alive, which is the cheap failure.
+That last check is a textual scan, deliberately over-inclusive: it covers an animation name assembled at runtime or
+handed to an inline `style` rather than to Bamboo. A name matching a word in unrelated prose keeps its keyframe alive.
 
-"A custom property that is itself reachable" means reachable to [`prune.tokens`](#prune), not merely referenced
-somewhere in the stylesheet. A token can be reached from outside the css entirely — a `token()` call, a
-[`keepTokens`](#prunekeeptokens) pattern, a theme injected at runtime, a `global.css` export — and those are exactly the
-declarations `prune.tokens` keeps. So a keyframe is dropped only when the declarations naming it were dropped too, and
-under `prune: { tokens: false }`, where nothing is removable, every keyframe a declaration names is kept.
+"A custom property that is itself reachable" means one [`prune.tokens`](#prune) keeps, which includes tokens reached
+from outside the css — a `token()` call, a [`keepTokens`](#prunekeeptokens) pattern, a theme injected at runtime, a
+`global.css` export — not merely one referenced somewhere in the stylesheet. So a keyframe is dropped only when the
+declarations naming it were dropped too, and under `prune: { tokens: false }` every keyframe a declaration names is
+kept. You do not have to keep your own `outdir` inside `include` to protect your animations.
 
-This is why you do not have to keep your own `outdir` inside `include` to protect your animations. The textual scan
-reads whatever `include` covers, and the generated token artifact spells each animation value out in full — so a project
-whose `include` reached its own output was keeping its keyframes by accident, and excluding `outdir` took the accident
-away.
-
-Names are recovered by testing each token in a value against the set your theme declares, rather than by parsing the
-`animation` shorthand – whose parts come in any order. A keyframe named after a keyword such as `none` or `ease`
-therefore always looks referenced. The bias is intentional throughout: keeping an unused keyframe costs bytes, dropping
-a used one silently stops an animation.
+Each word of a value is tested against the keyframe names your theme declares, so a keyframe named after a keyword such
+as `none` or `ease` always looks referenced. The bias is intentional: keeping an unused keyframe costs bytes, dropping a
+used one silently stops an animation.
 
 ### cssVarRoot
 
@@ -857,8 +804,8 @@ The global styles for your project.
 
 At-rules work here too, so `@font-face` written directly in `global.css` does emit. Prefer
 [`global.fontface`](#globalfontface) for fonts anyway: it emits the same rule **and** registers the family name as a
-value `fontFamily` accepts. Declared through `global.css`, the name is a string Bamboo has never heard of — no
-autocomplete, and under [`strictValues`](#strictvalues) a build error.
+value `fontFamily` accepts. Declared through `global.css`, the name gets no autocomplete, and under
+[`strictValues`](#strictvalues) it is a build error.
 
 ```ts
 // fontFamily accepts Tokens["fonts"] | "Roboto"
@@ -872,8 +819,7 @@ global: {
 }
 ```
 
-Same for [`global.positionTry`](#globalpositiontry), which registers its names as values `positionTryFallbacks` and
-`positionTry` accept, and adds the leading `--` those require. Written here you have to remember the `--`, and
+Same for [`global.positionTry`](#globalpositiontry), which also adds the leading `--` a name requires. Written here,
 `@position-try flip` is invalid css that ships silently and never fires.
 
 ### global.vars
@@ -1035,10 +981,9 @@ Used to generate css utility classes for your project.
   files [`include`](#include) covers. Whatever writes those names writes them by hand, so it needs them readable: set
   [`hash: false`](#hash), since production hashes class names by default.
 
-It is **not** the way to stop a token being pruned, which is what it used to be reached for. `staticCss` emits a utility
-_rule_ per value, so keeping a colour palette alive meant shipping a rule per colour purely to hold its declaration up —
-usually a larger stylesheet than the pruning saved. Name the tokens with [`prune.keepTokens`](#prunekeeptokens) instead,
-which keeps the declarations without emitting anything that uses them.
+It is **not** the way to stop a token being pruned: it emits a utility _rule_ per value, usually a larger stylesheet
+than the pruning saved. Name the tokens with [`prune.keepTokens`](#prunekeeptokens) instead, which keeps the
+declarations without emitting anything that uses them.
 
 </Callout>
 
@@ -1062,14 +1007,13 @@ css({ color: '#fff' }) // ❌
 css({ border: '1px solid red' }) // ❌
 ```
 
-This is a design-system policy — "everything goes through the theme" — and the brackets are what make reaching outside
-it visible in the source, where `fontSize: '14px'` reads exactly like using the scale. On one otherwise-correct
-five-page app it reports 468 values, which is what makes it a day-one decision.
+This is a design-system policy — "everything goes through the theme" — and the brackets make reaching outside it visible
+in the source. Decide on it early: on one otherwise-correct five-page app it reports 468 values.
 
 It is reported by the build and graded by [`validation`](#validation), against the styles your **source** produced — a
-preset's reset and your own config recipes are not held to a policy about your source. It was a set of TypeScript
-narrowings until 1.x; the grammar is what lets it tell a keyword from a raw value, which the types could not, and it is
-why `transitionProperty: 'color'` is no longer rejected in favour of `'colors'`.
+preset's reset and your own config recipes are exempt. It was a set of TypeScript narrowings until 1.x; it now uses the
+CSS grammar to tell a keyword from a raw value, so `transitionProperty: 'color'` is no longer rejected in favour of
+`'colors'`.
 
 It is **not** what catches a misspelled token — see [`unresolvedToken`](#unresolvedtoken), which is on by default.
 
@@ -1111,11 +1055,10 @@ Global font face definitions.
 ```
 
 Each key becomes a value `fontFamily` accepts, alongside your `fonts` tokens — so `css({ fontFamily: 'Inter' })`
-autocompletes and typechecks. That is the reason to declare a face here rather than as a raw `@font-face` in
-[`global.css`](#globalcss), which emits the same rule but leaves the family name unregistered.
+autocompletes and typechecks. A raw `@font-face` in [`global.css`](#globalcss) emits the same rule but leaves the family
+name unregistered.
 
-Check out the [Custom Fonts](/docs/guides/fonts#global-font-face) guide for more information on how to use the
-`global.fontface` option.
+See the [Custom Fonts](/docs/guides/fonts#global-font-face) guide for more on `global.fontface`.
 
 ### global.positionTry
 
@@ -1129,8 +1072,7 @@ positioning. Each key emits one `@position-try` rule, and a key without a leadin
 
 Each name is also registered as a value `positionTryFallbacks` and `positionTry` accept, so
 `css({ positionTryFallbacks: '--bottom-scrollable' })` autocompletes and — under [`strictValues`](#strictvalues) —
-typechecks. That is the reason to declare one here rather than as a raw `@position-try` in [`global.css`](#globalcss),
-which emits the same rule but leaves the name unknown.
+typechecks. A raw `@position-try` in [`global.css`](#globalcss) emits the same rule but leaves the name unknown.
 
 ```json
 {
@@ -1163,9 +1105,9 @@ The log level for the built-in logger.
 
 What to do when the config does not validate.
 
-- When set to 'off', no validation will be performed.
-- When set to 'warn', warnings will be logged when validation fails.
-- When set to 'error', errors will be thrown when validation fails.
+- `off` performs no validation.
+- `warn` logs a warning when validation fails.
+- `error` throws when validation fails.
 
 ```json
 {
@@ -1173,18 +1115,15 @@ What to do when the config does not validate.
 }
 ```
 
-This grades opinions about a config that still builds. Two checks are not that, and are not governed by this option —
-they throw at every setting, including `off`:
+This grades opinions about a config that still builds. Two checks are not governed by it — they throw at every setting,
+including `off`:
 
-- A token value written in a **retired reference syntax**, which is output that is already broken.
-- An option that has been **removed or renamed**, which is proof the config predates the version reading it. The error
-  names each key and what to write instead.
+- A token value written in a **retired reference syntax**, whose output is already broken.
+- An option that has been **removed or renamed**. The error names each key and what to write instead.
 
-A removed option throws rather than warns because nothing else notices it. There is no schema walk, so a key that no
-longer exists is otherwise ignored in silence: the build reverts to the default, and any assertion the option asked for
-stops being enforced. Removals ship in minor versions, so a warning is what an automated dependency upgrade merges
-without a person reading it. An _unknown_ key is a different case and is still tolerated — it may be a setting for a
-version you have not installed yet. A removed key can only point backwards.
+Removals ship in minor versions, and a removed key would otherwise be ignored in silence: the build would revert to the
+default and stop enforcing any assertion the option asked for. An _unknown_ key is still tolerated, since it may be a
+setting for a version you have not installed yet.
 
 ### unresolvedToken
 
@@ -1206,12 +1145,10 @@ What to do about a style value that names neither a token nor anything the CSS p
 | `grammar` | a bare name on a property with no token category                                                                      | the CSS grammar          | `warn`  |
 
 `color: 'mutedd'` and `top: 'navH'` are the first: `color` reads `colors` and `top` reads `spacing`, so a name that is
-not one of those is bamboo's own answer and there is nothing else to be wrong about it.
+not one of those is certainly wrong.
 
 `display: 'flexx'` is the second, and so is `containerType: 'scroll-state'` — which is valid CSS the grammar's data has
-not caught up with. Sweeping every keyword csstype enumerates through the grammar found 8 such disagreements in 10,128
-pairs, 0.08%, and every one of them was on a property with no token category. Keeping that half at `warn` is what stops
-a build failing over how fresh a grammar is.
+not caught up with. Keeping that half at `warn` stops a build failing over how fresh the grammar is.
 
 Pass a single severity to apply it to both:
 
@@ -1222,15 +1159,13 @@ Pass a single severity to apply it to both:
 ```
 
 A `token()` reference inside a value is the `token` half too: `border: '1px solid token(colors.nope)'` fails the build
-by default. The reference reaches the stylesheet as text rather than a variable, so the declaration never takes a
-token's value, and where the property accepts a name at all, such as a custom property or `font-family`, nothing else
-would object. A reference written without its category, `token(red.300)`, is reported with the path it was probably
-meant to be, `token(colors.red.300)`.
+by default. The reference would reach the stylesheet as text rather than a variable, and where the property accepts a
+name, such as a custom property or `font-family`, nothing else would object. A reference written without its category,
+`token(red.300)`, is reported with the path it was probably meant to be, `token(colors.red.300)`.
 
 So is a `token()` **call** naming no token: `css({ color: token('colors.nope') })`, or `token.value('colors.nope')`
-anywhere in a source the build reads. The call returns `undefined`, and the build evaluates it the same way, so the
-property it was written into is dropped — there is no rule for it and no declaration for the browser to reject, only a
-style that never applies. The error names each call and where it is, and the path it was probably meant to be:
+anywhere in a source the build reads. The call returns `undefined`, so the property it was written into is silently
+dropped. The error names each call and where it is, and the path it was probably meant to be:
 
 ```text
 1 `token()` call(s) name a token that does not exist:
@@ -1244,10 +1179,10 @@ from a value known only at runtime. Nor is a call whose result is tested or defa
 The call looks the path up whole, so `token('colors.red.300/50')` names nothing — write the opacity in a value instead,
 `'token(colors.red.300/50)'`.
 
-Under Vite this is also a compile error, whatever the severity: a call naming no token has no value to be compiled to,
-so it would stay in the bundle, and the compiler names it as `unresolved-token` with the same sentence. A call whose
-result is tested or defaulted is compiled to the `undefined` it returns instead, so
-`css({ color: token('colors.brand') ?? '#fff' })` compiles to `color: #fff`, as `bamboo cssgen` reads it.
+Under Vite this is also a compile error, `unresolved-token` with the same message, whatever the severity: a call naming
+no token has no value to be compiled to. A call whose result is tested or defaulted is compiled to the `undefined` it
+returns instead, so `css({ color: token('colors.brand') ?? '#fff' })` compiles to `color: #fff`, as `bamboo cssgen`
+reads it.
 
 A missing token such as `css({ background: 'accent.default' })` fails the build by default. If you lower the token
 severity to `warn` or `off`, resolution falls back to the original value: `background: accent.default` can reach the
@@ -1255,25 +1190,20 @@ stylesheet, where the browser drops it. Use `[accent.default]` only when you int
 token check, but [`invalidDeclaration`](#invaliddeclaration) can still report invalid CSS.
 
 Every style the build transforms is graded, wherever it was written — a `css()` call, `staticCss`, and the styles your
-config supplies: `global.css`, the preflight scope, config recipes and mixins. The three settings differ in what they do
-about a finding, never in which styles they look at.
+config supplies: `global.css`, the preflight scope, config recipes and mixins.
 
 The modifiers a path can carry are stripped before it is resolved, so `accent.default!`, `accent.default !important` and
 `accent.default/50` are all judged as `accent.default` and reported once between them. The opacity modifier is only
-stripped for a property drawing on `colors`, since that is the only place it means anything — a slash stays part of the
-value in `font: 12px/1.5 serif`.
+stripped for a property drawing on `colors` — a slash stays part of the value in `font: 12px/1.5 serif`.
 
 <Callout type="info">
   Not to be confused with [`prune.unresolvedPath`](#prune), which is about a `token()` **call** whose path the prune
-  scan cannot follow statically — a question about pruning coverage, asked of a token that usually exists. This one is
-  about a token that does not.
+  cannot follow, usually to a token that exists. This one is about a token that does not.
 </Callout>
 
-Under `error` the check is asked of the stylesheet being emitted rather than of the calls that built it, so it reports
-what the file about to be written contains. The Vite builder re-extracts affected sources when they change, including
-removing contributions from deleted files. A `token()` call is the exception, since nothing of it reaches the
-stylesheet: it is read off its file's last extraction, and goes as soon as the file is fixed, deleted or taken out of
-`include`.
+Under `error` the check reads the stylesheet about to be written, which the Vite builder keeps current as sources change
+or are deleted. A `token()` call, which reaches no stylesheet, is read off its file's last extraction instead, and goes
+as soon as the file is fixed, deleted or taken out of `include`.
 
 A **binding that does not exist** is not graded here and always fails the build; see below.
 
@@ -1289,11 +1219,10 @@ What to do about a declaration in the emitted stylesheet that is not valid CSS f
 - `warn` logs each one, once, the first time a sheet is emitted with it.
 - `error` fails the build, listing every one the sheet holds.
 
-This is asked of the finished sheet rather than of the styles that built it, so it sees what a utility transform, a
-mixin, a config recipe, the `[…]` escape hatch and the preset's own reset actually emitted. `bgLinear: '65deg'` reaches
-the sheet as `background-image: 65deg`, and `width: '[10px 20px]'` as `width: 10px 20px`. Both parse, so the stylesheet
-is valid and nothing downstream objects; the browser drops the declaration at compute time and the style is simply
-absent.
+This checks the finished sheet, so it sees what a utility transform, a mixin, a config recipe, the `[…]` escape hatch
+and the preset's own reset actually emitted. `bgLinear: '65deg'` reaches the sheet as `background-image: 65deg`, and
+`width: '[10px 20px]'` as `width: 10px 20px`. Both parse, so nothing downstream objects, but the browser drops the
+declaration and the style is absent.
 
 ```text
 2 declaration(s) in the stylesheet are not valid CSS for their property:
@@ -1312,16 +1241,15 @@ The default is `warn` because the judge is the CSS grammar, whose data lags the 
 be reported. Escalate once the sheet is known to be clean.
 
 A value naming a token that does not exist belongs to [`unresolvedToken`](#unresolvedtoken), whatever that is set to,
-and is never reported here — so turning that check off is not answered by this one.
+and is never reported here, even with that check off.
 
 ### Calls to a binding that does not exist
 
-Not an option — there is no setting under which it is what someone meant.
+Not an option: this always fails the build.
 
 `styled-system/patterns` and `styled-system/recipes` are generated from your config, so what they export moves when it
-does: a pattern dropped from a preset, a recipe renamed. The import survives that as a binding to nothing. Nothing
-extracts the call, so every rule it would have contributed is absent and the class the component asks for has nothing
-behind it — while the build prints its ticks and exits 0.
+does: a pattern dropped from a preset, a recipe renamed. The import survives that as a binding to nothing, and its call
+contributes no rules, so the class the component asks for has nothing behind it.
 
 ```text
 error: 1 call(s) name a binding that does not exist:
@@ -1330,12 +1258,11 @@ src/modal.tsx
   `stack` is not a pattern — `../styled-system/patterns` does not export it.
 ```
 
-Reported per **call**, not per import: both entrypoints export types beside their functions — `FlexProperties`,
-`ButtonVariantProps` — and importing one of those is ordinary. A binding nobody calls is left alone too, since nothing
-asked it for a class.
+It is reported per **call**, not per import, so importing a type such as `FlexProperties` or `ButtonVariantProps`, or a
+binding nobody calls, is fine.
 
-This is the same test [`prune.unresolvedPath`](#prune) and extraction failures already apply, against the third way of
-arriving at the same output: a stylesheet missing rules that a green build did not mention.
+Like [`prune.unresolvedPath`](#prune) and extraction failures, it guards against a stylesheet missing rules that a green
+build did not mention.
 
 ## Other options
 
@@ -1343,14 +1270,10 @@ arriving at the same output: a stylesheet missing rules that a green build did n
 
 **Type**: `BambooPlugin[]`
 
-Plugins are simple objects that contain a `name` and a `hooks` object. They are the only way to register a hook — Bamboo
-provides a set of callbacks you can hook into for more advanced use cases, and the [Hooks](/docs/concepts/hooks) docs
-list them all.
+Plugins are objects with a `name` and a `hooks` object, and the only way to register a hook; the
+[Hooks](/docs/concepts/hooks) docs list them all. They are called in the order they appear in the `plugins` array.
 
-They are called in sequence in the order they are defined in the `plugins` array.
-
-A bare `hooks` key on the config used to be a second way to do this, treated as a nameless plugin appended last. It has
-been removed, and a config still setting it fails naming the replacement.
+The top-level `hooks` key has been removed, and a config still setting it fails naming the replacement.
 
 ```ts
 import { defineConfig } from '@bamboocss/dev'

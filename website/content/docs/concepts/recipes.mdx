@@ -1,10 +1,10 @@
 ---
 title: Recipes
-description: Bamboo provides a way to write CSS-in-JS with better performance, developer experience, and composability.
+description: Create multi-variant styles with a type-safe selection API.
 ---
 
-Recipes are a way to create multi-variant styles with a type-safe selection API. With the Vite integration, both the
-recipe definition and its selections are compiled; the recipe object and styling runtime do not ship.
+Recipes create multi-variant styles with a type-safe selection API. With the Vite integration, both the recipe
+definition and its selections are compiled; the recipe object and styling runtime do not ship.
 
 A recipe consists of four properties:
 
@@ -16,22 +16,20 @@ A recipe consists of four properties:
 > **Credit:** This API was inspired by [Stitches](https://stitches.dev/),
 > [Vanilla Extract](https://vanilla-extract.style/), and [Class Variance Authority](https://cva.style/).
 
-[Comparison table between the different types of recipes here: "Should I use an inline or config recipe?"](/docs/concepts/recipes#should-i-use-an-inline-or-config-recipe)
+See [Should I use an inline or config recipe?](/docs/concepts/recipes#should-i-use-an-inline-or-config-recipe) for a
+comparison table.
 
 ## Inline Recipe (or cva)
 
-Inline recipes are a way to create multi-variant styles with a type-safe API, colocated with the component rather than
-declared in your config.
+Inline recipes are colocated with the component rather than declared in your config. Define one with the `cva` function,
+which takes an object as its argument and was inspired by [Class Variance Authority](https://cva.style/).
 
-Under Vite, `cva` resolves the selected styles into the same global declaration pool as `css()`. What distinguishes an
-inline recipe from a config recipe is where it is written and which dynamic selections the compiler can currently
-enumerate, not its CSS identity.
+Under Vite, `cva` resolves the selected styles into the same global declaration pool as `css()`. An inline recipe
+differs from a config recipe in where it is written and which dynamic selections the compiler can currently enumerate,
+not in its CSS identity.
 
-They are defined using the `cva` function which was inspired by [Class Variance Authority](https://cva.style/). The
-`cva` function which takes an object as its argument.
-
-> **Note:** `cva` is not the same as [Class Variance Authority](https://cva.style/). The `cva` from Bamboo is a
-> purpose-built function for creating inline recipes that are connected to your design tokens and utilities.
+> **Note:** `cva` is not the same as [Class Variance Authority](https://cva.style/). Bamboo's `cva` creates inline
+> recipes connected to your design tokens and utilities.
 
 ### Defining the recipe
 
@@ -57,8 +55,7 @@ const button = cva({
 
 ### Using the recipe
 
-The returned value from the `cva` function is a function that can be used to apply the recipe to a component. Here's an
-example of how to use the `button` recipe:
+`cva` returns a function that applies the recipe:
 
 ```jsx
 import { button } from './button'
@@ -89,8 +86,8 @@ reuse the same class and rule; the names below are illustrative.
 
 ### Naming the recipe
 
-`className` is optional authoring metadata. It gives a shared config a stable semantic identity, but does not enter the
-identity of compiled declaration atoms:
+`className` is optional authoring metadata. It gives a shared config a stable semantic identity, but does not affect
+Vite output:
 
 ```jsx
 const button = cva({
@@ -102,13 +99,12 @@ const button = cva({
 })
 ```
 
-It does not affect Vite output. Recipe names, variable names, filenames, slots, and call sites are deliberately absent
-from atom identity, so two independently declared recipes can share every identical declaration.
+Recipe names, variable names, filenames, slots, and call sites never enter atom identity, so two independently declared
+recipes can share every identical declaration.
 
 ### Setting the default variants
 
-The `defaultVariants` property is used to set the default variant values for the recipe. This is useful when you want to
-apply a variant by default. Here's an example of how to use `defaultVariants`:
+The `defaultVariants` property sets the variant values the recipe applies by default:
 
 ```jsx
 import { cva } from '../styled-system/css'
@@ -136,11 +132,8 @@ const button = cva({
 
 ### Compound Variants
 
-Compound variants are a way to combine multiple variants together to create more complex sets of styles. They are
-defined using the `compoundVariants` property , which takes an array of objects as its argument. Each object in the
-array represents a set of conditions that must be met in order for the corresponding styles to be applied.
-
-Here's an example of how to use `compoundVariants` in Bamboo:
+Compound variants combine multiple variants to create more complex sets of styles. The `compoundVariants` property takes
+an array of objects, each a set of conditions that must be met for its styles to apply:
 
 ```js
 import { cva } from '../styled-system/css'
@@ -186,7 +179,6 @@ const button = cva({
     },
   },
 
-  // compound variants
   compoundVariants: [
     // apply when both small size and primary color are selected
     {
@@ -219,7 +211,7 @@ const button = cva({
 })
 ```
 
-Here's an example usage of the `button` recipe:
+Using the `button` recipe:
 
 ```jsx
 import { button } from './button'
@@ -232,11 +224,8 @@ const Button = () => {
 
 ### TypeScript Guide
 
-Bamboo provides two type utilities for inferring the variant types of a recipe: `RecipeVariant` and
-`RecipeVariantProps`.
-
-`RecipeVariant` gives the raw variant type, where each key is required. `RecipeVariantProps` gives the JSX prop type,
-where each key is optional.
+Two type utilities infer a recipe's variant types: `RecipeVariant` gives the raw variant type, where each key is
+required, and `RecipeVariantProps` gives the JSX prop type, where each key is optional.
 
 ```tsx
 import { cva, type RecipeVariant, type RecipeVariantProps } from '../styled-system/css'
@@ -298,7 +287,7 @@ export const Button = (props: ButtonProps) => {
 }
 ```
 
-Then you can use the component in JSX
+Then use the component in JSX:
 
 ```jsx
 <Button size="large">Click me</Button>
@@ -311,8 +300,8 @@ conflict-resolution guarantee for declarations hidden inside it.
 ## Config Recipe
 
 Config recipes are known when Bamboo evaluates the config. A literal selection compiles directly to atoms;
-`button({ size })`, where `size` is a scalar prop, becomes a reduced decision table over the values that axis declares.
-Only complete StyleSet leaves reachable from that table enter the atom pool.
+`button({ size })`, where `size` is a scalar prop, becomes a decision table over the values that axis declares, and only
+styles reachable from that table become atoms.
 
 The config recipe takes the following additional properties:
 
@@ -324,7 +313,7 @@ The config recipe takes the following additional properties:
 
 ### Defining the recipe
 
-To define a config recipe, import the `defineRecipe` helper function
+Define a config recipe with the `defineRecipe` helper:
 
 ```jsx filename="button.recipe.ts"
 import { defineRecipe } from '@bamboocss/dev'
@@ -359,7 +348,7 @@ export const buttonRecipe = defineRecipe({
 
 ### Adding recipe to config
 
-To add the recipe to the config, you’d need to add it to the `theme.recipes` object.
+Add the recipe to the `theme.recipes` object:
 
 ```jsx filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -379,15 +368,13 @@ export default defineConfig({
 
 ### Generate JS code
 
-This generates a recipes folder the specified `outdir` which is `styled-system` by default. If Bamboo doesn’t
-automatically generate your CSS file, you can run the `bamboo codegen` command.
-
-You only need to import the recipes into the component files where you need to use them.
+This generates a recipes folder in the `outdir`, `styled-system` by default. If Bamboo doesn’t automatically generate
+your CSS file, run `bamboo codegen`. Import the recipes only into the component files that use them.
 
 ### Using the recipe
 
-To use the recipe, you can import the recipe from the `<outdir>/recipes` entrypoint and use it in your component. Bamboo
-tracks the usage of the recipe and only generates CSS of the variants used in your application.
+Import the recipe from the `<outdir>/recipes` entrypoint. Bamboo tracks its usage and only generates CSS for the
+variants your application uses.
 
 ```js
 import { button } from '../styled-system/recipes'
@@ -402,8 +389,8 @@ function App() {
 }
 ```
 
-Vite resolves each observed selection to shared utility atoms and prunes graph atoms that no transformed module can
-emit. The generated recipe config and recipe-specific selectors are absent from the production bundle.
+Vite resolves each selection to shared utility atoms and prunes atoms that no transformed module can emit. The generated
+recipe config and recipe-specific selectors are absent from the production bundle.
 
 ```css
 @layer utilities {
@@ -455,10 +442,8 @@ a selection: `button({ size: { base: 'sm', md: 'lg' } })` names no variant, and 
 
 ### TypeScript Guide
 
-Every recipe ships a type interface for its accepted variants. You can import them from the `styled-system/recipes`
-entrypoint.
-
-For the button recipe, we can import the `ButtonVariantProps` type like so:
+Every recipe ships a type interface for its accepted variants, exported from the `styled-system/recipes` entrypoint. For
+the button recipe, that is `ButtonVariantProps`:
 
 ```ts
 import React from 'react'
@@ -471,11 +456,8 @@ type ButtonProps = ButtonVariantProps & {
 
 ### Usage in JSX
 
-Layer recipes can be consumed directly in your custom JSX components. Bamboo will automatically track the usage of the
-recipe if the component name matches the recipe name.
-
-For example, if your recipe is called `button` and you create a `Button` component from it, Bamboo will automatically
-track the usage of the variant properties.
+Layer recipes can be consumed directly in your custom JSX components. Bamboo tracks a recipe's usage when the component
+name matches the recipe name: a `Button` component built from the `button` recipe has its variant props tracked.
 
 ```tsx
 import React from 'react'
@@ -505,10 +487,8 @@ const App = () => {
 
 ### Advanced JSX Tracking
 
-We recommend that you use the recipe functions in most cases, in design systems there might be a need to compose
-existing components (like Button) to create new components.
-
-To track the usage of the recipes in these cases, you'll need to add the `jsx` hint for the recipe config
+We recommend the recipe functions in most cases, but a design system may compose existing components (like Button) into
+new ones. To track the recipe's usage there, add the `jsx` hint to the recipe config:
 
 ```js {12} filename="button.recipe.ts"
 import { defineRecipe } from '@bamboocss/dev'
@@ -526,8 +506,7 @@ const button = defineRecipe({
 })
 ```
 
-Then you can create a new component that uses the `Button` component and Bamboo will track the usage of the `button`
-recipe as well.
+Bamboo then tracks the `button` recipe in a new component built on `Button`:
 
 ```tsx
 const PageButton = (props: ButtonProps) => {
@@ -542,7 +521,7 @@ const PageButton = (props: ButtonProps) => {
 
 #### Extending a preset recipe
 
-If you're using a recipe from a preset, you can still extend it in your config.
+You can extend a recipe from a preset in your config:
 
 ```js
 import { defineConfig } from '@bamboocss/dev'
@@ -627,7 +606,7 @@ export const Demo = {
 
 ## Best Practices
 
-- Leverage css variables in the base styles as much as possible. Makes it easier to theme the component with JS
+- Use CSS variables in the base styles as much as possible, so the component is easier to theme with JS
 - Don't mix styles by writing complex selectors. Separate concerns and group them in logical variants
 - Use the `compoundVariants` property to create more complex sets of styles
 
@@ -636,12 +615,11 @@ export const Demo = {
 - Recipes created from `cva` cannot have responsive or conditional values. Only layer recipes can have responsive or
   conditional values.
 
-- Due to static nature of Bamboo, it's not possible to track the usage of the recipes in all cases. Here are some of use
-  cases that Bamboo won't be able to track the usage of the recipe variants:
+- Bamboo is static, so it can't track the usage of a recipe's variants in every case:
 
   **When you change the name of the variant prop in the JSX component**
 
-  In below example, the `size` prop is renamed to `buttonSize`
+  Here the `size` prop is renamed to `buttonSize`:
 
   ```tsx
   const Button = ({ buttonSize, children }) => {
@@ -696,10 +674,8 @@ const button = defineRecipe({
 
 ## Static CSS
 
-Bamboo provides a way to generate `static CSS` for your recipes. This is useful when you want to generate CSS for a
-recipe without using the recipe in your code or if you use dynamic styling that Bamboo can't keep track of.
-
-More information about static CSS can be found [here](/docs/guides/static#generating-recipes).
+Bamboo can generate `static CSS` for your recipes: for a recipe your code doesn't use, or for dynamic styling that
+Bamboo can't keep track of. Learn more about [static CSS](/docs/guides/static#generating-recipes).
 
 ## Should I use an inline or config recipe?
 
@@ -724,9 +700,8 @@ These rows describe Bamboo's only styling path. Generated recipe functions throw
 
 ### Reading an inline recipe, rather than calling it
 
-An inline recipe's declaration is **erased** from the module that declares it — that is what lets the config leave the
-bundle. Calling it is fine anywhere, including from another module: the call compiles to the class string it produces,
-so nothing needs the binding at runtime.
+An inline recipe's declaration is **erased** from the module that declares it. Calling it is fine anywhere, including
+from another module: the call compiles to the class string it produces, so nothing needs the binding at runtime.
 
 What cannot compile is _reading the binding itself_, because after erasure its value is `undefined`:
 
@@ -738,5 +713,5 @@ export const alias = badge //  runtime-binding — the value is read, not called
 badge.raw({ tone: 'loud' }) //  runtime-binding — returns a style object, not a class
 ```
 
-Each module answers for its own text, so the diagnostic names the file and line of the read that has to change. A module
-that only ever calls the recipe reports nothing, wherever the recipe was declared.
+The diagnostic names the file and line of the read that has to change. A module that only calls the recipe reports
+nothing, wherever the recipe was declared.

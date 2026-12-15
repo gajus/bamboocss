@@ -40,8 +40,8 @@ An ordinary branch between complete calls is also finite:
 const className = compact ? css({ px: '2' }) : css({ px: '4' })
 ```
 
-The compiler can rewrite both calls independently. It can also lower choices within a `css()` call when every answer is
-known, to the same tests choosing between precompiled class strings:
+The compiler rewrites both calls independently. It also compiles a choice within a `css()` call when every answer is
+known, to the same test choosing between precompiled class strings:
 
 ```tsx
 const className = css({ padding: compact ? '2' : '4' })
@@ -50,17 +50,18 @@ const className = css({ padding: compact ? '2' : '4' })
 
 Each test runs where the call ran it, as often as it did, so it can be anything — a prop, `size === 'sm'`, a helper's
 result — that reads neither a Bamboo import nor a recipe, which the compiler removes. A call can hold several choices,
-side by side or inside one another's answers, beside a spread of known styles or after another argument: it compiles to
-one class string per combination of answers, with a test inside an answer asked only where that answer is taken. A test
-the answers before it have decided is not asked either: a plain read such as `props.active` written twice is asked once,
-and `size === 'lg'` is not asked where `size === 'sm'` answered yes, so no combination is written that no value reaches.
-That reasoning stops at a test that could run something, such as a call, which may change what a later test answers.
-Past 32 combinations a value can reach the call is rejected, and so is a choice of a runtime value:
+side by side or inside one another's answers, beside a spread of known styles or after another argument. It compiles to
+one class string per combination of answers:
 
 ```tsx
 css({ padding: compact ? '2' : '4', color: loud ? 'orange.500' : 'blue.500' })
 // compiles to: (compact) ? ((loud) ? "…" : "…") : ((loud) ? "…" : "…")
 ```
+
+A test inside an answer is asked only where that answer is taken, and a test the answers before it have decided is not
+asked at all: a plain read such as `props.active` written twice is asked once, and `size === 'lg'` is not asked where
+`size === 'sm'` answered yes. That stops at a test that could run something, such as a call, which may change what a
+later test answers. Past 32 combinations a value can reach, the call is rejected, and so is a choice of a runtime value.
 
 Many independent choices are better written as variants of a recipe, which decides variants that style declarations of
 their own apart.
@@ -144,10 +145,9 @@ cx(css({ paddingX: '4' }), css({ paddingX: '2' }))
 
 An opaque argument like `className` above is merged at runtime instead: the generated `cx()` keeps the last class per
 property and conditions, so a Bamboo class passed in overrides the compiled styles beside it. This does not fail the
-build, but the two are worth telling apart. See
-[classname concatenation](/docs/concepts/writing-styles#classname-concatenation) for what the runtime merge compares and
-what it leaves to the cascade, and [source compilation](/docs/guides/source-transformation) for the `opaque-composition`
-diagnostic that names it.
+build. See [classname concatenation](/docs/concepts/writing-styles#classname-concatenation) for what the runtime merge
+compares and what it leaves to the cascade, and [source compilation](/docs/guides/source-transformation) for the
+`opaque-composition` diagnostic that names it.
 
 ## `css.raw()`
 

@@ -5,17 +5,16 @@
 <!-- end auto-generated rule header -->
 
 The build warns when it cannot read a style: a value known only at runtime, an object spread it cannot see into, an
-argument it cannot evaluate at all. A `css()` or pattern call it cannot read does not compile, and the build fails at
-it; a recipe's calls compile without the declarations its config does not let the build read. This rule reports the same
-warnings where they are written, from the build's own extraction and in the build's own words — not a guess at what is
-dynamic, as [`no-dynamic-styling`](./no-dynamic-styling.md) makes — so it reports exactly the styles the build drops.
+argument it cannot evaluate at all. A `css()` or pattern call it cannot read fails the build; a recipe's calls compile
+without the declarations its config does not let the build read. This rule reports the same warnings where they are
+written, from the build's own extraction and in the build's own words, so it reports exactly the styles the build drops
+— not a guess at what is dynamic, as [`no-dynamic-styling`](./no-dynamic-styling.md) makes.
 
-No report for a file the config's `include` does not reach, which the build never reads; for one under `outdir`, which
-the build does not warn about either; for a code block a processor such as `@eslint/markdown` lifts out of a document;
-or for a file the build reads rewritten — a `.vue`, `.svelte` or `.astro` file, or one a plugin's `parser:before`
-changes — whose positions are not the file's. A file that reaches bamboo only through `require()` or a re-export is not
-checked. The editor's unsaved text is what is read, and only for the file being linted: another file importing it reads
-what is on disk, as the build does.
+Not checked: a file the config's `include` does not reach; one under `outdir`; a code block a processor such as
+`@eslint/markdown` lifts out of a document; a file the build reads rewritten — a `.vue`, `.svelte` or `.astro` file, or
+one a plugin's `parser:before` changes — whose positions are not the file's; and a file that reaches bamboo only through
+`require()` or a re-export. The editor's unsaved text is what is read, and only for the file being linted: another file
+importing it reads what is on disk, as the build does.
 
 ## Examples
 

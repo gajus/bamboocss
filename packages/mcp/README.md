@@ -30,9 +30,8 @@ It speaks MCP over stdio and loads `bamboo.config.ts` from the working directory
 
 ## Why it is a separate package
 
-The protocol SDK depends on an HTTP server and a JOSE implementation, which come to roughly 18 MB — several times the
-weight of Bamboo's CSS toolchain. Shipping it inside `@bamboocss/dev` would put all of that in every project, including
-the ones that never start an AI client. Kept here, it is downloaded only when something actually asks for it.
+The protocol SDK pulls in an HTTP server and a JOSE implementation, roughly 18 MB, so it lives here rather than in
+`@bamboocss/dev` and is downloaded only when an AI client asks for it.
 
 ## Documentation
 

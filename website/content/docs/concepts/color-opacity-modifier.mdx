@@ -1,16 +1,11 @@
 ---
 title: Color opacity modifier
-description: How to dynamically set the opacity of a raw color or color token
+description: Set the opacity of a raw color or color token.
 ---
 
-Every utilities connected to the `colors` tokens in the `@bamboocss/preset-base` (included by default) can use the
-[`color-mix`](https://developer.mozilla.org/en-US/docs/Web/CSS/color_value/color-mix) CSS function. This means for
-example: `background`, `backgroundColor`, `color`, `border`, `borderColor`, etc.
-
-This function allows you to mix two colors together, and we use it to change the opacity of a color using the
-`{color}/{opacity}` syntax.
-
-You can use it like this:
+Every utility connected to the `colors` tokens in `@bamboocss/preset-base` (included by default), such as `background`,
+`backgroundColor`, `color`, `border` and `borderColor`, accepts a `{color}/{opacity}` value. It sets the color's opacity
+with the [`color-mix`](https://developer.mozilla.org/en-US/docs/Web/CSS/color_value/color-mix) CSS function:
 
 ```ts
 css({
@@ -19,7 +14,7 @@ css({
 })
 ```
 
-This will generate:
+This generates:
 
 ```css
 @layer utilities {
@@ -33,7 +28,7 @@ This will generate:
 }
 ```
 
-- If you're not using any opacity, the utility will **not** use `color-mix`
+- Without an opacity, the utility does **not** use `color-mix`.
 - For a browser without `color-mix`, give the plain color as a fallback: `bg: 'fallback(red.300/40, red.300)'`.
 - You can use any of the color tokens, and any of the opacity tokens.
 
@@ -53,8 +48,8 @@ semanticTokens: {
 
 ---
 
-The `utilities` transform function also receives a `utils` object that contains the `colorMix` function, so you can also
-use it on your own utilities:
+The `utilities` transform function also receives a `utils` object with the `colorMix` function, so your own utilities
+can use it too:
 
 ```ts
 export default defineConfig({
@@ -79,8 +74,7 @@ export default defineConfig({
 
 ---
 
-Here's a cool snippet (that we use internally !) that makes it easier to create a utility transform for a given
-property:
+This helper creates a utility transform for a given property:
 
 ```ts
 import type { PropertyTransform } from '@bamboocss/types'
@@ -93,7 +87,7 @@ export const createColorMixTransform =
   }
 ```
 
-then the same utility transform as above can be written like this:
+With it, the utility transform above becomes:
 
 ```ts
 export default defineConfig({

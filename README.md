@@ -57,8 +57,8 @@ Plus design tokens with simultaneous themes, type-safe styles and autocomplete v
 ## Install
 
 Bamboo requires Vite and a supported build platform: macOS, Linux with glibc or musl, or Windows, each on arm64 or x64.
-Rust/Oxc extracts the styles through a bundled native binary; installing the published packages does not require Rust.
-See [platform requirements](https://bamboocss.com/docs/installation/vite#build-platform-requirements).
+A bundled native binary extracts the styles, so you don't need Rust. See
+[platform requirements](https://bamboocss.com/docs/installation/vite#build-platform-requirements).
 
 Install the CLI and the Vite plugin, then scaffold the config:
 
@@ -96,8 +96,6 @@ import { flex } from '../styled-system/patterns'
 <div className={css({ fontSize: 'lg', color: 'red.400' })}>Box 2</div>
 ```
 
-Bamboo requires Vite: the plugin compiles style calls and globally deduplicates recipe declarations.
-
 ## Directory Structure
 
 Installed by you:
@@ -121,7 +119,3 @@ and the rest of the pipeline.
 
 See the [contributing guide](https://github.com/gajus/bamboocss/blob/main/CONTRIBUTING.md). The docs site lives in
 [`website/content/docs`](./website/content/docs/).
-
-## Acknowledgement
-
-Bamboo CSS started as a fork of [Panda CSS](https://panda-css.com/).

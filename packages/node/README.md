@@ -9,8 +9,6 @@ versioned with them — most projects should install one of those instead. User-
 
 ## Exports
 
-Everything below is exported from `@bamboocss/node`.
-
 ### Context
 
 - `loadConfigAndCreateContext({ cwd?, config?, configPath? })` – resolve the config file, merge presets and inline

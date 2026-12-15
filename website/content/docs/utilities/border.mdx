@@ -3,16 +3,12 @@ title: Border
 description: Bamboo's border utilities.
 ---
 
-Bamboo provides CSS properties for styling borders.
-
 Every group below has a logical counterpart that resolves against the document's writing mode. `borderStartWidth` emits
 `border-inline-start-width`, which is the left edge in LTR and the right edge in RTL. The radius shorthands compose
 corners rather than mapping to a single property: `borderStartRadius` sets `border-start-start-radius` and
 `border-end-start-radius`.
 
 ## Compound Properties
-
-The border compound property maps to the `borders` token category.
 
 | Prop                                | CSS Property        | Token Category |
 | ----------------------------------- | ------------------- | -------------- |
@@ -88,8 +84,6 @@ The border compound property maps to the `borders` token category.
 | `borderEndWidth` , `borderInlineEndWidth`     | `border-inline-end-width`   |
 
 ## Border Color
-
-The border color utilities are used to set the border color of an element. It references the `colors` token category.
 
 ```jsx
 <div className={css({ borderColor: 'primary' })} />

@@ -37,7 +37,7 @@ The utility rules are placed in ordered sublayers (shown here without minificati
 ```
 
 See [utility sublayers](/docs/concepts/cascade-layers#sublayers-of-utilities) for conditions, specificity, and important
-styles. When you compose two style objects, a later value for the same property wins before class allocation.
+styles. When you compose two style objects, the later value for the same property wins.
 
 ---
 
@@ -53,22 +53,17 @@ replaces the component's class for the same property under the same conditions. 
   in. Pass the override under the same condition.
 - a class Bamboo did not name, such as a hand-written one, which `cx` keeps as written.
 
-Use a declared recipe variant for finite component choices. When both style objects are statically available,
-`css(base, override)` merges their properties before class allocation. An arbitrary runtime style-object prop cannot be
-compiled, so changing `className` to an open `css` prop does not solve that case.
-
-If both arguments are analyzable at the call site, `cx(css(base), css(override))` is also composed semantically and
-losing declarations are never allocated. Recipes and utilities share the global atom layer.
+Use a declared recipe variant for finite component choices. When both style objects are known at build time,
+`css(base, override)` merges their properties and `cx(css(base), css(override))` composes them, so the losing
+declarations are never allocated. Recipes and utilities share the global atom layer. An arbitrary runtime style-object
+prop cannot be compiled, so changing `className` to an open `css` prop does not solve that case.
 
 ---
 
 ## Imported Image is not working in Vite App
 
-This is a known limitation of Bamboo due to our static extraction approach.
-
-> Think of it this way: there's no way for the compiler to know what the final asset URL will be since Vite controls it.
-
-We recommend moving the imported `backgroundImage` to the `style` attribute.
+This is a known limitation: Bamboo extracts styles statically and cannot know the final asset URL, which Vite controls.
+Move the imported `backgroundImage` to the `style` attribute:
 
 ```jsx
 import myImageBackground from './my-image.png'
@@ -89,27 +84,24 @@ const Demo = () => {
 
 ## How to get Bamboo to work with Jest?
 
-Bamboo's style calls must pass through `@bamboocss/vite` before a test executes them. `ts-jest`, Babel, and changing
-`outExtension` handle syntax or module-format concerns; they do not compile Bamboo styles.
+Bamboo's style calls must pass through `@bamboocss/vite` before a test runs them. `ts-jest`, Babel and `outExtension`
+handle syntax and module format; they do not compile Bamboo styles.
 
-For Jest, build your components with Vite first and have tests import the compiled output. The
-[component-library build](/docs/guides/component-library#ship-a-static-css-file) emits JavaScript that can run without
-Bamboo's compiler. Keep Jest's module-format and DOM setup appropriate for that output. Tests of ordinary helpers that
-never execute style calls can continue to run directly.
+For Jest, build your components with Vite first and have tests import the output: the
+[component-library build](/docs/guides/component-library#ship-a-static-css-file) emits JavaScript that runs without
+Bamboo's compiler. Set up Jest's module format and DOM for that output. Tests of helpers that never run a style call can
+still run directly.
 
 For tests that import application source, use a Vite-based test pipeline that runs `bamboocss()` on those modules and
-includes them in Bamboo's `include`. A missed style call throws an error containing `was not compiled`; changing the
-output extension cannot fix that error.
+includes them in Bamboo's `include`. A missed style call throws an error containing `was not compiled`, which changing
+the output extension cannot fix.
 
 ---
 
 ## HMR does not work when I use `tsconfig` paths?
 
-Bamboo tries to automatically infer and read the custom paths defined in `tsconfig.json` file. However, there might be
-scenarios where the hot module replacement doesn't work.
-
-To fix this add the `importMap` option to your `bamboo.config.js` file, setting it's value to the specified `paths` in
-your `tsconfig.json` file.
+Bamboo reads the custom `paths` in `tsconfig.json`, but HMR can still fail in some setups. To fix it, set the
+`importMap` option in `bamboo.config.js` to the alias from your `tsconfig.json` `paths`:
 
 ```json filename="tsconfig.json"
 {
@@ -128,15 +120,12 @@ module.exports = {
 }
 ```
 
-This will ensure that the paths are resolved correctly, and HMR works as expected.
-
 ---
 
 ## HMR not triggered
 
-If you are having issues with HMR not being triggered after a `bamboo.config.ts` change (or one of its
-[dependencies](/docs/references/config#dependencies)), you can manually specify the files that should trigger a rebuild
-by adding the following to your `bamboo.config.ts`:
+If HMR doesn't trigger after a change to `bamboo.config.ts` or one of its
+[dependencies](/docs/references/config#dependencies), list the files that should trigger a rebuild in `dependencies`:
 
 ```js filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -158,34 +147,29 @@ Check that you import [`virtual:bamboo.css`](/docs/installation/vite) from a Jav
 
 ## How can I debug the styles?
 
-You can use the `bamboo debug` to debug design token extraction & css generated from files.
+Run `bamboo debug` to debug design token extraction and the CSS generated from files.
 
-If the issue persists, you can try looking for it in the [issues](https://github.com/gajus/bamboocss/issues). If you
-can't find it, please create a minimal reproduction and submit
-[a new github issue](https://github.com/gajus/bamboocss/issues/new/choose) so we can help you.
+If the issue persists, search the [issues](https://github.com/gajus/bamboocss/issues). If you can't find it, submit
+[a new GitHub issue](https://github.com/gajus/bamboocss/issues/new/choose) with a minimal reproduction.
 
 ---
 
 ## Why is my IDE not showing `styled-system` imports?
 
-If you're not getting import autocomplete in your IDE, you may need to include the `styled-system` directory in your
-tsconfig.json file.
+If your IDE doesn't autocomplete imports, include the `styled-system` directory in your `tsconfig.json`.
 
 ---
 
 ## How do I get a type with each recipe properties?
 
-You can get a [`config recipe`](/docs/concepts/recipes#config-recipe) properties types by using `XXXVariantProps`. Let's
-say you have a `config recipe` named `button`, you can import its type like this:
+For a [`config recipe`](/docs/concepts/recipes#config-recipe), import its `XXXVariantProps` type. For one named
+`button`:
 
 ```ts
 import { button, type ButtonVariantProps } from '../styled-system/recipes'
 ```
 
----
-
-You can get an [`inline recipe`](/docs/concepts/recipes#inline-recipe-or-cva) properties types by using
-`RecipeVariantProps`. Let's say you have an `inline recipe` named `button`, you can get its type like this:
+For an [`inline recipe`](/docs/concepts/recipes#inline-recipe-or-cva), use `RecipeVariantProps`:
 
 ```ts
 import { cva, type RecipeVariantProps } from '../styled-system/css'
@@ -197,8 +181,7 @@ export type ButtonVariantProps = RecipeVariantProps<typeof buttonStyle>
 
 ## How do I split recipe props from the rest?
 
-You can split recipe props by using `xxx.splitVariantProps`. Let's say you have a `recipe` named `button`, you can split
-its props like this:
+Use `xxx.splitVariantProps`, which both config and inline recipes have. For a recipe named `button`:
 
 ```tsx filename="Button.tsx"
 import type { ComponentPropsWithoutRef } from 'react'
@@ -212,15 +195,11 @@ export function Button(props: ButtonProps) {
 }
 ```
 
-The same `xxx.splitVariantProps` method is available for both `config recipes` and `inline recipes`.
-
 ---
 
 ## How do I reference a token value or css var?
 
-You can reference a token value or it's associated css variable using the
-[`token` function](/docs/theming/usage#vanilla-js). This function allows you to access and use the values stored in your
-theme tokens at runtime.
+Use the [`token` function](/docs/theming/usage#vanilla-js) to reference a token's value or its CSS variable:
 
 ```tsx
 import { token } from '../styled-system/tokens'
@@ -240,104 +219,7 @@ function App() {
 
 ## Should I commit the styled-system folder?
 
-Just like the `node_modules` folder, you most likely don't want to commit the `styled-system` folder. It contains code
-that is auto-generated and can be re-generated at any time.
-
----
-
-## How is Bamboo CSS different from Panda CSS?
-
-Bamboo CSS is a fork of Panda CSS v1. `css`, `cva`, `sva`, `cx`, the pattern functions, recipes, tokens, conditions and
-the config shape all carry over, so [migrating](/docs/migration/panda) is largely a rename — but not entirely. Three
-things differ: the API is smaller, a few things behave differently, and the output is leaner.
-
-Every number below was measured against this repository's own sandboxes and fixtures. Your project will differ – the
-output-size wins in particular scale with the size of your design system rather than the size of your app.
-
-### A smaller API
-
-Bamboo deliberately has one way to write a style, rather than several.
-
-- **There is no JSX factory.** `styled.div`, `styled('button', recipe)`, `createStyleContext` and `splitCssProps` have
-  no equivalent, and `styled-system/jsx` is not generated at all. Style props become a `css()` call, and a recipe
-  component becomes an ordinary component that calls the recipe. `jsxFramework`, `jsxFactory` and `jsxStyleProps` are
-  gone from the config with them. A compound component carries its slot classes in a context of your own — see
-  [styling compound components](/docs/concepts/slot-recipes#styling-jsx-compound-components).
-- **There are no JSX pattern components.** `<Stack>`, `<Box>` and the rest are not generated. The pattern _functions_
-  are what those components wrapped — see [patterns](/docs/concepts/patterns) for the set that survives.
-- **There is no template literal syntax.** ``css`color: red` `` is not supported; write the object form.
-
-The result is that a class name in Bamboo always comes from a function call you can see, which is what makes the
-[build-time compiler](/docs/guides/source-transformation) able to resolve the complete style graph.
-
-### Different behaviour
-
-These compile unchanged and do something else, so they are worth checking on migration.
-
-- **`cx` merges, where Panda's joins.** Fully analyzable Bamboo arguments are merged as StyleSets before atom
-  allocation, and a class the compiler cannot see is merged at runtime, keeping the last class per property and
-  conditions. See [`cx` merges at runtime](/docs/migration/panda#cx-merges-at-runtime).
-- **Vite compiles recipes to shared atoms.** An inline or config recipe selection resolves into the same declaration
-  pool as `css()`. Recipe identity does not enter class identity, and analyzable `cx()` composition is resolved before
-  classes are allocated. See
-  [Vite compiles recipes to shared atoms](/docs/migration/panda#vite-compiles-recipes-to-shared-atoms).
-- **Slot recipes return compiled slot atoms.** Static selections become literal slot objects; finite runtime axes become
-  reduced lookups of complete slot objects. No named slot selector or `@scope` is emitted by Vite.
-- **Compound variants are resolved into complete leaves.** They add no selector or runtime matcher; each selected leaf
-  already contains the precedence-correct declarations.
-
-### Less CSS
-
-- [`prune.tokens`](/docs/references/config#prune) drops token CSS variables nothing can reach. The token layer declares
-  every token in your theme while an app uses a fraction of them, so this is usually the largest single saving.
-- [`prune.keyframes`](/docs/references/config#prune) does the same for `@keyframes` rules a preset declares and your app
-  never animates.
-
-Both are on by default; set either to `false` to opt out.
-
-- [`preflight.prune`](/docs/references/config#preflightprune) drops the parts of the reset that style elements your
-  source never renders. The reset is a fixed size, so it dominates a small stylesheet – a third of one sandbox's CSS
-  here and four fifths of another's. Worth a further 13% to 38%, and unlike most CSS size work it holds up under
-  compression, because it emits less rather than spelling the same thing differently.
-
-This one is off by default and cannot be made safe by default: it has a textual scan of your own source and nothing
-else, so an element rendered by a dependency, by `dangerouslySetInnerHTML`, or by markdown is invisible to it.
-
-### Less JavaScript
-
-- The generated output now declares `sideEffects`, so a bundler can tree-shake the barrels. Previously
-  `import { box } from 'styled-system/patterns'` retained every pattern module.
-- There is no JSX factory to import at all, so `styled-system/jsx` — previously the largest generated barrel — is not
-  generated.
-
-### Compiled zero-runtime styling
-
-[`@bamboocss/vite`](/docs/guides/source-transformation) compiles style calls to globally shared declaration atoms in
-development and production:
-
-```tsx
-// you write
-export const title = css({ fontSize: 'lg', fontWeight: 'bold' })
-
-// the bundle gets
-export const title = '_Ocpc8R:fs_lg _0vvNua:fw_bold'
-```
-
-A style that varies is expressed as a finite recipe axis. The build resolves compound variants and precedence for every
-reachable state and emits a reduced decision table:
-
-```tsx
-const title = cva({
-  base: { fontSize: 'lg' },
-  variants: { weight: { bold: { fontWeight: 'bold' }, normal: { fontWeight: 'normal' } } },
-})
-
-title({ weight })
-```
-
-Recipe identity is discarded after selection, so the same declaration in this recipe, another recipe, or `css()` uses
-one atom. Recipe declarations are erased from JavaScript and the named recipe CSS layer is not emitted. Open runtime
-style values are compiler errors; there is no option that restores a runtime styling fallback.
+Usually not. Like `node_modules`, the `styled-system` folder is generated and can be regenerated at any time.
 
 ---
 
@@ -362,8 +244,8 @@ must still pass through Vite. See [component-library builds](/docs/guides/compon
 
 ## Why is my preset overriding the base one, even after adding it to the array?
 
-You might have forgotten to include the `extend` keyword in your config. Without `extend`, your preset will completely
-replace the base one, instead of merging with it.
+Check that your config uses the `extend` keyword. Without it, your preset replaces the base one instead of merging with
+it.
 
 ---
 
@@ -373,38 +255,38 @@ replace the base one, instead of merging with it.
 css({ color: { _base: 'red.600', _dark: 'white' } })
 ```
 
-You used `_base` instead of `base`, there is no underscore `_`.
+Write `base`, not `_base`: the condition has no underscore.
 
 ---
 
 ## What's the difference between using `defineConfig()` vs `definePreset()`
 
-`defineConfig` is intended to be used in your app config, and will show you all the config keys that are available.
-`definePreset` will only show you the config keys that will be merged into an app's config, the rest will be ignored.
+`defineConfig` is for your app config and shows every available config key. `definePreset` shows only the keys that
+merge into an app's config; the rest are ignored.
 
 ---
 
 ## How can I completely override the default tokens?.
 
-If you want to **completely override all** of the default presets theme tokens, you can omit the `extends` keyword from
-your `theme` config object.
+To **completely override all** of the default presets' theme tokens, omit the `extend` keyword from your `theme` config
+object.
 
-If you want to **keep some of the defaults**, you can install the `@bamboocss/preset-bamboo` package, import it, then
-specifically pick what you need in there (or use the JS spread operator `...` and override the other keys).
+To **keep some of the defaults**, install the `@bamboocss/preset-bamboo` package, import it, and pick what you need (or
+spread it with `...` and override the other keys).
 
 ---
 
 ## How do I make a design system / component library with Bamboo?
 
-There is a detailed guide on how to do this [here](/docs/guides/component-library).
+See the [component library guide](/docs/guides/component-library).
 
 ---
 
 ## Can I use dynamic styles with Bamboo?
 
-Yes, when the set of styles is finite. Declare runtime choices as recipe variants; Bamboo compiles the possible states
-to a reduced decision table. Open values such as `css({ color: userValue })` are rejected because they have no finite
-build-known CSS rule set. See [Source compilation](/docs/guides/source-transformation#what-compiles).
+Yes, when the set of styles is finite: declare runtime choices as recipe variants. Open values such as
+`css({ color: userValue })` are rejected because they have no finite build-known CSS rule set. See
+[Source compilation](/docs/guides/source-transformation#what-compiles).
 
 ---
 
@@ -431,16 +313,16 @@ is declared and whether Bamboo can build a finite runtime decision table:
 - A **config recipe** is declared in `theme.recipes` under a key and can be shared through presets.
 - An **inline recipe** (`cva`) is colocated with the component.
 
-Both support finite runtime axes under Vite. The choice is preset sharing versus colocation. See
+Both support finite runtime axes under Vite, so the choice is preset sharing versus colocation. See
 [Should I use an inline or config recipe?](/docs/concepts/recipes#should-i-use-an-inline-or-config-recipe) for the full
-comparison table — kept there rather than duplicated here, since a copy of it in this page went stale once already.
+comparison table.
 
 ---
 
 ## Why does the bamboo codegen command fail ?
 
-If you run into any error related to "Transforming const to the configured target environment ("es5") is not supported
-yet", update your tsconfig to use es6 or higher:
+If the error mentions "Transforming const to the configured target environment ("es5") is not supported yet", set your
+tsconfig `target` to `es6` or higher:
 
 ```json filename="tsconfig.json"
 {
@@ -454,17 +336,14 @@ yet", update your tsconfig to use es6 or higher:
 
 ## How can I generate all possible CSS variants at build time?
 
-While it's possible to generate all variants, even unused ones, by using
-[`config.staticCss`](https://bamboocss.com/docs/guides/dynamic-styling#using-static-css), it's generally **not
-recommended** to use it for more than a few values. However, keep in mind this approach compromises one of Bamboo's
-strengths: lean, usage-based CSS generation.
+[`config.staticCss`](/docs/guides/static) can generate every variant, even unused ones, but it's **not recommended** for
+more than a few values: it gives up lean, usage-based CSS generation.
 
 ---
 
 ## Can I use one-off media query and other at rules?
 
-Yes, you can! You can apply one-off media queries and other at rules (such as `@container`, `@supports`) in your CSS as
-shown below:
+Yes, including other at-rules such as `@container` and `@supports`:
 
 ```javascript
 css({
@@ -488,11 +367,9 @@ css({
 
 ## How can I prevent other libraries from overriding my styles?
 
-You can use
-[Layer Imports](<https://developer.mozilla.org/en-US/docs/Web/CSS/@import#layer-name:~:text=%40import%20url%20layer(layer%2Dname)%3B>)
-to prevent other libraries from overriding your styles.
-
-First of all you cast the css from the other library(s) to a css layer:
+Use
+[Layer Imports](<https://developer.mozilla.org/en-US/docs/Web/CSS/@import#layer-name:~:text=%40import%20url%20layer(layer%2Dname)%3B>).
+First, import the other library's CSS into a layer:
 
 ```css
 @import url('bootstrap.css') layer(bootstrap);
@@ -500,7 +377,7 @@ First of all you cast the css from the other library(s) to a css layer:
 @import url('ionic.css') layer(ionic);
 ```
 
-Then update the default layer list to deprioritize the styles from the other library(s):
+Then put that layer first in the layer list to deprioritize it:
 
 ```css
 @layer bootstrap, reset, base, tokens, utilities;

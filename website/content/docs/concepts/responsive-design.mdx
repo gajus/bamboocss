@@ -1,11 +1,9 @@
 ---
 title: Responsive Design
-description: How to write mobile responsive designs in your CSS in Bamboo
+description: Write mobile-first responsive styles in Bamboo.
 ---
 
-Bamboo expresses responsive styles as conditional styles keyed by breakpoint.
-
-Let's say you want to change the font weight of a text on large screens, you can do it like this:
+Bamboo expresses responsive styles as conditional styles keyed by breakpoint. To make text bold on large screens:
 
 ```jsx
 <span
@@ -28,9 +26,8 @@ Let's say you want to change the font weight of a text on large screens, you can
 > older spelling and lowers to `not (min-width: …)`, so `smDown`, `mdOnly` and `mdToXl` still need roughly Chrome 88 /
 > Safari 14 / Firefox 64.
 
-> These queries carry no media type, so unlike the `@media screen and …` Bamboo emitted previously, responsive styles
-> now also apply when printing — against the page width. Wrap rules you want to keep off the printed page in an explicit
-> `@media screen`.
+> These queries carry no media type, so responsive styles also apply when printing, against the page width. Wrap rules
+> you want to keep off the printed page in an explicit `@media screen`.
 
 Bamboo provides five breakpoints by default:
 
@@ -48,7 +45,7 @@ const breakpoints = {
 
 ### Property based modifier
 
-Bamboo allows you apply the responsive condition directly to a style property, resulting in a more concise syntax:
+For a more concise syntax, apply the responsive condition directly to a style property:
 
 ```diff
 <span
@@ -66,18 +63,14 @@ Bamboo allows you apply the responsive condition directly to a style property, r
 
 An earlier version also read an array as one value per breakpoint —
 `fontWeight: ['medium', undefined, undefined, 'bold']`. It has been removed, and an array in a style value is now an
-error naming the property it was written on.
-
-It was the worse of the two spellings on its own terms: positional, so it needed `undefined` padding to skip a
-breakpoint, and it re-pointed every value if you inserted a breakpoint above them. But the reason it had to go is that
-CSS already writes lists as arrays, so a font stack written the obvious way —
+error naming the property it was written on. Besides needing `undefined` padding to skip a breakpoint, it clashed with
+CSS, which already writes lists as arrays, so a font stack written the obvious way —
 
 ```js
 css({ fontFamily: ['Inter', 'sans-serif'] })
 ```
 
-— quietly compiled to `Inter` at base and `sans-serif` at `sm`. No error, no warning, and nothing in the type to suggest
-it. Write the condition object instead:
+— quietly compiled to `Inter` at base and `sans-serif` at `sm`. Write the condition object instead:
 
 ```js
 css({ fontWeight: { base: 'medium', lg: 'bold' } })
@@ -85,14 +78,8 @@ css({ fontWeight: { base: 'medium', lg: 'bold' } })
 
 ### Targeting a breakpoint range
 
-By default, styles assigned to a specific breakpoint will be effective at that breakpoint and will persist as applied
-styles at larger breakpoints.
-
-If you wish to apply a utility exclusively when a particular range of breakpoints is active, Bamboo offers properties
-that restrict the style to that specific range. To construct the property, combine the minimum and maximum breakpoints
-using the "To" notation in camelCase format.
-
-Let's say we want to apply styles between the `md` and `xl` breakpoints, we use the `mdToXl` property:
+A style assigned to a breakpoint applies at that breakpoint and every larger one. To restrict it to a range, combine the
+minimum and maximum breakpoints with "To" in camelCase. For styles between the `md` and `xl` breakpoints, use `mdToXl`:
 
 ```jsx
 <span
@@ -109,10 +96,8 @@ Let's say we want to apply styles between the `md` and `xl` breakpoints, we use 
 
 ### Targeting a single breakpoint
 
-To target a single breakpoint, you can easily achieve this by simply adding the suffix "Only" to the breakpoint name in
-camelCase format.
-
-Let's say we want to apply styles only in the `lg` breakpoint, we use the `lgOnly` property:
+To target a single breakpoint, add the suffix "Only" to the breakpoint name in camelCase. For the `lg` breakpoint alone,
+use `lgOnly`:
 
 ```jsx
 <span
@@ -126,10 +111,9 @@ Let's say we want to apply styles only in the `lg` breakpoint, we use the `lgOnl
 
 ### Customizing Breakpoints
 
-Define custom breakpoints by passing them as an object in your Bamboo config.
+Define custom breakpoints as an object in your Bamboo config.
 
-> Note: Make sure that the CSS units of your breakpoints are consistent. Use either all pixels (`px`) or all `em`, but
-> do not mix them.
+> Note: Keep your breakpoints' CSS units consistent: use either all pixels (`px`) or all `em`, but do not mix them.
 
 ```js filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'

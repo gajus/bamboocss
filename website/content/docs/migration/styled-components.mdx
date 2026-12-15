@@ -3,25 +3,17 @@ title: Migrating from Styled Components
 description: Migrate your project from Styled Components to Bamboo.
 ---
 
-This guide outlines the steps needed to migrate your project from Styled Components to Bamboo and highlights key design
-differences between the two libraries.
+What the two libraries share:
 
-> **Disclaimer:** This isn't about comparing which one is best. Bamboo and Styled Components are two different CSS-in-JS
-> solutions with design decisions.
-
-Here are some similarities between the two libraries.
-
-- Both libraries provide a way to define design tokens (variables) and use them in your styles.
-- Both libraries require the use of `&` for nested selectors.
-
-Below are some differences between the two libraries.
+- Design tokens (variables) that you use in your styles.
+- `&` for nested selectors, which both require.
 
 ## Installation and Syntax
 
 In styled-components, you can use both tagged template literals and object syntax to style components.
 
-Bamboo styles are always objects. Every tagged template in your project becomes an object literal — the sections below
-show the mapping for each case.
+Bamboo styles are always objects, so every tagged template becomes an object literal; the sections below show the
+mapping for each case.
 
 To set up a project, install Bamboo and its Vite plugin, then create the config:
 
@@ -94,8 +86,7 @@ const Button = styled.button`
 `
 ```
 
-In Bamboo, we model interpolations using the variants API. This allows define style groups or recipes that can be
-applied to components.
+In Bamboo, interpolations become the variants of a recipe.
 
 ```jsx
 import { cva } from '../styled-system/css'
@@ -117,8 +108,8 @@ const button = cva({
 
 ### Defining Tokens
 
-In styled-components, you can define tokens in a theme object that is passed to the `ThemeProvider`. This requires the
-use of React's context API to access the theme object in your styles
+In styled-components, you define tokens in a theme object passed to the `ThemeProvider`, which your styles read through
+React's context API.
 
 ```tsx
 import { ThemeProvider } from 'styled-components'
@@ -137,8 +128,8 @@ const App = () => (
 )
 ```
 
-In Bamboo, you define tokens in the `theme` key of the `bamboo.config.ts` file. This allows you to access the tokens in
-your styles without the need for React's context API.
+In Bamboo, you define tokens in the `theme` key of `bamboo.config.ts`, and your styles read them without React's context
+API.
 
 ```tsx filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -159,8 +150,8 @@ export default defineConfig({
 
 ### Using Tokens
 
-In styled-components, you can use tokens in your styles using a function approach that provides the `theme` prop, and
-requires ambient type declarations to get type safety.
+In styled-components, you read tokens through a function that receives the `theme` prop, and need ambient type
+declarations for type safety.
 
 ```tsx
 import styled from 'styled-components'
@@ -183,8 +174,8 @@ declare module 'styled-components' {
 }
 ```
 
-In Bamboo, the tokens defined above are automatically available in your styles and connected to each css property,
-removing the need for an interpolation function and for the ambient declarations.
+In Bamboo, the tokens defined above are connected to each CSS property, so you need no interpolation function or ambient
+declarations.
 
 ```tsx filename="link.tsx"
 import { css } from '../styled-system/css'
@@ -232,7 +223,7 @@ const button = css({
 
 ## Global Styles
 
-In styled-components, you can use the `createGlobalStyle` function to define global styles.
+In styled-components, you define global styles with the `createGlobalStyle` function.
 
 ```tsx
 import { createGlobalStyle } from 'styled-components'
@@ -245,8 +236,8 @@ const GlobalStyle = createGlobalStyle`
 `
 ```
 
-In Bamboo, you can use the `global.css` key of the `bamboo.config.ts` file to define global styles. The Vite plugin
-emits them automatically under the `base` cascade layer.
+In Bamboo, you define them in the `global.css` key of `bamboo.config.ts`, and the Vite plugin emits them under the
+`base` cascade layer.
 
 ```tsx filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -265,7 +256,7 @@ export default defineConfig({
 
 ## Targeting Components
 
-In styled-components, you can target existing styled components within the styled function
+In styled-components, you can target existing styled components within the styled function.
 
 ```tsx
 import styled from 'styled-components'
@@ -285,7 +276,7 @@ const Icon = styled.svg`
 `
 ```
 
-In Bamboo, you need to use the native selector directly. This is largely due to the static nature of Bamboo
+In Bamboo, styles are static, so use the native selector directly.
 
 ```tsx
 import { css, cx } from '../styled-system/css'
@@ -312,7 +303,7 @@ const App = () => (
 
 ## Animations
 
-In styled components, you can define keyframes using the `keyframes` method.
+In styled-components, you define keyframes with the `keyframes` method.
 
 ```ts
 import styled, { keyframes } from 'styled-components'
@@ -392,10 +383,9 @@ const button = css({
 styled-components needs per-framework SSR wiring — a `ServerStyleSheet`, `collectStyles`, and the collected tags placed
 into the document.
 
-Bamboo needs none of it. Styles are extracted and emitted at build time by the Vite plugin, so there is nothing to
-collect at request time.
+Bamboo needs none of it: the Vite plugin emits styles at build time, so there is nothing to collect at request time.
 
 ## Conclusion
 
-Before choosing your preferred CSS-in-JS library, be sure to consider your engineering and design goals. Both Styled
-components and Bamboo are capable of achieving many of the same styling goals, but they have different approaches.
+The two libraries reach many of the same styling goals by different approaches; weigh them against your engineering and
+design goals.

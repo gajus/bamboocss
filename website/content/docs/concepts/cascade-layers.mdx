@@ -1,22 +1,20 @@
 ---
 title: Cascade Layers
-description: CSS cascade layers refer to the order in which CSS rules are applied to an HTML element.
+description: How Bamboo organizes its CSS into cascade layers.
 ---
 
 When multiple CSS rules apply to the same element, the browser uses the cascade to determine which rule should take
-precedence. See the [MDN article](https://developer.mozilla.org/en-US/docs/Web/CSS/@layer) to learn more.
-
-Bamboo takes advantage of the cascade to provide a more efficient and flexible way to organize styles. This allows you
-to define styles in a modular way, using CSS rules that are scoped to specific components or elements.
+precedence. Bamboo organizes its styles into cascade layers. See the
+[MDN article](https://developer.mozilla.org/en-US/docs/Web/CSS/@layer) to learn more.
 
 ## Layer Types
 
 Bamboo's Vite compiler emits four cascade layers:
 
-- `@layer reset` - The reset layer is used to reset the default styles of HTML elements. This is used when
-  `preflight: true` is set in the config. You can also use this layer to add your own reset styles.
+- `@layer reset` - Resets the default styles of HTML elements when `preflight: true` is set in the config. You can also
+  use this layer to add your own reset styles.
 
-The generated CSS for the reset layer looks like this:
+The generated CSS looks like this:
 
 ```css
 @layer reset {
@@ -29,10 +27,10 @@ The generated CSS for the reset layer looks like this:
 }
 ```
 
-- `@layer base` - The base layer contains global styles defined in the `global.css` key in the config. You can also use
-  this layer to add your own global styles.
+- `@layer base` - Global styles defined in the `global.css` key in the config. You can also use this layer to add your
+  own global styles.
 
-The generated CSS for the base layer looks like this:
+The generated CSS looks like this:
 
 ```css
 @layer base {
@@ -44,14 +42,12 @@ The generated CSS for the base layer looks like this:
 }
 ```
 
-Recipe declarations are resolved before CSS is materialized. Their declarations use the same global atoms as `css()` and
-therefore live in `@layer utilities`; no named recipe layer is emitted by Vite. When analyzable styles are composed, the
-compiler resolves later-wins precedence before allocating those atoms.
+Recipes have no layer of their own: their declarations use the same global atoms as `css()`, in `@layer utilities`.
 
-- `@layer tokens` - The tokens layer contains css variables for tokens and semantic tokens. You can also use this layer
-  to add your own design tokens.
+- `@layer tokens` - CSS variables for tokens and semantic tokens. You can also use this layer to add your own design
+  tokens.
 
-The generated CSS for the tokens layer looks like this:
+The generated CSS looks like this:
 
 ```css
 @layer tokens {
@@ -65,8 +61,7 @@ The generated CSS for the tokens layer looks like this:
 }
 ```
 
-- `@layer utilities` - Styles that are scoped to a specific utility class. These styles are only applied to elements
-  that have the utility class applied.
+- `@layer utilities` - Styles scoped to a utility class, applied only to elements that carry it.
 
 ### Sublayers of `utilities`
 
@@ -108,25 +103,17 @@ condition and its property's priority, and the layer opens with a statement fixi
 ```
 
 A name reads as its key. `s010` is the specificity of the rule's selector, `(0,1,0)`; `c2` is the rule's condition,
-numbered in the order Bamboo sorts conditions, the same number wherever that condition appears; `p3000` is the
-property's priority, shorthands before longhands. Two conditions that rank alike, such as `_dark` and `&[data-active]`,
-are ordered as style objects write them, and when objects write them in opposite orders their rules share one sublayer,
-named for both — `s020-c4c5-p3000` — where each rule is placed after the ones written before it. Every `!important`
-declaration goes into the one sublayer named `important`, because importance inverts layer order and one layer is the
-only place two important declarations still resolve by specificity and then source order.
+numbered in the order Bamboo sorts conditions; `p3000` is the property's priority, shorthands before longhands. Two
+conditions that rank alike, such as `_dark` and `&[data-active]`, are ordered as style objects write them; when objects
+write them in opposite orders, their rules share one sublayer named for both, `s020-c4c5-p3000`. Every `!important`
+declaration goes into the one sublayer named `important`, where important declarations still resolve by specificity and
+then source order.
 
-This fixes precedence between sublayers regardless of where their rules sit in the file. One flat layer carried
-precedence in its source order — shorthands before longhands, bare rules before conditional ones, each breakpoint in its
-place — and source order is the one thing a stylesheet split per chunk cannot promise, since chunks load in whichever
-order a route needs them. Layer order is decided by the statement, whatever order the rules arrive in. That is what lets
-the Vite plugin give each lazily loaded chunk a [sheet of its own](/docs/installation/vite#per-route-stylesheets): every
-chunk sheet repeats the statement, so whichever the document parses first establishes the same order.
+The statement fixes precedence between sublayers whatever order their rules arrive in. That is what lets the Vite plugin
+give each lazily loaded chunk a [sheet of its own](/docs/installation/vite#per-route-stylesheets): every chunk sheet
+repeats the statement, so whichever the document parses first establishes the same order.
 
-Nothing resolves differently. Specificity comes first in the key because layer order outranks it: two rules of different
-specificity used to resolve by specificity alone, and now the more specific one sits in the later sublayer. Two rules of
-equal specificity used to resolve by source order, and between them the sublayers follow the sorter's order exactly. A
-test in `packages/core` models the browser's cascade over a corpus that exercises every way two declarations can compete
-and pins the winner of every pair; the sublayers reproduce that ranking without exception.
+Specificity comes first in the key because layer order outranks it, so rules resolve as they would in one flat layer.
 
 ## Layer Order
 
@@ -137,8 +124,8 @@ The cascade layers are applied in the following order:
 - `@layer base`
 - `@layer reset` (Lowest priority)
 
-Recipe and utility styles share this layer under Vite. Use `cx(recipe(), css())` or compose style objects in the desired
-order so the compiler can remove overridden declarations before CSS is emitted.
+To order recipe and utility styles, use `cx(recipe(), css())` or compose style objects in the desired order, so the
+compiler can remove overridden declarations before CSS is emitted.
 
 ## Inside a layer, specificity still decides
 
@@ -159,15 +146,12 @@ const lede = css({ fontSize: '16px' }) //  (0,1,0) — a class
 </article>
 ```
 
-The paragraph carries `lede` directly and still loses, because `& p` is the more specific selector. Neither call knows
-about the other, and nothing in the authoring experience suggests one `css()` can outrank another — the CSS is correct,
-the class is on the element, and the value is simply not the one applied.
+The paragraph carries `lede` directly and still loses, because `& p` is the more specific selector.
 
 A nested selector reaches further than it looks, too. `'& a': { textDecorationLine: 'underline' }` on an article
 underlines every anchor inside it, including ones in a navigation card that styles itself.
 
-Scoping bounds what a selector can reach, and is worth doing at the point you reach for nesting rather than after a
-screenshot diff:
+Scoping bounds what a selector can reach:
 
 ```tsx
 css({
@@ -180,11 +164,11 @@ It does not draw a component boundary, though — a card nested in that article 
 `& :is(p, li) a` — and it does not change the arithmetic: `& > p` is `(0,1,1)` too, so it still outranks a class on the
 paragraph it matches.
 
-What removes the question is putting the styles on the element itself. That is the
-[recommendation for nested styles](/docs/concepts/writing-styles#native-css-nesting) generally, and this is why.
+Putting the styles on the element itself avoids the question. That is the
+[recommendation for nested styles](/docs/concepts/writing-styles#native-css-nesting) generally.
 
-`@bamboocss/eslint-plugin` reports nested selectors that reach another element — all of them, scoped or not, since all
-of them outrank a class on what they match — for projects that want this enforced rather than remembered:
+To enforce it, `@bamboocss/eslint-plugin` reports every nested selector that reaches another element, scoped or not,
+since each outranks a class on what it matches:
 
 ```js filename="eslint.config.js"
 rules: {
@@ -200,10 +184,9 @@ The first line of the generated CSS declares the layer order:
 @layer reset, base, tokens, utilities;
 ```
 
-The named `recipes` layer is not emitted. Recipe selections compile into shared atoms in `utilities`, and the
-[sublayers](#sublayers-of-utilities) of `utilities` are declared by a statement inside it.
+There is no `recipes` layer, and the [sublayers](#sublayers-of-utilities) of `utilities` are declared by a statement
+inside it.
 
 ## Customize layers
 
-Bamboo lets you customize the cascade layers, so your project can coexist with other solutions. Learn more about
-customizing layers [here](/docs/references/config#layers).
+You can [customize the cascade layers](/docs/references/config#layers) so your project can coexist with other solutions.

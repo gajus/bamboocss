@@ -1,15 +1,14 @@
 ---
 title: Using Vite
-description: Easily use Bamboo with Vite, React and Typescript with our dedicated integration.
+description: Set up Bamboo with Vite, React and TypeScript.
 ---
 
 ## Build platform requirements
 
-Bamboo runs on Node.js 22.12 or later, as its packages' `engines` say: the PostCSS plugins it optimizes CSS with take no
-release before 22, and Vite none before 22.12.
+Bamboo runs on Node.js 22.12 or later, as its packages' `engines` say.
 
-Bamboo extracts styles with a required Rust/Oxc native binary bundled in `@bamboocss/node`. Published packages include
-prebuilt binaries for these machines running the CLI, dev server, or production build:
+Bamboo extracts styles with a native Rust/Oxc binary bundled in `@bamboocss/node`. Published packages include prebuilt
+binaries for these machines running the CLI, dev server or production build:
 
 | Operating system         | Architectures |
 | ------------------------ | ------------- |
@@ -21,7 +20,7 @@ prebuilt binaries for these machines running the CLI, dev server, or production 
 The glibc binaries need no glibc newer than 2.17, so they load on every distribution Node 22 runs on, RHEL 8 and Debian
 11 among them. Installing the published packages does not require Rust. Other architectures, such as 32-bit Arm, have no
 bundled binary, and there is no JavaScript or TypeScript extraction fallback. These requirements apply to build
-machines; browsers receive the compiled JavaScript and CSS.
+machines, not browsers.
 
 For a missing or unloadable binary, see
 [native extraction errors](/docs/concepts/build-diagnostics#native-extraction-is-unavailable).
@@ -32,7 +31,7 @@ For a missing or unloadable binary, see
 
 ### Create Vite project
 
-To get started, we will need to create a new Vite project using `react-ts` template.
+Create a Vite project from the `react-ts` template.
 
 <Tabs items={['pnpm', 'npm', 'yarn', 'bun']}>
   {/* <!-- prettier-ignore-start --> */}
@@ -105,17 +104,15 @@ Install bamboo and the Vite plugin, then create your `bamboo.config.ts` file.
 Add `"prepare": "bamboo codegen"` to `scripts`. It runs [codegen](/docs/references/cli#codegen) after every dependency
 install, so the output directory can stay in `.gitignore`.
 
-The build itself needs neither `bamboo codegen` nor `bamboo cssgen`. The Vite plugin generates `styled-system/` in
-`buildStart`, before anything resolves an import of it, and emits the stylesheet that `virtual:bamboo.css` imports, so a
-fresh clone builds with no separate step. Don't add either command to the build, or run one from a plugin hook: each
-starts another Node process that loads the config again, and `cssgen` extracts the whole project again, which together
-can take longer than the rest of a small build. Keep the `prepare` script regardless: `tsc` and your editor read the
-generated types without ever running the plugin.
+The build itself needs neither `bamboo codegen` nor `bamboo cssgen`: the Vite plugin generates `styled-system/` before
+anything imports it and emits the stylesheet `virtual:bamboo.css` imports, so a fresh clone builds with no separate
+step. Don't add either command to the build or run one from a plugin hook. Each loads the config again in another Node
+process, and `cssgen` extracts the whole project again, which can take longer than the rest of a small build. Keep the
+`prepare` script regardless: `tsc` and your editor read the generated types without running the plugin.
 
 ### Configure the content
 
-Make sure that all of the paths of your React components are included in the `include` section of the `bamboo.config.ts`
-file.
+Make sure `include` in `bamboo.config.ts` covers all of your React components.
 
 ```js {8} filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -163,14 +160,11 @@ Reference the ambient declaration so TypeScript accepts that import:
 That is the whole setup – no `postcss.config.cjs` entry for Bamboo, and no file carrying the `@layer` statement, since
 the virtual module emits its own. You still need PostCSS for anything else you run through it, autoprefixer included.
 
-In development the stylesheet is served from memory and hot-replaced in place, so editing a style repaints without a
-reload or a loss of component state. Editing `bamboo.config.ts`, or a preset it imports, restarts the server instead —
-Bamboo declares it to Vite as a config file. A config edit can change what compiles and not only what a value resolves
-to, so everything is rebuilt rather than half of it. In a production build the stylesheet is hashed into the asset graph
-like any other CSS.
+In development the stylesheet is served from memory and hot-replaced, so editing a style repaints without a reload or a
+loss of component state. Editing `bamboo.config.ts`, or a preset it imports, restarts the server instead, since a config
+edit can change what compiles. In a production build the stylesheet is hashed into the asset graph like any other CSS.
 
-> **Note:** Feel free to remove `src/App.css` file as we don't need it anymore, and make sure to remove the import from
-> the `src/App.tsx` file.
+> **Note:** You can delete `src/App.css` and its import from `src/App.tsx`.
 
 ## Start your build process
 
@@ -217,59 +211,52 @@ export const title = '_Ocpc8R:fs_lg _0vvNua:fw_bold'
 
 `pruneCss` drops every rule the source graph produced that nothing in the bundle can reach. It applies to builds only —
 the dev server never prunes. Turning it off ships the whole extracted stylesheet: larger, and never wrong _by pruning_.
-It also stands down the assertion that every compiled class has a rule, since that check exists to catch this pass
-removing too much, so `pruneCss: false` is a true escape hatch — it cannot fail a build over reachability.
+It also turns off the check that every compiled class has a rule, so `pruneCss: false` cannot fail a build over
+reachability.
 
-What the bundler kept decides it too, in a `vite build` of one environment and one output: a class keeps its rules only
-where the emitted JavaScript still writes it. A component written out at every element using it, an export nothing
-imports and a branch a constant decides leave classes no element carries, and their rules go with them. A server built
-in a run of its own can still render code the client bundle dropped, so a client build writing an SSR manifest
-(`--ssrManifest`, as Vite's SSR guide builds one) keeps every rule its modules wrote, and so do a watch and a run
-building several environments or outputs.
+In a `vite build` of one environment and one output, what the bundler kept decides it too: a class keeps its rules only
+where the emitted JavaScript still writes it, so a component written out wherever it is used, an export nothing imports
+and a branch a constant decides take their rules with them. A server built in a run of its own can still render code the
+client bundle dropped, so a client build writing an SSR manifest (`--ssrManifest`, as Vite's SSR guide builds one) keeps
+every rule its modules wrote, and so do a watch and a run building several environments or outputs.
 
-The pruned stylesheet is also renamed to a hash of its own bytes, and that is deliberately not a setting of its own.
-`[hash]` is expanded before Bamboo prunes, so the name Vite assigned describes the sheet as it was _before_ pruning.
-Leaving that name on pruned bytes is how a stale stylesheet outlives a deploy — a change to reachability alone, which is
-what upgrading Bamboo is, leaves identical source CSS under an identical name with different content, and a CDN holding
-that key keeps serving the old one. So the bytes and the name move together, or neither does.
+The pruned stylesheet is also renamed to a hash of its own bytes, and no setting turns that off. Vite expands `[hash]`
+before Bamboo prunes, so its name describes the unpruned sheet; kept on pruned bytes, it would let a CDN go on serving a
+stale stylesheet after a change to reachability alone, which is what upgrading Bamboo is.
 
 Reach for `pruneCss: false` if something downstream derives an artifact from the stylesheet's _content_ during
 `generateBundle` before Bamboo runs, or to rule pruning out while diagnosing a missing rule. Subresource integrity is
-the clear case: an `integrity` attribute is a digest of the bytes, so no amount of reference rewriting can carry it
-across an edit, and a browser handed a stale digest refuses the stylesheet outright. Note that this is a hazard of the
-_pruning_, not of the rename — Bamboo rewrites the references it can see, and no rename happens unless the bytes already
-moved.
+the clear case: a browser refuses a stylesheet whose `integrity` digest is stale, and no reference rewriting can update
+a digest. The hazard is the _pruning_, not the rename: Bamboo rewrites the references it can see, and renames only when
+the bytes already changed.
 
 Where the consumer can run after Bamboo instead — `order: 'post'` listed later, or `writeBundle`/`closeBundle` — prefer
-that and keep the pruning. The build prints one line whenever pruning is off, so it is never off silently.
+that and keep the pruning. The build prints a line whenever pruning is off.
 
 ### What the compiler transforms
 
-The compiler folds the modules `include` covers and `exclude` does not, which is also what the stylesheet is extracted
-from, so a compiled class always has a rule behind it. A module outside that inventory is left alone, with two
-exceptions: one whose text names a bamboo entrypoint, since the build's check for classes without rules exists to report
-exactly that misconfiguration, and one importing a module the inventory covers, which may be calling a recipe declared
-there. Excluding generated code, as in `exclude: ['**/__generated__/**']`, therefore also keeps it out of the compiler.
+The compiler transforms the modules `include` covers and `exclude` does not, which are also what the stylesheet is
+extracted from, so a compiled class always has a rule behind it. A module outside them is left alone unless its text
+names a Bamboo entrypoint, so that the build's check for classes without rules reports the misconfiguration, or it
+imports a module they cover, since it may call a recipe declared there. Excluding generated code, as in
+`exclude: ['**/__generated__/**']`, therefore also keeps it out of the compiler.
 
 ### Per-route stylesheets
 
-A utility only one lazily loaded chunk uses is written into a stylesheet of that chunk's own, attached where Vite's own
-plumbing reads it: the manifest lists it under the chunk, and the preload helper fetches it before the chunk runs. A
-utility two chunks use, one the entry or its static imports reach, or one `staticCss` asked for, stays in the entry
-sheet, so nothing is ever downloaded twice and a route that is the only user of a style downloads that style with the
-route.
+A utility only one lazily loaded chunk uses goes into that chunk's own stylesheet, which Vite's manifest lists under the
+chunk and its preload helper fetches before the chunk runs. A utility two chunks use, one the entry or its static
+imports reach, or one `staticCss` asked for, stays in the entry sheet, so nothing is downloaded twice.
 
-The split is safe because precedence does not depend on where a rule sits: it lives in the cascade layers and the
+The split is safe because precedence does not depend on which sheet a rule is in: it lives in the cascade layers and the
 [sublayers of utilities](/docs/concepts/cascade-layers#sublayers-of-utilities), and every chunk sheet opens with the
-same layer order and sublayer order as the entry sheet, so whichever the document parses first establishes the same
-order. A chunk sheet that loads first still ranks every utility above preflight and global styles.
+same layer and sublayer order as the entry sheet. A chunk sheet that loads first still ranks every utility above
+preflight and global styles.
 
-Within one sublayer, source order still decides, and a lazily loaded sheet joins the document the first time its chunk
-loads — in the order the visitor happened to open routes. So two utilities a compiled class string puts on one element
-are never split across sheets, and the atoms a `cx()` joins with a class passed in at runtime, as a component's
-`cx(styles, className)` does, stay in the entry sheet. What is passed in is only known at runtime, and from the entry
-sheet every lazily loaded sheet comes after those atoms, whichever route loaded first. Join classes through `cx()` for
-this to hold: a template literal or a helper such as `clsx` is a join the build does not see, and
+Within one sublayer, source order still decides, and a lazily loaded sheet joins the document when its chunk first
+loads, in whatever order the visitor opens routes. So two utilities a compiled class string puts on one element are
+never split across sheets, and the atoms a `cx()` joins with a class passed in at runtime, as a component's
+`cx(styles, className)` does, stay in the entry sheet, ahead of every lazily loaded sheet. Join classes through `cx()`
+for this to hold: the build does not see a join written as a template literal or with a helper such as `clsx`, and
 [`no-unlayered-override`](https://github.com/gajus/bamboocss/blob/main/packages/eslint-plugin/docs/rules/no-unlayered-override.md)
 reports it.
 
@@ -281,9 +268,9 @@ keeps one sheet, and a server component loaded with `import()` has its utilities
 
 ### One class per element
 
-Atoms are what lets `cx()` merge a component's classes with the ones it is handed, and what every element pays for in
-markup: one class per declaration. A class string that only an element reads is never merged again, so a production
-build writes one class for it instead, and the stylesheet adds that class to every rule its atoms have:
+Atoms let `cx()` merge a component's classes with the ones it is handed, at the cost of one class per declaration in the
+markup. A class string that only an element reads is never merged again, so a production build writes one class for it
+instead, and the stylesheet adds that class to every rule its atoms have:
 
 ```tsx
 // you write
@@ -317,18 +304,16 @@ renders the same. Every class string the compiler writes from `css()`, patterns,
 way.
 
 Then, in each sublayer, a compound's rules are merged into one, so an element matches a rule for each sublayer and
-condition rather than one for each declaration, and the browser's style recalculation has fewer rules to match. A rule
-that also names an atom is left as it is, and so is one setting a property that its sublayer also sets under another
-condition, where the order of the two rules decides which applies.
+condition rather than one for each declaration. A rule that also names an atom is left as it is, and so is one setting a
+property that its sublayer also sets under another condition.
 
 `cx()` merges classes by reading atoms, so a compound it may meet is registered with it: one handed to a component,
-exported, or joined with a class passed in. The module declaring it tells `cx()` which atoms it stands for, and `cx()`
-merges it as those atoms, then writes it back whole where nothing overrode any of them, and as the atoms that are left
-where something did. A wrapper chain, each level `cx(own, className)`, puts on its element one compound per level that
-still contributes something. Such a compound's atoms keep rules of their own in the stylesheet beside it, for when they
-are written back. A string that reaches nothing but the `className` of an element, written there, chosen there by a
-condition, joined there by a template, or through a module-scope `const` only such elements read, is registered with
-nothing and its atoms need no rules.
+exported, or joined with a class passed in. `cx()` merges it as its atoms, then writes it back whole where nothing
+overrode any of them, and as the remaining atoms where something did, so its atoms keep rules of their own beside it. A
+wrapper chain, each level `cx(own, className)`, puts on its element one compound per level that still contributes
+something. A string that reaches nothing but the `className` of an element, written there, chosen there by a condition,
+joined there by a template, or through a module-scope `const` only such elements read, is registered with nothing and
+its atoms need no rules.
 
 A `cx()` written out per combination of its conditions, and a recipe's lookup table, write the atoms every combination
 shares as one compound and the rest of each as another, so the shared rules are named once.
@@ -339,10 +324,10 @@ nothing registered it, and where both set one property the stylesheet's order de
 class. Joining them as text, as Radix's `Slot` does, is no different with atoms: no `cx()` merges them, and where both
 set one property under the same conditions, the stylesheet's order decides.
 
-The dev server writes atoms, which match the same rules, and so does a build with `pruneCss: false`, since compounds are
-given their rules by the pass that turns off. Set `compoundClasses: false` to write atoms in builds too. Vue, Svelte and
-Astro templates are compiled the same way; only a string written as a JSX element's `className` counts as read by an
-element alone.
+The dev server writes atoms, which match the same rules, and so does a build with `pruneCss: false`, since compounds get
+their rules from the pruning pass. Set `compoundClasses: false` to write atoms in builds too. Vue, Svelte and Astro
+templates are compiled the same way; only a string written as a JSX element's `className` counts as read by an element
+alone.
 
 ### Components written out where they are used
 
@@ -398,17 +383,15 @@ helper returns, since that component can tell it apart: by `child.type`, or by c
 
 With Solid, where its plugin compiles every module's JSX, an element is written out wherever it is, as a child of
 `<Show>` or in the callback of `<For>` too: what it makes is DOM, which no component can tell apart from the element
-written out in its place. A prop that calls anything, such as `isActive={t === active()}`, is one Solid compiles to a
-getter, which calls it each time the component reads the prop, so it is written out wherever the component reads it and
-runs as often as it did. A component destructuring its props, such as `({ title }) => <em title={title} />`, reads each
-once, as it is made, so where the element passes it a call, a property read or an element, which Solid would read again
-as it changes, the element keeps its component. Where Solid's plugin shares the build with React's, React's rules hold,
-and that one too.
+written out in its place. A prop that calls anything, such as `isActive={t === active()}`, is written out wherever the
+component reads it, so it runs as often as the getter Solid compiles it to did. A component destructuring its props,
+such as `({ title }) => <em title={title} />`, reads each once, as it is made, so where the element passes it a call, a
+property read or an element, which Solid would read again as it changes, the element keeps its component. Where Solid's
+plugin shares the build with React's, React's rules hold, and that one too.
 
 The dev server keeps every component, and so does a build with Vue's JSX plugin, whose components pass the `class` and
-attributes they do not declare on to their root element. With Solid, list `bamboocss()` before Solid's plugin: both
-transform before Vite's own plugins, in the order they are listed, and Solid's compiles away the JSX this reads. A build
-warns where it is listed first.
+attributes they do not declare on to their root element. With Solid, list `bamboocss()` before Solid's plugin, which
+compiles away the JSX this reads; a build warns where Solid's plugin comes first.
 
 ### Source maps in development
 
@@ -422,33 +405,32 @@ export default defineConfig({
 })
 ```
 
-A rule that several calls share points at the first of them, in path order across files and in source order within one,
-so the answer is the same however files were read. An inline `cva()` or `sva()` attributes its rules to the call that
-declared it. Rules from a config recipe, from `staticCss` or from `globalCss` have no call site and are left
-unattributed, as is a file a `parser:before` hook rewrote, whose positions are the hook's rather than the file's.
+A rule that several calls share points at the first of them, in path order across files and in source order within one.
+An inline `cva()` or `sva()` attributes its rules to the call that declared it. Rules from a config recipe, from
+`staticCss` or from `globalCss` have no call site and are left unattributed, as is a file a `parser:before` hook
+rewrote.
 
-Off, which is Vite's default, nothing is recorded during extraction and the served sheet is what it was. Builds are
+With it off, Vite's default, nothing is recorded during extraction and the served sheet is unchanged. Builds are
 unaffected either way.
 
 ### Builds with more than one environment
 
 An SSR framework builds a client bundle and a server bundle, and the stylesheet is emitted by the one that imports it,
-usually the client, which finishes before the server environment has compiled anything. Reachability is only whole once
-every environment has contributed. So a run that announces its environments — `builder` in the Vite config, which every
-framework building more than one sets — prunes the sheet against what it knows so far, writes it under a name hashed
-from those bytes, and prunes it again from its unpruned source once the last environment reaches its output. Usually
-that produces the bytes already on disk, and nothing moves. When a later environment restored a rule, the final bytes go
-under a new name and every reference to it is rewritten in place: the HTML, the manifest, a server bundle that embeds
-the client's asset names, and any copy of the sheet a framework wrote into another output.
+usually the client, which finishes before the server environment has compiled anything. So a run that announces its
+environments — `builder` in the Vite config, which every framework building more than one sets — prunes the sheet
+against what it knows so far, writes it under a name hashed from those bytes, and prunes it again from its unpruned
+source once the last environment reaches its output. Usually that reproduces the bytes already on disk. When a later
+environment restored a rule, the final bytes go under a new name and every reference to it is rewritten in place: the
+HTML, the manifest, a server bundle that embeds the client's asset names, and any copy of the sheet a framework wrote
+into another output.
 
 ```text
 🎋 info [vite] Pruned assets/index-C3xT9k.css again once every environment had compiled, which restored a rule the earlier prune removed: 3959 → 4102 bytes, now assets/index-C3xT9k.b-cUVtMv.css.
 ```
 
-A class only the server graph reaches keeps its rule. That is what a styled component rendering only on the server
-needs, and what React Server Components need for most components, since most never reach the client graph. The sheet is
-pruned in a `pre`-ordered `generateBundle` hook, so a plugin that records asset names in its own hook — the RSC plugin's
-manifest does — records the final name.
+A class only the server graph reaches keeps its rule, so a component rendering only on the server, as most React Server
+Components do, stays styled. The sheet is pruned in a `pre`-ordered `generateBundle` hook, so a plugin that records
+asset names in its own hook — the RSC plugin's manifest does — records the final name.
 
 An in-memory build (`write: false`) has no file to finalize, and a run that builds environments one at a time without
 announcing them has no last environment to wait for. Both prune the sheet as it is emitted, and a class a later
@@ -463,13 +445,12 @@ stylesheet emitted by an earlier one, and elements carrying them would render un
 ```
 
 A watch rebuild ends the same way when an environment rebuilds alone after the sheet was pruned against its last output.
-When an edit rebuilds several environments, a sheet written while another one is still replacing its output is held, and
-pruned again from its source once that output is written — or, if the replacement fails, once the old output is back —
-so a class only the other environment reaches keeps its rule, as it does in a full build. A browser environment that
-imports the stylesheet itself is never refused for what its own last sheet pruned, since the sheet it writes supersedes
-it, and neither is a server environment that links its own copy through `?url`. A server environment emitting a sheet of
-its own otherwise still answers for the browser environments' sheets, in every kind of run: those are what its pages
-link.
+When an edit rebuilds several environments, a sheet written while another one is still replacing its output is pruned
+again once that output is written, or once the old output is back if the replacement fails, so a class only the other
+environment reaches keeps its rule, as in a full build. A browser environment that imports the stylesheet itself is
+never refused over what its own last sheet pruned, since the sheet it writes supersedes it, and neither is a server
+environment that links its own copy through `?url`. Otherwise a server environment emitting a sheet of its own still
+answers for the browser environments' sheets in every kind of run, since those are what its pages link.
 
 Write the build's output and configure `builder` so the run announces itself, restart a watch the error came from, or
 set `pruneCss: false` to ship the whole extracted stylesheet. A run that declares an environment and never builds it is
@@ -478,16 +459,16 @@ a later environment reaches.
 
 ### Seeing every diagnostic
 
-Compiler errors list the first few findings and count the rest, which is right for reading one failure and wrong for
-scoping a migration. Set `BAMBOO_DIAGNOSTIC_LIMIT` to a number, or to `all`, to see the whole list:
+Compiler errors list the first few findings and count the rest. To see more, as when scoping a migration, set
+`BAMBOO_DIAGNOSTIC_LIMIT` to a number, or to `all` for the whole list:
 
 ```bash
 BAMBOO_DIAGNOSTIC_LIMIT=all vite build
 ```
 
-Compilation and strict rejection are not options. A style-producing call that cannot be represented by the emitted CSS
-fails instead of retaining a runtime fallback. See [Source compilation](/docs/guides/source-transformation) for the
-accepted static and finite-dynamic shapes.
+Compilation and strict rejection cannot be turned off: a style call the emitted CSS cannot represent fails rather than
+falling back to runtime. See [Source compilation](/docs/guides/source-transformation) for the accepted static and
+finite-dynamic shapes.
 
 ## Troubleshooting
 

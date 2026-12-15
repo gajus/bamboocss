@@ -3,31 +3,23 @@ title: Build Diagnostics
 description: What Bamboo refuses to ship broken, and what it can only warn you about.
 ---
 
-Static extraction has one characteristic failure, and it is silence.
+Static extraction fails silently. When Bamboo cannot read a style — a file it could not parse, a call to a pattern that
+no longer exists, a value naming a token with a typo in it — it emits no rule, and the stylesheet is still valid. What
+ships is a component asking for a class with nothing behind it, which surfaces weeks later as "this colour never
+applied", a long way from the edit that caused it.
 
-Bamboo reads your source, finds the styles, and emits a rule for each one. When it cannot — a file it could not parse, a
-call to a pattern that no longer exists, a value naming a token with a typo in it — it emits nothing. The stylesheet
-that results is still a valid stylesheet. Nothing downstream objects, because there is nothing to object to: a missing
-rule looks exactly like a rule you never asked for.
-
-What ships is a component asking for a class with nothing behind it. It surfaces as "this colour never applied", weeks
-later, a long way from the edit that caused it, and the only reliable way to find it is to diff the selector sets of two
-builds.
-
-So the checks below exist. Most of them fail the build outright; a few can only warn, and the difference is always the
-same question — can this be decided, or is it inferred from the shape of your code.
+The checks below catch this. Most fail the build; a few can only warn, because they are inferred from the shape of your
+code rather than decided.
 
 ## What fails the build
 
-These are read off something the build knows for certain, so there is no setting to grade them. There is no
-configuration under which the answer is what you meant.
+These are read off something the build knows for certain, so there is no setting to grade them.
 
 ### A file the build could not read
 
 `ERR_BAMBOO_EXTRACT_FAILED`
 
-Extraction threw. The file's styles never reach the encoder, so every rule it would have contributed is absent and every
-class its components ask for has nothing behind it.
+Extraction threw, so the file contributes no rules and every class its components ask for has nothing behind it.
 
 ```text
 ERR_BAMBOO_EXTRACT_FAILED: 2 file(s) could not be extracted:
@@ -39,9 +31,8 @@ src/checkout/total.tsx
   `colors.brand.500` was renamed to `colors.brand.primary`
 ```
 
-One pass names every broken file rather than stopping at the first, so a config change that breaks six components is one
-fix rather than six builds. The original errors are on the thrown error's `cause` as an `AggregateError` — the codes
-underneath are what tells a retired token spelling from a syntax error.
+The error names every broken file, not just the first. The original errors are on its `cause` as an `AggregateError`;
+their codes tell a retired token spelling from a syntax error.
 
 Deleting the file, or taking it out of [`include`](/docs/references/config#include), is a fix and is treated as one.
 
@@ -49,9 +40,9 @@ Deleting the file, or taking it out of [`include`](/docs/references/config#inclu
 
 `ERR_BAMBOO_DEAD_IMPORT`
 
-The `patterns` and `recipes` entrypoints are generated from your config, so what they export moves when the config does
-— a pattern dropped from a preset, a recipe renamed. The import survives that as a binding to nothing: nothing extracts
-the call, and every rule it would have contributed is gone.
+The `patterns` and `recipes` entrypoints are generated from your config, so their exports change with it — a pattern
+dropped from a preset, a recipe renamed. An import of the old name survives as a binding to nothing, and its calls
+contribute no rules.
 
 ```text
 ERR_BAMBOO_DEAD_IMPORT: 400 call(s) name a binding that does not exist:
@@ -60,25 +51,18 @@ ERR_BAMBOO_DEAD_IMPORT: 400 call(s) name a binding that does not exist:
   400 file(s): src/comp-0.tsx, src/comp-1.tsx, src/comp-10.tsx, … and 397 more
 ```
 
-Removing one pattern took eleven selectors out of a release this way, along with every modal's spacing and width.
-Codegen printed four ticks and exited 0.
-
-Grouped by the binding, because that is the unit of the mistake — a pattern dropped from a preset and called across an
-app is one thing to fix, however many call sites reach it. Two distinct dead bindings stay two findings.
-
-Reported per _call_, not per import. Both entrypoints export types beside their functions — `FlexProperties`,
-`ButtonVariantProps` — and neither is a pattern or a recipe, so an import-only test would report every file that types a
-prop. A type is never called, which is the difference. A binding nobody calls is left alone for the same reason: nothing
-asked it for a class, so no rule is missing.
+Findings are grouped by binding, so a pattern dropped from a preset and called across an app is one finding, however
+many call sites reach it. They are reported per _call_, not per import: both entrypoints also export types, such as
+`FlexProperties` and `ButtonVariantProps`, which are never called. A binding nobody calls is left alone too, since no
+rule is missing.
 
 ### A nested key that is neither a property nor a condition
 
 Reported by the Vite compiler as `unknown-condition`
 
-A key nested in a style object is either the property a declaration sets or a condition it applies under: one from your
-config, a selector with `&` in it, or an at-rule. A key that is neither — `_hovr`, or `svg` written without its `&` —
-has no rule anywhere. The class the element gets keeps the key, while the stylesheet drops it and writes the declaration
-with no condition at all, so the two never meet.
+A key nested in a style object is either a property or a condition: one from your config, a selector with `&` in it, or
+an at-rule. A key that is neither — `_hovr`, or `svg` written without its `&` — has no rule anywhere: the element's
+class keeps the key while the stylesheet drops it, so the two never meet.
 
 ```text
 bamboocss: 2 call(s) could not be compiled.
@@ -92,10 +76,9 @@ bamboocss: 2 call(s) could not be compiled.
 
 Reported by the Vite compiler as `empty-value`
 
-CSS has no empty value, so a declaration written with one, `content: ''`, has no rule: the stylesheet drops it. Nearly
-always it is `content` meant as an empty string, the one that makes a `::before` or `::after` render, which is written
-`'""'`. Anywhere else an empty string meant no declaration at all: leave the property out, or write `undefined` where it
-is chosen.
+CSS has no empty value, so a declaration written with one, such as `content: ''`, has no rule. An empty `content`, the
+one that makes a `::before` or `::after` render, is written `'""'`. Anywhere else, leave the property out, or write
+`undefined` where it is chosen.
 
 ```text
 bamboocss: 2 call(s) could not be compiled.
@@ -109,10 +92,9 @@ bamboocss: 2 call(s) could not be compiled.
 
 Reported by the Vite compiler as it writes the stylesheet
 
-The compiler and the stylesheet pass read a module separately: the compiler reads what Vite hands it, the stylesheet
-pass reads the source — and a single-file component through a conversion of it. A class the compiler emitted for a call
-the stylesheet pass never saw has no rule, and an element carrying it renders unstyled. The build names the class and
-the file whose call produced it:
+The compiler reads a module as Vite hands it, while the stylesheet pass reads its source, or for a single-file component
+a conversion of it. A class the compiler emitted for a call the stylesheet pass never saw has no rule, and an element
+carrying it renders unstyled. The build names the class and the file whose call produced it:
 
 ```text
 bamboocss: 1 compiled class(es) still named by live output have no rule in the candidate stylesheet. Elements carrying them would render unstyled.
@@ -128,9 +110,8 @@ component's `<script>` works around it. A class passed through `cx()` as written
 
 `ERR_BAMBOO_NAMING_DISAGREEMENT`
 
-Bamboo checks that the encoder and class-name generation agree for the resolved config. The Vite compiler writes those
-names into application code; generated style calls do not run in the browser. A mismatch would leave compiled classes
-without matching CSS rules, so this check fails the build.
+Bamboo checks that the encoder and class-name generation agree for the resolved config. A mismatch would leave compiled
+classes without matching CSS rules, so this check fails the build.
 
 ### Native extraction is unavailable
 
@@ -149,8 +130,8 @@ the error message and `cause` to distinguish a load failure from an extraction f
 
 ## What you can grade
 
-These are inferred rather than decided, so each has a setting. The default is the one that is right when the inference
-might be wrong about your code; escalating is a choice you make once you know your own source is clean.
+These are inferred rather than decided, so each has a setting. Each default is safe when the inference might be wrong
+about your code; escalate once you know your own source is clean.
 
 ### A value naming a token that does not exist
 
@@ -179,8 +160,8 @@ and mixins. Lowering the token severity can emit the unresolved value as written
 drops.
 
 A call naming no token is listed in the same error, by the path it names and where it is called. It returns `undefined`,
-so the property it was written into is dropped rather than emitted: nothing in the stylesheet shows it, and the style
-simply never applies. A call whose result is tested or defaulted, `token('colors.brand') ?? '#fff'`, is not reported.
+so the property it was written into is dropped and the style never applies. A call whose result is tested or defaulted,
+`token('colors.brand') ?? '#fff'`, is not reported.
 
 ```text
 1 `token()` call(s) name a token that does not exist:
@@ -196,9 +177,9 @@ still report invalid CSS.
 
 [`invalidDeclaration`](/docs/references/config#invaliddeclaration) — `off` | `warn` | `error`, default `warn`
 
-The other end of the pipeline from the token check. That one reads the values your source asked for; this one reads what
-the finished sheet contains, after every utility transform, mixin and recipe has had its say — which is the only place a
-transform that handed a value through unchanged, or a `[…]` literal that was never valid CSS, can be seen at all.
+Where the token check reads the values your source asked for, this one reads the finished sheet, after every utility
+transform, mixin and recipe. Only there can a transform that handed a value through unchanged, or a `[…]` literal that
+was never valid CSS, be seen.
 
 ```text
 1 declaration(s) in the stylesheet are not valid CSS for their property:
@@ -207,11 +188,11 @@ transform that handed a value through unchanged, or a `[…]` literal that was n
 ```
 
 Every declaration is matched against its property's value grammar. One the grammar knows and rejects is reported; one it
-has never heard of is left alone, and so is any value reading `var()`, `env()`, `attr()` or `if()`, because what the
-declaration will hold is not in the text.
+has never heard of is left alone, and so is any value reading `var()`, `env()`, `attr()` or `if()`, whose result is not
+in the text.
 
-The default is `warn` because the grammar's data lags the spec — `display: masonry` is valid CSS it has not caught up
-with — so a build is never failed by how fresh a grammar is until you say so.
+The default is `warn` because the grammar's data lags the spec: `display: masonry` is valid CSS it has not caught up
+with.
 
 ### A call the build could not fully see
 
@@ -230,37 +211,32 @@ Generated files under [`outdir`](/docs/references/config#outdir) are not reporte
 [`prune.unresolvedPath`](/docs/references/config#pruneunresolvedpath) — `off` | `warn` | `error`, default `off`
 
 [Token pruning](/docs/references/config#prunetokens) accounts for each token path individually. A path assembled at
-runtime cannot be followed, and an unfollowable one forces the keep set back onto every declaration — so this is what
-tells you the token layer is larger than it needs to be, and `error` guarantees you are shipping the exact set rather
-than the fallback.
-
-Silent by default, because the fallback is an inference the build makes on its own rather than a claim you asked it to
-check. Turn it to `warn` when the token layer is bigger than you expect.
+runtime cannot be followed, and a single such path makes pruning fall back to keeping every declaration. This check
+reports those paths, and `error` guarantees you ship the exact set rather than the fallback. Turn it to `warn` when the
+token layer is bigger than you expect.
 
 ### A config that does not validate
 
 [`validation`](/docs/references/config#validation) — `off` | `warn` | `error`, default `warn`
 
-This grades opinions about a config that still builds. Two checks are not that and answer to nothing here: a retired
-token spelling, which is output that is already broken, and a removed option, which is proof the config predates the
-version reading it. Both throw at any setting.
+This grades opinions about a config that still builds. A retired token spelling, which is output that is already broken,
+and a removed option, which is proof the config predates the version reading it, are not opinions: both throw at any
+setting.
 
 ## What nothing can check
 
-The honest limits, all of which have the same shape — the evidence is outside what the build can see.
+In each of these, the evidence is outside what the build can see.
 
 - **[`preflight.prune`](/docs/references/config#preflightprune)** decides which reset rules to keep from a textual scan
   of your own source, so an element rendered by a dependency, by `dangerouslySetInnerHTML` or by markdown is invisible
-  to it. This is why it is the one pruning option that is off by default and cannot be made safe by default.
-- **A caller outside [`include`](/docs/references/config#include).** The token scans read what `include` covers, which
-  scopes style extraction rather than everything that may import — a script, a config, or a sibling workspace package
-  that calls `token()` is not covered. Name what they reach with
+  to it. This is why it is the one pruning option that is off by default.
+- **A caller outside [`include`](/docs/references/config#include).** The token scans read only what `include` covers, so
+  a script, a config, or a sibling workspace package that calls `token()` is not covered. Name what they reach with
   [`prune.keepTokens`](/docs/references/config#prunekeeptokens).
 - **A binding renamed away from `token`.** `const t = token` is invisible to the scan that decides whether a token is
   reachable from JavaScript.
-- **An entry template outside `include`.** `include` conventionally covers components rather than markup, and
+- **An entry template outside `include`.** `include` conventionally covers components rather than markup, but
   `index.html` is where `<table>`, `<noscript>` and a page's static markup usually live. The scans read any file
-  `include` covers, not only ones the parser understands, so listing it is the fix.
+  `include` covers, not only ones the parser understands, so add it to `include`.
 
-A `prune.keepTokens` pattern that matches no token in your theme is reported, because keeping nothing is otherwise
-silent in a pass whose whole job is dropping things.
+A `prune.keepTokens` pattern that matches no token in your theme is reported.

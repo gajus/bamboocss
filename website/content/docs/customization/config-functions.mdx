@@ -41,7 +41,6 @@ export const buttonRecipe = defineRecipe({
   },
   defaultVariants: {
     visual: 'funky',
-    size: 'sm',
   },
 })
 ```
@@ -105,10 +104,11 @@ Function for [preset](/docs/customization/presets#creating-a-preset) definitions
 import { definePreset } from '@bamboocss/dev'
 
 export const bambooPreset = definePreset({
+  name: 'my-preset',
   theme: {
     extend: {
       tokens: {
-        colors: { primary: { value: 'blue.500' } },
+        colors: { primary: { value: 'token(colors.blue.500)' } },
       },
     },
   },

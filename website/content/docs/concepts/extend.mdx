@@ -46,8 +46,10 @@ import { defineConfig } from '@bamboocss/dev'
 export default defineConfig({
   theme: {
     extend: {
-      colors: {
-        primary: { value: '#ff0000' },
+      tokens: {
+        colors: {
+          primary: { value: '#ff0000' },
+        },
       },
     },
   },
@@ -63,7 +65,7 @@ export default defineConfig({
   utilities: {
     extend: {
       br: {
-        className: 'rounded', // css({ br: "sm" }) => rounded-sm
+        className: 'rounded', // css({ br: "sm" }) => _TLraPa:rounded_sm
         values: 'radii', // connect values to the radii tokens
         transform(value) {
           return { borderRadius: value }
@@ -79,13 +81,14 @@ with the existing one:
 
 ```ts
 import { defineConfig } from '@bamboocss/dev'
+import { defaultPresets } from '@bamboocss/dev/presets'
 
 export default defineConfig({
-  presets: ['@acme/my-preset'],
+  presets: [...defaultPresets, '@acme/my-preset'],
   utilities: {
     extend: {
       br: {
-        className: 'br', // css({ br: "sm" }) => br-sm
+        className: 'br', // css({ br: "sm" }) => _TLraPa:br_sm
       },
     },
   },
@@ -94,48 +97,40 @@ export default defineConfig({
 
 ## Removing something from a preset
 
-Destructure away the part you don't want and spread the rest. To drop the `br` utility from `@acme/my-preset`:
+Destructure away the part you don't want, and list a copy of the preset holding the rest in its place. To drop the `br`
+utility from `@acme/my-preset`:
 
 ```ts
 import { defineConfig } from '@bamboocss/dev'
+import { defaultPresets } from '@bamboocss/dev/presets'
 import myPreset from '@acme/my-preset'
 
 const { br, ...utilities } = myPreset.utilities
 
 export default defineConfig({
-  presets: ['@acme/my-preset'],
-  utilities: {
-    extend: {
-      ...utilities, // 👈 we still want the other utilities from this preset
-      // your customizations here
-    },
-  },
+  presets: [...defaultPresets, { ...myPreset, utilities }], // 👈 in place of '@acme/my-preset'
 })
 ```
 
 The base presets work the same way — here, dropping the `float` pattern from `@bamboocss/preset-base`:
 
 ```ts
+import { defineConfig } from '@bamboocss/dev'
 import bambooBasePreset from '@bamboocss/preset-base'
 
 // omitting float here
 const { float, ...bambooBasePresetPatterns } = bambooBasePreset.patterns
 
 export default defineConfig({
-  presets: ['@bamboocss/preset-bamboo'], // 👈 we still want the tokens, breakpoints and mixins from this preset
-  presets: [],
-  patterns: {
-    extend: {
-      ...bambooBasePresetPatterns,
-      // your customizations here
-    },
-  },
+  presets: [
+    { ...bambooBasePreset, patterns: bambooBasePresetPatterns }, // 👈 in place of '@bamboocss/preset-base'
+    '@bamboocss/preset-bamboo', // 👈 we still want the tokens, breakpoints and mixins from this preset
+  ],
 })
 ```
 
-> ⚠️ `presets: []` is required in that second case: with anything else listed, `@bamboocss/preset-base` is loaded only
-> if you list it, and it puts `float` back. See
-> [which presets are included](/docs/customization/presets#which-bamboo-presets-will-be-included-).
+> ⚠️ Don't spread `defaultPresets` in that second case: it holds the original `@bamboocss/preset-base`, which puts
+> `float` back. See [which presets are included](/docs/customization/presets#which-bamboo-presets-will-be-included-).
 
 ## Minimal setup
 

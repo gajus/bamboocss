@@ -99,7 +99,8 @@ cannot attach to it. Stick to `@media`, `@supports` and `@container` conditions 
 
 ## Keyframes
 
-`animationName` takes a keyframe name — one from `theme.keyframes` or one you declared in `global.css`:
+`animationName` takes a keyframe name — one from `theme.keyframes`, one [`keyframes()`](/docs/concepts/keyframes)
+returns, or one you declared in `global.css`:
 
 ```ts
 export default defineConfig({
@@ -117,8 +118,8 @@ export default defineConfig({
 ```
 
 A keyframe reached only from a `viewTransition()` slot is still reachable, so
-[`prune.keyframes`](/docs/references/config#prune) will not drop it. The same holds for tokens and
-[`prune.tokens`](/docs/references/config#prune).
+[`prune.keyframes`](/docs/references/config#prunekeyframes) will not drop it. The same holds for tokens and
+[`prune.tokens`](/docs/references/config#prunetokens).
 
 ## The class is stable
 
@@ -150,13 +151,14 @@ Import it anywhere. The CSS is emitted once, from wherever the extractor found t
 
 ## Limitations
 
-- **The whole bag has to be static.** This is stricter than `css()`: one class covers all four slots, so a single value
-  bamboo cannot resolve at build time changes the hash for the _entire_ bag, and the static slots lose their CSS too:
+- **The whole bag has to be static.** This is stricter than `css()`, which compiles a choice between known values: one
+  class covers all four slots, so a single value bamboo cannot resolve at build time fails compilation of the _entire_
+  bag, static slots included:
 
   ```ts
   import { duration } from './theme-config'
 
-  // ⚠️ `duration` is not statically known, so nothing here is emitted —
+  // ⚠️ `duration` is not statically known, so the whole call fails compilation —
   // including the `old` slot, which is perfectly static.
   viewTransition({
     group: { animationDuration: duration },
@@ -164,15 +166,14 @@ Import it anywhere. The CSS is emitted once, from wherever the extractor found t
   })
   ```
 
-  Keep the options a literal. If part of a transition is dynamic, split it into its own bag so it cannot take the static
-  half down with it.
+  Keep the options a literal. To vary a transition at runtime, choose between static bags.
 
 - **Selector conditions do not apply.** See [Slots](#slots) — use at-rule conditions inside a slot.
 - **Not resolvable inside a style object.** `css({ viewTransitionClass: viewTransition({ … }) })` is a call expression
-  where a static value is expected, so the declaration is dropped. Assign the class to a variable and pass it as a
-  `className`.
-- **Compiled by Vite.** A static `viewTransition()` bag becomes its compact class literal, and its selectors and
-  `view-transition-class` value are renamed and pruned as one unit. An open runtime bag fails compilation.
+  where a static value is expected, so the `css()` call fails compilation. Assign the class to a variable and pass it as
+  a `className`.
+- **Compiled by Vite.** A static `viewTransition()` bag becomes its class literal, and the rules naming that class are
+  pruned as one unit. An open runtime bag fails compilation.
 - **No view-transition-type conditions.** Styling by transition type (`:active-view-transition-type()`) is not exposed
   as a condition yet.
 

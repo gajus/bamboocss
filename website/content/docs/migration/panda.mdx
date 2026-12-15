@@ -235,8 +235,8 @@ None of these are needed to get a migrated project building:
 
 - [Source compilation](/docs/guides/source-transformation) – `@bamboocss/vite` resolves every style API into shared
   atoms or a finite recipe table, and rejects open runtime styling.
-- [`prune.tokens`](/docs/references/config#prune) – drops token CSS variables nothing can reach, usually the largest
-  saving in render-blocking CSS. On by default.
+- [`prune.tokens`](/docs/references/config#prunetokens) – drops token CSS variables nothing can reach, usually the
+  largest saving in render-blocking CSS. On by default.
 - [`preflight.prune`](/docs/references/config#preflightprune) – drops the parts of the reset that style elements your
   source never renders. Off by default, and the one pruning option that cannot be proven from the build.
 - [Spec files](/docs/theming/spec) – a machine-readable description of your design system.

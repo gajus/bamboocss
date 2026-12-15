@@ -58,10 +58,10 @@ single colour token is not a value the property takes; use `scrollbarThumb` for 
 
 ## Scroll Margin
 
-Scroll margin utilities set margins around scroll containers.
+Scroll margin utilities set margins around the elements a scroll container snaps or scrolls to.
 
 ```jsx
-<div className={css({ scrollMarginX: '2' })}>Scrollbar Container with Inline padding</div>
+<div className={css({ scrollMarginX: '2' })}>Scroll target with inline margin</div>
 ```
 
 | Prop                                  | CSS Property                 | Token Category |
@@ -101,6 +101,9 @@ Scroll padding utilities set padding inside scroll containers.
 ## Scroll Snapping
 
 ### Scroll Snap Margin
+
+These write the pre-standard `scroll-snap-margin` properties, which only Safari reads. Prefer the
+[Scroll Margin](#scroll-margin) utilities.
 
 | Prop                     | CSS Property                | Token Category |
 | ------------------------ | --------------------------- | -------------- |

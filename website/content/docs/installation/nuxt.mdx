@@ -12,9 +12,9 @@ pnpm install -D @bamboocss/dev @bamboocss/vite
 pnpm bamboo init
 ```
 
-Keep `"prepare": "bamboo codegen"` in `package.json` so generated types exist before the editor or TypeScript reads
-them. The build needs neither it nor `bamboo cssgen`: the Vite plugin generates `styled-system/` and the stylesheet
-itself, so running either as a build step only repeats that work in another process.
+Add `"prepare": "bamboo codegen"` to `scripts` in `package.json` so generated types exist before the editor or
+TypeScript reads them. The build needs neither it nor `bamboo cssgen`: the Vite plugin generates `styled-system/` and
+the stylesheet itself, so running either as a build step only repeats that work in another process.
 
 ### Include Vue sources
 
@@ -22,10 +22,13 @@ itself, so running either as a build step only repeats that work in another proc
 import { defineConfig } from '@bamboocss/dev'
 
 export default defineConfig({
-  include: ['./app.vue', './components/**/*.{js,jsx,ts,tsx,vue}', './pages/**/*.{js,jsx,ts,tsx,vue}'],
+  include: ['./app/**/*.{js,jsx,ts,tsx,vue}'],
   outdir: 'styled-system',
 })
 ```
+
+Nuxt 4 keeps sources in `app/`. Where a project keeps them in its root, as Nuxt 3 did, include `./app.vue` and the same
+files under `components/`, `layouts/` and `pages/` instead. `bamboo init` writes whichever the project has.
 
 ### Configure Nuxt
 
@@ -43,9 +46,9 @@ export default defineNuxtConfig({
 
 Import generated modules with relative paths from components:
 
-```vue filename="components/Demo.vue"
+```vue filename="app/components/Demo.vue"
 <script setup lang="ts">
-import { css } from '../styled-system/css'
+import { css } from '../../styled-system/css'
 </script>
 
 <template>

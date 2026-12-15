@@ -4,46 +4,35 @@
 
 <!-- end auto-generated rule header -->
 
-A recipe with no `className` is named by hashing its config:
+Reports a `cva` or `sva` whose config does not set `className` to a non-empty string literal. Without one, the build
+identifies the recipe by a hash of its config:
 
 ```jsx
 const button = cva({ base: { padding: '4' } })
-// → 'cva_a1b2c3'
+// identified as 'cva_a1b2c3'
 ```
 
-The build hashes the config it could **read**; the browser hashes the one it **holds**. Anything the build cannot
-resolve makes the two differ, so the element carries classes no rule was emitted under and renders with **no styles at
-all**.
-
-```jsx
-// ⚠️ the build cannot resolve the spread, so it hashes a different object
-const button = cva({
-  base: { ...getFocusRingStyles(), padding: '4' },
-})
-```
+The name is metadata. A recipe's calls compile to the same shared utility atoms as `css()`, and `className` does not
+enter their identity, so naming a recipe changes no class it renders; see
+[Naming the recipe](https://bamboocss.com/docs/concepts/recipes#naming-the-recipe).
 
 ## How to fix it
 
-Name the recipe. Its classes are then named after `className`, never a hash of its styles, so a declaration the build
-could not read costs only itself, rather than everything:
+Name the recipe:
 
 ```jsx
 const button = cva({
   className: 'button',
-  base: { ...getFocusRingStyles(), padding: '4' },
+  base: { padding: '4' },
 })
-// → 'button', whatever the build managed to resolve
 ```
-
-You get readable class names with it: `button--size_sm` rather than `cva_a1b2c3--size_sm`.
 
 ## Options
 
 ### `mode`
 
 - `'always'` (default) — every `cva`/`sva` needs a name.
-- `'dynamic-only'` — only recipes whose config is not a plain static literal, which is where the divergence is possible.
-  This is what `recommended` enables.
+- `'dynamic-only'` — only recipes whose config is not a plain static literal. This is what `recommended` enables.
 
 ```json
 {
@@ -55,9 +44,10 @@ You get readable class names with it: `button--size_sm` rather than `cva_a1b2c3-
 
 ## When not to use it
 
-The build already reports a recipe config it could not fully read, with the path to what it lost. This rule is the
-editor-time half of that, and it catches shapes the build check cannot: it needs no extraction, so it sees the problem
-before a build runs. If you always build before reviewing, the warning alone may be enough.
+A declaration the build cannot read in a recipe's config is lost on its own, and the build warns about it, as
+[`no-unresolved-styles`](./no-unresolved-styles.md) does in the editor. Neither reports it for a recipe with a
+`className`, so naming a recipe the build cannot fully read hides the loss rather than avoiding it. Turn the rule off if
+you would rather keep those warnings.
 
-A name has to be unique across the project. Two recipes sharing one emit rules under the same selectors, and the later
-one wins for any variant they both declare.
+A name has to be unique across the project: two recipes declaring one with different styles fail the build, and so does
+one named after a config recipe.

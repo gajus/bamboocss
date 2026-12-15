@@ -300,7 +300,8 @@ to import. Under Vite their selected slots use the same shared atoms and finite 
 The config slot recipe takes the following additional properties:
 
 - `className`: Optional semantic metadata; it does not enter compiled declaration-atom identity
-- `jsx`: An array of JSX components that use the recipe. Defaults to the uppercase version of the recipe name
+- `jsx`: An array of JSX components that use the recipe. Defaults to the capitalized recipe name, `Checkbox` for
+  `checkbox`
 - `description`: An optional description of the recipe (used in the js-doc comments)
 
 `scopeRoots` is accepted and ignored — see [Scoping and `scopeRoots`](#scoping-and-scoperoots).
@@ -361,13 +362,14 @@ export default defineConfig({
 
 ### Generate JS code
 
-This generates a recipes folder in the `outdir`, `styled-system` by default. If Bamboo doesn’t automatically generate
-your CSS file, run `bamboo codegen`. Import the recipes only into the component files that use them.
+The Vite plugin then generates a recipes folder in the `outdir`, `styled-system` by default. Run `bamboo codegen` to
+generate it without the plugin, for `tsc` and your editor. Import the recipes only into the component files that use
+them.
 
 ### Using the recipe
 
-Import the recipe from the `<outdir>/recipes` entrypoint. Bamboo tracks its usage and only generates CSS for the
-variants your application uses.
+Import the recipe from the `<outdir>/recipes` entrypoint. A build ships CSS only for the variants your code selects; a
+selection made at runtime keeps every value of its variant.
 
 ```js
 import { css } from '../styled-system/css'

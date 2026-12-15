@@ -13,13 +13,13 @@ const title = cva({ variants: { weight: { bold: { fontWeight: 'bold' }, normal: 
 <div className={title({ weight: active ? 'bold' : 'normal' })}>Title</div>
 
 // the bundle gets
-<div className="fs_lg fw_bold">Title</div>
+<div className="_Ocpc8R:fs_lg _0vvNua:fw_bold">Title</div>
 <div className={cvaMap(/* finite precompiled class leaves */)}>Title</div>
 ```
 
 The Vite compiler rejects style calls it cannot analyze, so nothing imports the styling engine and zero-runtime styling
-is enforced rather than optional. Dynamic `cx()` remains a tiny string join; Bamboo only guarantees semantic style
-composition when its arguments are statically analyzable.
+is enforced rather than optional. Dynamic `cx()` merges at runtime: the last Bamboo class per property and conditions
+wins, and any other class is kept as written.
 
 Bamboo [fails](https://bamboocss.com/docs/concepts/build-diagnostics) the build when a call names a pattern or token
 that does not exist:

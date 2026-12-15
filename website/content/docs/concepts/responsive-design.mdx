@@ -20,11 +20,11 @@ Bamboo expresses responsive styles as conditional styles keyed by breakpoint. To
 > `@media (width >= 40rem)`. Ranges that also have an upper bound close it exclusively,
 > `@media (width >= 40rem) and (width < 48rem)`, so a range stops exactly where the next one starts.
 
-> Range syntax needs Chrome 104+, Safari 16.4+ or Firefox 102+. The
-> [`lightningcss`](/docs/references/config#lightningcss) option lowers these queries against your browserslist targets,
-> which recovers most of that: a plain breakpoint becomes `(min-width: …)` again, but an exclusive upper bound has no
-> older spelling and lowers to `not (min-width: …)`, so `smDown`, `mdOnly` and `mdToXl` still need roughly Chrome 88 /
-> Safari 14 / Firefox 64.
+> Range syntax needs Chrome 104+, Safari 16.4+ or Firefox 102+.
+> [`@bamboocss/plugin-lightningcss`](/docs/references/config#lightningcss) lowers these queries whatever your
+> browserslist targets, which recovers most of that: a plain breakpoint becomes `(min-width: …)` again, but an exclusive
+> upper bound has no older spelling and lowers to `not (min-width: …)`, so `smDown`, `mdOnly` and `mdToXl` still need
+> roughly Chrome 88 / Safari 14 / Firefox 64.
 
 > These queries carry no media type, so responsive styles also apply when printing, against the page width. Wrap rules
 > you want to keep off the printed page in an explicit `@media screen`.

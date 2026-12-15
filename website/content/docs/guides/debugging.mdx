@@ -54,6 +54,7 @@ The command also takes:
 - `--dry` – print the debug output to stdout instead of writing it to disk
 - `--only-config` – emit only `config.json`, skipping the per-file AST and CSS
 - `--outdir [dir]` – where the debug files go, `./styled-system/debug` by default
+- `--zip` – write the debug files as one `<outdir>.zip`, to attach to a bug report; it cannot be combined with `--dry`
 - `--silent`, `-c, --config <path>`, `--cwd <cwd>`, `--cpu-prof` and `--logfile <file>`, as on the other commands
 
 It writes a `debug` folder into your `config.outdir`:
@@ -74,36 +75,42 @@ your app expects, such as tokens or recipes.
 `*.ast.json` files look like:
 
 ```json
-[
-  {
-    "name": "css",
-    "type": "object",
-    "data": [
-      {
-        "transitionProperty": "all",
-        "opacity": "0.5",
-        "border": "1px solid",
-        "borderColor": "black",
-        "color": "gray.600",
-        "_hover": {
-          "color": "gray.900"
-        },
-        "rounded": "md",
-        "p": "1.5",
-        "_dark": {
-          "borderColor": "rgba(255, 255, 255, 0.1)",
-          "color": "gray.400",
+{
+  "css": [
+    {
+      "type": "css",
+      "name": "css",
+      "data": [
+        {
+          "transitionProperty": "all",
+          "opacity": "0.5",
+          "border": "1px solid",
+          "borderColor": "black",
+          "color": "gray.600",
           "_hover": {
-            "color": "gray.50"
+            "color": "gray.900"
+          },
+          "rounded": "md",
+          "p": "1.5",
+          "_dark": {
+            "borderColor": "rgba(255, 255, 255, 0.1)",
+            "color": "gray.400",
+            "_hover": {
+              "color": "gray.50"
+            }
           }
         }
-      }
-    ],
-    "kind": "CallExpression",
-    "line": 13,
-    "column": 9
-  }
-]
+      ]
+    }
+  ],
+  "cva": [],
+  "sva": [],
+  "token": [],
+  "viewTransition": [],
+  "keyframes": [],
+  "recipe": {},
+  "pattern": {}
+}
 ```
 
 Each `.css` file holds only the styles extracted from that file.
@@ -116,24 +123,19 @@ Prefix any Bamboo CLI command with the `BAMBOO_DEBUG` environment variable to sh
 BAMBOO_DEBUG=* pnpm bamboo
 ```
 
-Use it to check whether a file is processed, or whether a function or component was extracted:
+Use it to check whether a file is processed:
 
 ```text
 ❯ BAMBOO_DEBUG=* pnpm bamboo cssgen
 🎋 debug [config:path] /my-app/bamboo.config.ts
-🎋 debug [ast:import] Found import { css } in /my-app/src/theme.tsx
-🎋 debug [ast:Icon] { kind: 'component' }
-🎋 debug [ast:css] { kind: 'function' }
-🎋 debug [hrtime] Parsed /my-app/src/theme.tsx (9.66ms)
-🎋 debug [ast:import] Found import { css } in /my-app/src/components/button.tsx
-🎋 debug [ast:Button] { kind: 'component' }
-🎋 debug [ast:css] { kind: 'function' }
-🎋 debug [ast:Anchor] { kind: 'component' }
-🎋 debug [hrtime] Parsed /my-app/src/components/button.tsx (4.51ms)
-🎋 debug [ast:import] No import found in /my-app/src/constants.ts
-🎋 debug [hrtime] Parsed /my-app/src/constants.ts (4.23ms)
-🎋 debug [ast:import] Found import { css } in /my-app/src/index.tsx
-🎋 debug [ast:css] { kind: 'function' }
+🎋 debug [file:extract] 3 of 4 file(s) can reach a bamboo entrypoint; 1 cannot and are not parsed; 0 local import target(s) sit outside the inventory
+🎋 debug [hrtime] Selected extractable files (0.86ms)
+🎋 debug [file:extract] /my-app/src/components/button.tsx
+🎋 debug [hrtime] Parsed /my-app/src/components/button.tsx (0.87ms)
+🎋 debug [file:extract] /my-app/src/index.tsx
+🎋 debug [hrtime] Parsed /my-app/src/index.tsx (0.10ms)
+🎋 debug [file:extract] /my-app/src/theme.tsx
+🎋 debug [hrtime] Parsed /my-app/src/theme.tsx (0.07ms)
 ```
 
 ## Performance profiling

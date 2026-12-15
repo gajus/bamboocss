@@ -88,8 +88,8 @@ Bamboo includes these common conditions:
 
 - Pseudo Class: `_hover`, `_active`, `_focus`, `_focusVisible`, `_focusWithin`, `_disabled`
 - Pseudo Element: `_before`, `_after`
-- Media Query: `sm`, `md`, `lg`, `xl`, `2xl`
-- Data Attribute Selector: `_horizontal`, `_vertical`, `_portrait`, `_landscape`
+- Media Query: `sm`, `md`, `lg`, `xl`, `2xl`, `_portrait`, `_landscape`
+- Data Attribute Selector: `_horizontal`, `_vertical`
 
 ## Arbitrary selectors
 
@@ -267,7 +267,9 @@ modifier on the child:
 </div>
 ```
 
-There is one for every pseudo class modifier, such as `_groupHover`, `_groupActive`, `_groupFocus` and `_groupDisabled`.
+There are nine: `_groupHover`, `_groupActive`, `_groupFocus`, `_groupFocusWithin`, `_groupFocusVisible`,
+`_groupDisabled`, `_groupChecked`, `_groupExpanded` and `_groupInvalid`. For another state, write the selector, such as
+`'.group:first-child &'`.
 
 ## Sibling Selectors
 
@@ -415,7 +417,7 @@ export const containerSizes = {
 Reference them in your styles as `@<container-name>/<container-size>`, or `@/<container-size>` without a name:
 
 ```ts
-import { css } from '/styled-system/css'
+import { css } from '../styled-system/css'
 
 function Demo() {
   return (
@@ -444,13 +446,14 @@ This generates:
 }
 ```
 
-Container sizes carry the same range set as breakpoints. Alongside `@/sm`, which is open-ended upwards, you get
-`@/smOnly` for that size alone, `@/smDown` for everything below it, and `@/smToLg` for a span:
+A size in `px` or `em` is written in `rem`, so the `60em` above is `60rem`. Container sizes carry the same range set as
+breakpoints. Alongside `@/sm`, which is open-ended upwards, you get `@/smOnly` for that size alone, `@/smDown` for
+everything below it, and `@/smToLg` for a span. With the default sizes, where `sm` is `384px` and `md` is `448px`:
 
 ```css
-@container (inline-size >= 30em) { … }                            /* @/sm     */
-@container (inline-size >= 30em) and (inline-size < 40em) { … }   /* @/smOnly */
-@container (inline-size < 30em) { … }                             /* @/smDown */
+@container (inline-size >= 24rem) { … }                             /* @/sm     */
+@container (inline-size >= 24rem) and (inline-size < 28rem) { … }   /* @/smOnly */
+@container (inline-size < 24rem) { … }                              /* @/smDown */
 ```
 
 As with breakpoints, the upper bound is exclusive, so `@/smOnly` stops exactly where `@/md` starts.

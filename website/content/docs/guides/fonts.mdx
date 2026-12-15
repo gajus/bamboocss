@@ -64,8 +64,9 @@ Then alias the font names to CSS variables:
 }
 ```
 
-Bamboo does not know a family declared this way, so the steps below alias it to a variable and then to a `fonts` token,
-which `fontFamily` accepts. [Global Font Face](#global-font-face) registers the name for you instead.
+Bamboo does not know a family declared this way, so it is aliased to a variable above and to a `fonts` token in
+[Update Bamboo Config](#update-bamboo-config), which `fontFamily` accepts. [Global Font Face](#global-font-face)
+registers the name for you instead.
 
 ### Global Font Face
 
@@ -73,9 +74,8 @@ You can also define global font faces in your Bamboo config. A family takes one 
 face's `src` takes one source or an array of them.
 
 Prefer this to writing `@font-face` into [`global.css`](/docs/references/config#globalcss). Both emit the same rule, but
-a family declared here is also registered as a value `fontFamily` accepts, so `css({ fontFamily: 'Fira' })`
-autocompletes and typechecks without a token. A raw `@font-face` in `global.css` names a family Bamboo has never seen,
-and under [`strictPropertyValues`](/docs/references/config#strictpropertyvalues) using it is a type error.
+a family declared here is also added to the values `fontFamily` suggests, so `css({ fontFamily: 'Fira' })` autocompletes
+without a token. A raw `@font-face` in `global.css` names a family Bamboo has never seen.
 
 ```js
 export default defineConfig({
@@ -95,26 +95,6 @@ export default defineConfig({
           fontDisplay: 'swap',
         },
       ],
-    },
-  },
-})
-```
-
-Then expose the font names to CSS variables:
-
-```css
-:root {
-  --font-fira-code: 'Fira Code Variable', monospace;
-}
-```
-
-Or define the variables with [global.vars](/docs/concepts/writing-styles#global-vars) in your Bamboo config:
-
-```js
-export default defineConfig({
-  global: {
-    vars: {
-      '--font-fira-code': 'Fira Code Variable, monospace',
     },
   },
 })

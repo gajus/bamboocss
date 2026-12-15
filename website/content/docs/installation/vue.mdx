@@ -135,8 +135,10 @@ export default defineConfig({
 })
 ```
 
-Import `virtual:bamboo.css` once from `src/main.ts`. Style calls in `<script>` and in the compiled template are folded
-after `@vitejs/plugin-vue`.
+Import `virtual:bamboo.css` once from `src/main.ts`. Bamboo compiles the style calls in `<script>` and in the template
+after `@vitejs/plugin-vue` has turned the component into JavaScript.
+
+Add `/// <reference types="@bamboocss/vite/client" />` to `env.d.ts` so TypeScript accepts the virtual import.
 
 ### Configure the content
 

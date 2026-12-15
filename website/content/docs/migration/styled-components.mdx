@@ -6,7 +6,8 @@ description: Migrate your project from Styled Components to Bamboo.
 What the two libraries share:
 
 - Design tokens (variables) that you use in your styles.
-- `&` for nested selectors, which both require.
+- `&` in nested selectors. Bamboo's style calls require it; styled-components reads a selector written without it as a
+  descendant.
 
 ## Installation and Syntax
 

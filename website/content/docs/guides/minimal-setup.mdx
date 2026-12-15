@@ -7,12 +7,13 @@ Bamboo includes utilities and design tokens by default. You can strip them out a
 
 ## Removing default tokens
 
-To remove the default design tokens, set the `presets` key to an empty array:
+To remove the default design tokens, list only `@bamboocss/preset-base`. It holds the utilities, conditions and
+patterns, and no tokens:
 
 ```js
 export default defineConfig({
   // ...
-  presets: [],
+  presets: ['@bamboocss/preset-base'],
 })
 ```
 
@@ -61,12 +62,12 @@ This makes `<p className={css({ color: 'primary' })}> Text </p>` work as expecte
 
 ## Re-using Bamboo presets
 
-Bamboo offers 2 presets:
+Bamboo loads 2 presets by default:
 
 - `@bamboocss/preset-base`: a relatively unopinionated set of utilities mapping CSS properties to values (almost
   everyone will want these)
 
-You can use these presets by installing them via npm and adding them to your `presets` key:
+You can use these presets by adding them to your `presets` key:
 
 ```js
 export default defineConfig({
@@ -76,13 +77,16 @@ export default defineConfig({
 ```
 
 - `@bamboocss/preset-bamboo`: an opinionated set of tokens, if you don't want to define your own colors, spacing, fonts
-  and so on
+  and so on. List it with `preset-base`, whose utilities read its tokens:
 
 ```js
 export default defineConfig({
   // ...
-  presets: ['@bamboocss/preset-bamboo'],
+  presets: ['@bamboocss/preset-base', '@bamboocss/preset-bamboo'],
 })
 ```
 
 > Note: You don't need to install `@bamboocss/preset-base` or `@bamboocss/preset-bamboo`; Bamboo resolves them for you.
+
+Other presets are opt-in: [`typographyPreset()`](/docs/theming/typography) from `@bamboocss/dev/presets`, and the
+`@bamboocss/preset-atlaskit` and `@bamboocss/preset-open-props` packages, which you install.

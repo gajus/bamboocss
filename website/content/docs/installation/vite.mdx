@@ -356,8 +356,11 @@ props, conditions over props such as `tabIndex={isActive ? 0 : -1}`, and functio
 classes, props, conditions over them, and recipes; and which holds text, props, conditions over them, the `children`
 prop once, and intrinsic elements of the same kind. Those are written out around what the element holds:
 `<Tab>Specs</Tab>`, whose component renders `<li><button>{children}</button></li>`, becomes that `<li>` with `Specs` in
-its `<button>`, each element with its own class. A function of the module is named only where the element is in that
-module, nothing shadows it, and it has its value by the time the element is made. A condition over a prop is decided
+its `<button>`, each element with its own class. A function of the module is named where the element is in that module,
+nothing shadows it, and it has its value by the time the element is made. In an app's production build, an element in
+another module names it too, where it is a function declaration that nothing reassigns, in a module with no
+`'use client'` or `'use server'`: that module exports it as `__bambooFn_<name>` for the element's module to import. A
+library build (`build.lib`), whose exports are its API, keeps the component instead. A condition over a prop is decided
 where the element passes a literal and asked where it passes an expression, and so is a recipe's variant: where a
 component renders `<button className={button({ size })}>`, `<Button size="sm">` gets the class `button({ size: 'sm' })`
 compiles to, and `<Button size={size}>` the lookup it compiles to. The recipe is a `cva()` or one of the config, called

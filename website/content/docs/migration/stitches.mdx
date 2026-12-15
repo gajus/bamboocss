@@ -108,7 +108,7 @@ const button = cva({
     borderRadius: '9999px',
   },
 })
-// => <button class="button">Button</button>
+// => <button class="_ZeI045:bg-c_gainsboro _Cr_m0U:bdr_9999px">Button</button>
 ```
 
 `className` is optional extraction metadata: it does not name the atoms Vite emits.
@@ -147,7 +147,7 @@ export default defineConfig({
 import { buttonStyle } from '../styled-system/recipes'
 ;<button className={buttonStyle({ variant: 'primary' })}>Button</button>
 
-// => <button className="button button--variant_primary">Button</button>
+// => <button className="_ZeI045:bg-c_gainsboro _Cr_m0U:bdr_9999px …">Button</button>
 ```
 
 ## Responsive Styles
@@ -219,9 +219,9 @@ const { styled, css } = createStitches({
       gray100: 'hsl(206,22%,99%)',
       gray200: 'hsl(206,12%,97%)',
     },
+    space: {},
+    fonts: {},
   },
-  space: {},
-  fonts: {},
 })
 
 // usage
@@ -474,7 +474,7 @@ const buttonClass = css({
 
 ## Global Styles
 
-In Stitches, you define the global styles using the `global.css` function, and then call it in your app.
+In Stitches, you define the global styles using the `globalCss` function, and then call it in your app.
 
 ```tsx
 import { globalCss } from '@stitches/react'

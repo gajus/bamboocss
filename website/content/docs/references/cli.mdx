@@ -68,7 +68,7 @@ pnpm bamboo "./src/components/**"
 | `--watch, -w`           | Whether to watch for changes in the project                                     | [`config.watch`](/docs/references/config#watch)                   |
 | `--poll`                | Whether to poll for file changes                                                | [`config.poll`](/docs/references/config#poll)                     |
 | `--preflight`           | Whether to emit the preflight or reset CSS                                      | [`config.preflight`](/docs/references/config#preflight)           |
-| `--exclude, -e <files>` | Files to exclude from the extract process                                       | [`config`](/docs/references/config)                               |
+| `--exclude, -e <files>` | Files to exclude from the extract process                                       | [`config.exclude`](/docs/references/config#exclude)               |
 | `--clean`               | Whether to clean the output directory before emitting                           | [`config.clean`](/docs/references/config#clean)                   |
 | `--hash`                | Whether to hash the output classnames                                           | [`config.hash`](/docs/references/config#hash)                     |
 | `--emitTokensOnly`      | Whether to only emit the `tokens` directory                                     | [`config.emitTokensOnly`](/docs/references/config#emittokensonly) |
@@ -214,7 +214,7 @@ pnpm bamboo analyze --unused --scope token
 `pattern grid`, `keyframe fade` — or bare under `--scope`, so a script can read it; the log goes to stderr. A token or a
 keyframe is listed when the build's own prune removes it, with every prune on whatever the config says, so the
 stylesheet already ships without it. One the prune keeps for a reader it cannot follow — a `token()` path built at
-runtime, a theme, a [`keepTokens`](/docs/references/config#prune) pattern — is not listed.
+runtime, a theme, a [`keepTokens`](/docs/references/config#prunekeeptokens) pattern — is not listed.
 
 The token table agrees with that list: a token counts as used exactly when the build keeps it, so one read only through
 a semantic token, another token's value, a mixin or `global.css` is used, and one written only in a config recipe

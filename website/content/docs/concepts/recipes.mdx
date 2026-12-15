@@ -294,8 +294,8 @@ Then use the component in JSX:
 ```
 
 When the external class is analyzable, `cx(buttonStyle(variantProps), props.className)` composes Bamboo StyleSets in
-argument order before allocating atoms. An arbitrary runtime `className` is joined as an opaque string; Bamboo makes no
-conflict-resolution guarantee for declarations hidden inside it.
+argument order before allocating atoms. An arbitrary runtime `className` is merged at runtime instead: a Bamboo class in
+it replaces the recipe's for the same property and conditions, and any other class is kept as written.
 
 ## Config Recipe
 
@@ -306,10 +306,8 @@ styles reachable from that table become atoms.
 The config recipe takes the following additional properties:
 
 - `className`: Optional semantic metadata; it does not enter compiled declaration-atom identity
-- `jsx`: An array of JSX components that use the recipe. Defaults to the uppercase version of the recipe name
+- `jsx`: An array of JSX components that use the recipe. Defaults to the capitalized recipe name, `Button` for `button`
 - `description`: An optional description of the recipe (used in the js-doc comments)
-
-> As of v0.9, the `name` property is removed in favor of `className`
 
 ### Defining the recipe
 
@@ -368,13 +366,14 @@ export default defineConfig({
 
 ### Generate JS code
 
-This generates a recipes folder in the `outdir`, `styled-system` by default. If Bamboo doesn’t automatically generate
-your CSS file, run `bamboo codegen`. Import the recipes only into the component files that use them.
+The Vite plugin then generates a recipes folder in the `outdir`, `styled-system` by default. Run `bamboo codegen` to
+generate it without the plugin, for `tsc` and your editor. Import the recipes only into the component files that use
+them.
 
 ### Using the recipe
 
-Import the recipe from the `<outdir>/recipes` entrypoint. Bamboo tracks its usage and only generates CSS for the
-variants your application uses.
+Import the recipe from the `<outdir>/recipes` entrypoint. A build ships CSS only for the variants your code selects; a
+selection made at runtime keeps every value of its variant.
 
 ```js
 import { button } from '../styled-system/recipes'
@@ -456,14 +455,13 @@ type ButtonProps = ButtonVariantProps & {
 
 ### Usage in JSX
 
-Layer recipes can be consumed directly in your custom JSX components. Bamboo tracks a recipe's usage when the component
-name matches the recipe name: a `Button` component built from the `button` recipe has its variant props tracked.
+Config recipes can be consumed directly in your custom JSX components:
 
 ```tsx
 import React from 'react'
-import { button, type ButtonVariants } from '../styled-system/recipes'
+import { button, type ButtonVariantProps } from '../styled-system/recipes'
 
-type ButtonProps = ButtonVariants & {
+type ButtonProps = ButtonVariantProps & {
   children: React.ReactNode
 }
 
@@ -485,41 +483,7 @@ const App = () => {
 }
 ```
 
-### Advanced JSX Tracking
-
-We recommend the recipe functions in most cases, but a design system may compose existing components (like Button) into
-new ones. To track the recipe's usage there, add the `jsx` hint to the recipe config:
-
-```js {12} filename="button.recipe.ts"
-import { defineRecipe } from '@bamboocss/dev'
-
-const button = defineRecipe({
-  base: {
-    color: 'red',
-    fontSize: '1.5rem',
-  },
-  variants: {
-    // ...
-  },
-  // Add the jsx hint to track the usage of the recipe in JSX, you can use regex to match multiple components
-  jsx: ['Button', 'PageButton'],
-})
-```
-
-Bamboo then tracks the `button` recipe in a new component built on `Button`:
-
-```tsx
-const PageButton = (props: ButtonProps) => {
-  const { children, size } = props
-  return (
-    <Button {...props} size={size}>
-      {children}
-    </Button>
-  )
-}
-```
-
-#### Extending a preset recipe
+### Extending a preset recipe
 
 You can extend a recipe from a preset in your config:
 
@@ -540,7 +504,6 @@ export default defineConfig({
           variants: {
             // ... // 👈 add or extend new variants
           },
-          jsx: ['Button', 'PageButton'], // 👈 extend the jsx tracking hint
         },
       },
     },
@@ -582,8 +545,8 @@ buttonRecipe.splitVariantProps({ size: 'sm', onClick() {} })
 ```
 
 Any other read of the recipe — `raw`, `variantMap`, `config`, `getVariantProps`, `merge` — fails the build with
-`runtime-binding` (or `raw-call` for `.raw()`), and the recipe types do not declare them. For a Storybook control, list
-the values where the stories can see them:
+`runtime-binding` (or `raw-call` for a config recipe's `.raw()`), and the recipe types do not declare them. For a
+Storybook control, list the values where the stories can see them:
 
 ```tsx filename="button.stories.tsx"
 import { Button } from './components/button'
@@ -609,68 +572,6 @@ export const Demo = {
 - Use CSS variables in the base styles as much as possible, so the component is easier to theme with JS
 - Don't mix styles by writing complex selectors. Separate concerns and group them in logical variants
 - Use the `compoundVariants` property to create more complex sets of styles
-
-## Limitations
-
-- Recipes created from `cva` cannot have responsive or conditional values. Only layer recipes can have responsive or
-  conditional values.
-
-- Bamboo is static, so it can't track the usage of a recipe's variants in every case:
-
-  **When you change the name of the variant prop in the JSX component**
-
-  Here the `size` prop is renamed to `buttonSize`:
-
-  ```tsx
-  const Button = ({ buttonSize, children }) => {
-    return (
-      <button {...props} className={button({ size: buttonSize })}>
-        {children}
-      </button>
-    )
-  }
-  ```
-
-  The same applies when the component itself is renamed away from the recipe name — the identical body declared as
-  `const Random = ({ size, children }) => …` is not tracked either.
-
-- When using `compoundVariants` in the recipe, you're not able to use responsive values in the variants.
-
-```tsx
-const button = defineRecipe({
-  base: {
-    color: 'red',
-    fontSize: '1.5rem',
-  },
-  variants: {
-    size: {
-      sm: {
-        fontSize: '1rem',
-      },
-      md: {
-        fontSize: '2rem',
-      },
-    },
-  },
-  // this  will disable responsive values for the variants
-  compoundVariants: [
-    {
-      size: 'sm',
-      visual: 'funky',
-      css: {
-        color: 'blue',
-      },
-    },
-    {
-      size: 'md',
-      visual: 'funky',
-      css: {
-        color: 'green',
-      },
-    },
-  ],
-})
-```
 
 ## Static CSS
 

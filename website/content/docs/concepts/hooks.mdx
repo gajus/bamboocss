@@ -95,16 +95,14 @@ export default defineConfig({
 
 ### Configuring JSX extraction
 
-Use the `matchTag` / `matchTagProp` functions to customize the way Bamboo extracts your JSX, for example to ignore a
-library's properties that look like CSS properties but are not. Radix UI's `Select.Content` component has a `position`
-property that should be ignored:
-
-```js
-// Here, the `position` property will be extracted because `position` is a valid CSS property, but we don't want that
-<Select.Content position="popper" sideOffset={5}>
-```
+Bamboo reads a recipe's variant props off the JSX tags its [`jsx`](/docs/concepts/recipes#config-recipe) hint matches.
+Use the `matchTag` / `matchTagProp` functions to narrow that, for example where a regex hint also matches a library's
+`Select.Content`, whose `position` property is not the recipe's variant. `matchTag` can only drop a tag the hint
+matched, and only under `matchTagMode: 'override'`:
 
 ```ts
+import { defineConfig } from '@bamboocss/dev'
+
 export default defineConfig({
   // ...
   plugins: [
@@ -114,9 +112,10 @@ export default defineConfig({
         'parser:before': ({ configure }) => {
           configure({
             // ignore the Select.Content entirely
-            matchTag: (tag) => tag !== 'Select.Content',
-            // ...or specifically ignore the `position` property
-            matchTagProp: (tag, prop) => tag === 'Select.Content' && prop !== 'position',
+            matchTagMode: 'override',
+            matchTag: (tag, isRecipeTag) => isRecipeTag && tag !== 'Select.Content',
+            // ...or specifically ignore its `position` property
+            matchTagProp: (tag, prop) => tag !== 'Select.Content' || prop !== 'position',
           })
         },
       },
@@ -153,10 +152,11 @@ export default defineConfig({
 ```
 
 <Callout type="warning">
-  Do not use this to strip unused tokens or keyframes. [`prune.tokens`](/docs/references/config#prune) and
-  [`prune.keyframes`](/docs/references/config#prune) already do it, are on by default, and are safe in a way a scan of
-  the finished CSS cannot be — they keep the declarations `token()` and `token.value()` resolve to at runtime, which
-  nothing in the stylesheet refers to. [`preflight.prune`](/docs/references/config#preflightprune) covers the reset.
+  Do not use this to strip unused tokens or keyframes. [`prune.tokens`](/docs/references/config#prunetokens) and
+  [`prune.keyframes`](/docs/references/config#prunekeyframes) already do it, are on by default, and are safe in a way a
+  scan of the finished CSS cannot be — they keep the declarations `token()` and `token.value()` resolve to at runtime,
+  which nothing in the stylesheet refers to. [`preflight.prune`](/docs/references/config#preflightprune) covers the
+  reset.
 </Callout>
 
 ## Sharing hooks

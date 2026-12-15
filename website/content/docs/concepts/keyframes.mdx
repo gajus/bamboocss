@@ -100,9 +100,9 @@ export default defineConfig({
 ```
 
 The two differ in what happens to an unused one. A theme keyframe nothing animates is pruned with
-[`prune.keyframes`](/docs/references/config#prune). A `keyframes()` block is written while the call exists, whether or
-not anything in the stylesheet names it, because its name can be read where the build cannot see: an inline `style`, or
-a string built at runtime.
+[`prune.keyframes`](/docs/references/config#prunekeyframes). A `keyframes()` block is written while the call exists,
+whether or not anything in the stylesheet names it, because its name can be read where the build cannot see: an inline
+`style`, or a string built at runtime.
 
 ## Limitations
 

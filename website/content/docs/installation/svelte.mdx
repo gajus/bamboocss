@@ -15,9 +15,10 @@ pnpm install -D @bamboocss/dev @bamboocss/vite
 pnpm bamboo init
 ```
 
-Keep `"prepare": "bamboo codegen"` in `package.json` so generated types exist before the editor or TypeScript reads
-them. The build needs neither it nor `bamboo cssgen`: the Vite plugin generates `styled-system/` and the stylesheet
-itself, so running either as a build step only repeats that work in another process.
+Add `bamboo codegen` to the `prepare` script in `package.json`, after the `svelte-kit sync` a new project runs there, so
+generated types exist before the editor or TypeScript reads them. The build needs neither it nor `bamboo cssgen`: the
+Vite plugin generates `styled-system/` and the stylesheet itself, so running either as a build step only repeats that
+work in another process.
 
 ### Include Svelte sources
 
@@ -49,9 +50,11 @@ export default defineConfig({
 ```svelte filename="src/routes/+layout.svelte"
 <script>
   import 'virtual:bamboo.css'
+
+  let { children } = $props()
 </script>
 
-<slot />
+{@render children()}
 ```
 
 Add `/// <reference types="@bamboocss/vite/client" />` to `src/app.d.ts` so TypeScript accepts the virtual import.

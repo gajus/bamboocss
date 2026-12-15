@@ -8,7 +8,7 @@ website or Storybook. Common uses:
 
 - Document tokens in your theme (colors, spacing, fonts, etc.)
 - Showcase the recipes and slot recipes (with their variants and default variants)
-- Document the typography styles and layer styles
+- Document the mixins
 
 ## Spec Command
 
@@ -39,8 +39,8 @@ styled-system/
 ```
 
 `color-palette.json` is written only when the theme defines at least one color palette and `theme.colorPalette.enabled`
-is not `false`, and `themes.json` only when `themes` is non-empty. The other nine are always written, with an empty
-`data` array if nothing is configured.
+is not `false`, and `themes.json` only when `theme.variants` is non-empty. The other seven are always written, with an
+empty `data` array if nothing is configured.
 
 ### `tokens.json`
 
@@ -73,8 +73,9 @@ Each token in the `values` array includes:
 - **name**: token key (e.g., 2xs, md, primary)
 - **value**: resolved CSS value (e.g., "1rem", "#F6E458")
 - **cssVar**: the generated CSS custom property
-- **tokenFunctionExamples**: examples of how to use the token in the `token` function
-- **functionExamples**: examples of how to use the token in the `css` function
+
+Each group also carries `tokenFunctionExamples` and `functionExamples`: examples of how to use its tokens in the `token`
+and `css` functions.
 
 #### Usage
 
@@ -147,8 +148,8 @@ Each semantic token in the `values` array includes:
   - **value**: the resolved token reference (e.g., `token(colors.white)`)
   - **condition**: the condition name (e.g., `base`, `dark`)
 - **cssVar**: the generated CSS custom property
-- **tokenFunctionExamples**: examples of how to use the token in the `token` function
-- **functionExamples**: examples of how to use the token in the `css` function
+
+Each group also carries `tokenFunctionExamples` and `functionExamples`, as in `tokens.json`.
 
 ### `recipes.json`
 
@@ -373,7 +374,7 @@ An array of conditions, each with:
 
 ### `themes.json`
 
-One entry per theme declared in `themes`, each with:
+One entry per theme declared in `theme.variants`, each with:
 
 - `name` – the theme key
 - `tokens` – the token groups the theme overrides, in the same shape as `tokens.json`

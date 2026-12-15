@@ -118,7 +118,7 @@ export default defineConfig({
 })
 ```
 
-To generate the CSS for every config `recipe` / `slotRecipes` and all their variants:
+To generate the CSS for every recipe in `theme.recipes` and `theme.slotRecipes`, and all their variants:
 
 ```tsx filename="bamboo.config.ts"
 import { defineConfig } from '@bamboocss/dev'
@@ -199,7 +199,7 @@ export default {
   staticCss: {
     css: [
       {
-        conditions: ['_hover', '_focus'],
+        conditions: ['hover', 'focus'],
         properties: {
           // Only the colors you actually use
           color: ['red.500', 'blue.500', 'gray.600'],

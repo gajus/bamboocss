@@ -14,7 +14,7 @@ export function loader() {
       '/llms/concepts.txt',
       'Core concepts including patterns, recipes, conditional styles, and responsive design',
     ],
-    ['Theming', '/llms/theming.txt', 'Design tokens, text styles, layer styles, and animation styles'],
+    ['Theming', '/llms/theming.txt', 'Design tokens, mixins, typography and the spec'],
     ['Utilities', '/llms/utilities.txt', 'All CSS utilities organized by category'],
     ['Customization', '/llms/customization.txt', 'Customizing theme, utilities, patterns, and presets'],
     ['Guides', '/llms/guides.txt', 'Practical guides for specific use cases'],

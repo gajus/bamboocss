@@ -25,12 +25,12 @@ On the default preset that is the difference between one declaration and several
 
 ## Why lint it
 
-The build already knows. `prune.tokens` reports what it could not account for, and
-[`prune: { unresolvedPath: 'error' }`](https://bamboocss.com/docs/references/config#prune) fails the build on a token
-path it cannot follow.
+The build already knows. `prune: { unresolvedPath: 'warn' }` reports what it could not account for, and
+[`prune: { unresolvedPath: 'error' }`](https://bamboocss.com/docs/references/config#pruneunresolvedpath) fails the build
+on a token path it cannot follow.
 
 This rule reports the same finding in the editor rather than in a build log, whatever `prune.tokens` is set to, which is
-useful before you turn `strict` on.
+useful before you set `unresolvedPath: 'error'`.
 
 ## The two messages
 
@@ -53,8 +53,9 @@ size trade rather than a mistake.
 ## What it recognises
 
 `token()` and `token.value()`, under the name the file imported them as, through a namespace import
-(`import * as ds from '…/tokens'`), and as a bare `token(…)` with no import at all — the build's accounting keys on the
-name too, so staying quiet there would mean `strict` failing a build the editor called clean.
+(`import * as ds from '…/tokens'`), and as a bare `token(…)` with no import at all — the build's accounting counts an
+unbound `token` too, so staying quiet there would mean `unresolvedPath: 'error'` failing a build the editor called
+clean.
 
 A type assertion around the path is unwrapped first. The generated `Token` type is a union of template literals, so
 ``token(`colors.${shade}` as Token)`` is what a typed caller has to write, and it bounds perfectly well.
@@ -65,8 +66,8 @@ member (`token['value'](…)`) and a tagged template (``token`colors.${s}` ``).
 ## What it does not catch
 
 The rule reads call sites, so it says nothing about a binding that escapes one — `const t = token`,
-`[token].map(f => …)`, a default import. The build declines all of those, and `strict` fails on them, so a clean lint
-run is not a promise that `strict` will pass.
+`[token].map(f => …)`, a default import. The build declines all of those, and `unresolvedPath: 'error'` fails on them,
+so a clean lint run is not a promise that `'error'` will pass.
 
 It also matches the tokens artifact by a substring of the import specifier, where the build resolves tsconfig path
 mappings. A token import reached only through a path alias that does not spell `tokens` is invisible to the rule.

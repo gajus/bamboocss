@@ -43,8 +43,8 @@ rather than four fragments. A value whose parentheses do not balance is left alo
 ## What it does not check
 
 The larger source of duplicate atoms in the build this was written from is a design token spelled against its own
-literal — `p: '4'` and `p: '4px'`, where the spacing token resolves to the length. That wants a rule of its own
-alongside [`no-hardcoded-color`](./no-hardcoded-color.md), since the advice is "use the token", not "this is redundant".
+literal — `p: '4'` and `p: '4px'`, where the spacing token resolves to the length. [`prefer-token`](./prefer-token.md)
+reports that, since the advice is "use the token", not "this is redundant".
 
 ## Options
 

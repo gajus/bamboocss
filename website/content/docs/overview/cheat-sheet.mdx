@@ -3,9 +3,8 @@ title: Cheat Sheet
 description: Every Bamboo API on one page.
 ---
 
-Everything below is a function call that returns a class string. There is no JSX factory and no template literal syntax
-— one way to write a style, which is also what lets the [build-time compiler](/docs/guides/source-transformation)
-resolve it completely.
+Everything below is a function call. There is no JSX factory and no template literal syntax — one way to write a style,
+which is also what lets the [build-time compiler](/docs/guides/source-transformation) resolve it completely.
 
 ## Styling
 
@@ -21,14 +20,15 @@ css({ color: { base: 'red.500', _hover: 'red.700' } }) // …or per property
 css({ fontSize: { base: 'sm', md: 'lg' } }) // responsive, mobile first
 css({ color: { base: 'black', _dark: 'white' } }) // theming condition
 
-cx('external', cond && 'another') // unknown external inputs remain a tiny runtime join
+cx('external', cond && 'another') // merged at runtime; a class that isn't Bamboo's is kept as written
 ```
 
 ## Composing styles
 
-The compiler semantically composes statically analyzable Bamboo classes passed to `cx`. With unknown external inputs,
-`cx` is only a string join and makes no conflict guarantee. Merge the **objects** when the inputs are available as
-styles, where the last write wins per property:
+The compiler semantically composes statically analyzable Bamboo classes passed to `cx`. A class it cannot see, such as a
+forwarded `className`, is merged at runtime: the last Bamboo class per property and conditions wins, and any other class
+is kept as written. Merge the **objects** when the inputs are available as styles, where the last write wins per
+property:
 
 ```jsx
 css({ padding: '4' }, { padding: '8' }) // → padding 8

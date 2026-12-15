@@ -50,7 +50,7 @@ At build time, this generates:
 }
 ```
 
-Each class starts with `_`, five characters coding the property and conditions it sets and a colon, `_Ocpc8R:` for
+Each class starts with `_`, six characters coding the property and conditions it sets and a colon, `_Ocpc8R:` for
 `font-size` with no condition whatever its value, which the runtime `cx` reads to keep the last class of each
 ([classname concatenation](#classname-concatenation)). A production build hashes the rest of the name: see
 [hashing](#hashing).
@@ -58,7 +58,7 @@ Each class starts with `_`, five characters coding the property and conditions i
 ### Shorthand Properties
 
 Bamboo provides shorthands for common CSS properties: `borderRadius`, `backgroundColor` and `padding` can be swapped for
-`rounded`, `bg` and `p`.
+`rounded`, `bgColor` and `p`.
 
 ```jsx
 import { css } from '../styled-system/css'
@@ -73,7 +73,7 @@ const styles = css({
 
 // AFTER - Better
 const styles = css({
-  bg: 'gainsboro',
+  bgColor: 'gainsboro',
   rounded: '9999px',
   fontSize: '13px',
   p: '10px 15px',
@@ -100,34 +100,35 @@ const styles = css({ bg: '|' })
 
 - `config.strictValues` asks for `[14px]` around a raw css value. A keyword is not a raw value, so `display: 'flex'` is
   unaffected.
-- `config.strictPropertyValues` will throw for properties that do not have config tokens, such as `display`, `content`,
-  `willChange`, etc. when the value is not a predefined CSS value.
+- `config.strictPropertyValues` narrows the types of properties with a predefined list of values, such as `display`,
+  `position` and `overflow`, so any other value is a type error.
 
 > In both cases, the `[xxx]` escape-hatch syntax writes a custom or raw CSS value: `strictValues` does not report it,
 > and the types `strictPropertyValues` narrows accept it.
 
 #### strictValues
 
-With `config.strictValues` enabled, you can only use token values in your styles.
+With `config.strictValues` enabled, you can only use tokens and keywords in your styles.
 
-```ts filename="bamboo.config.ts"
+```ts
 import { css } from '../styled-system/css'
 
-css({ bg: 'red' }) // ❌ Error: "red" is not a valid token value
-css({ fontSize: '123px' }) // ❌ Error: "123px" is not a valid token value
+css({ bg: '#fff' }) // ❌ "#fff" is a raw value, not a token
+css({ fontSize: '123px' }) // ❌ "123px" is a raw value, not a token
 
 css({ bg: 'red.400' }) // ✅ Valid
 css({ fontSize: '[123px]' }) // ✅ Valid, since `[123px]` is using the escape-hatch syntax
-css({ content: 'abc' }) // ✅ Valid, since `content` isn't bound to a config token
+css({ display: 'flex' }) // ✅ Valid, since `flex` is a keyword, not a raw value
 ```
 
-For one-off styles, the escape-hatch syntax `[xxx]` writes a custom or raw CSS value the build does not report. It is a
-build check, not a type: the error above comes from `bamboo` or the Vite plugin, not from `tsc`.
+For one-off styles, the escape-hatch syntax `[xxx]` writes a custom or raw CSS value the build does not report.
+`strictValues` is a build check, not a type: `bamboo` or the Vite plugin reports the values above, as warnings unless
+[`validation`](/docs/references/config#validation) is `'error'`, and `tsc` does not.
 
-```ts filename="bamboo.config.ts"
+```ts
 import { css } from '../styled-system/css'
 
-css({ bg: '[red]' }) // ✅ Valid, since `[red]` is using the escape-hatch syntax
+css({ bg: '[#fff]' }) // ✅ Valid, since `[#fff]` is using the escape-hatch syntax
 css({ fontSize: '[123px]' }) // ✅ Valid, since `[123px]` is using the escape-hatch syntax
 ```
 
@@ -139,9 +140,9 @@ css({ bg: 'red.400/50' }) // ✅ Valid
 css({ bg: 'rd.400!' }) // ❌ Error: `rd.400` is not a token, mark or no mark
 ```
 
-What follows the mark is **not** checked — `bg: 'red.400!nonsense'` typechecks.
-[`unresolvedToken`](/docs/references/config#unresolvedtoken) resolves the path underneath the mark, so the build still
-reports the value — failing the build by default, exactly like `rd.400` above.
+What follows the mark is **not** checked — `bg: 'red.400!nonsense'` typechecks. The build does not read it as a mark, so
+the value reaches the stylesheet as written, and [`invalidDeclaration`](/docs/references/config#invaliddeclaration)
+reports it: a warning by default, where `rd.400` above fails the build.
 
 #### A misspelled token is the build's job, not TypeScript's
 
@@ -163,15 +164,15 @@ Use a `spacing` token, or write `[navH]` to mean it literally.
 It also sees what the types cannot: values in `globalCss`, in config recipes, in a `.vue` or `.svelte` template, and in
 any project not using TypeScript at all.
 
-Grade it with [`unresolvedToken`](/docs/references/config#unresolvedtoken): a nonexistent token name like `navH` above
-fails the build by default, a keyword the CSS grammar itself doesn't recognize only warns, and `'off'` silences either
-half.
+Grade it with [`unresolvedToken`](/docs/references/config#unresolvedtoken): a name that is not a token of the property's
+category, like `mutedd` or `navH` above, fails the build by default, a keyword the CSS grammar itself doesn't recognize
+only warns, and `'off'` silences either half.
 
 #### strictPropertyValues
 
 With `config.strictPropertyValues` enabled, a property that has a predefined list of values accepts only those values.
 
-```ts filename="bamboo.config.ts"
+```ts
 css({ display: 'flex' }) // ✅ Valid
 css({ display: 'block' }) // ✅ Valid
 
@@ -410,7 +411,6 @@ passed in.
 
 A class that is not a utility atom is kept as written. A hand-written one, or one from another library, usually wins
 anyway: everything Bamboo emits lives in a cascade layer, and unlayered CSS beats layered CSS whatever its specificity.
-A recipe class `staticCss` emits sits in the `recipes` layer, below every utility.
 
 The compiler reports every mix with an opaque string under `opaque-composition`, apart from ordinary rejected calls, so
 [`reportSkipped`](/docs/guides/source-transformation) and the build summary can name them.
@@ -611,15 +611,16 @@ Bamboo reports anything it recognises as a broken `fallback(...)` at build time 
 - **`fallback(fallback(a, b), c)`** – nesting has no meaning; group the candidates in one call instead.
 - **Candidates that don't resolve to a single declaration** – as above.
 
-Two mistakes it **cannot** catch, because the value is an ordinary string as far as Bamboo and TypeScript are concerned.
-Both reach the stylesheet verbatim and are ignored by the browser:
+Two mistakes TypeScript cannot catch, because the value is an ordinary string to it:
 
 - **A misspelled name** – `fallbacks(...)`, or `fallback(...)` used as part of a larger value like
-  `calc(fallback(a, b))` or `1px solid fallback(red, blue)`. Under
-  [`strictValues`](/docs/references/config#strictvalues) a misspelling is a type error; the embedded forms are not.
-- **The candidates themselves aren't type-checked.** `fallback(red.300, rd)` typechecks even under `strictValues`,
-  because the whole thing is one string to TypeScript. The `[...]` escape hatch has the same property — the
-  `no-escape-hatch` lint rule does still catch it, since it parses each candidate individually.
+  `calc(fallback(a, b))` or `1px solid fallback(red, blue)`. Bamboo emits the value verbatim and the browser ignores it.
+  [`invalidDeclaration`](/docs/references/config#invaliddeclaration) warns where the property's grammar rejects it, as
+  it does `fallbacks(...)` and the border, but says nothing about `calc(fallback(a, b))`.
+- **The candidates themselves aren't type-checked.** `fallback(red.300, rd)` typechecks, but the build resolves each
+  candidate as it does any value, and [`unresolvedToken`](/docs/references/config#unresolvedtoken) fails it on `rd` by
+  default. The `[...]` escape hatch has the same property — the `no-escape-hatch` lint rule does still catch it, since
+  it parses each candidate individually.
 
 ## TypeScript
 

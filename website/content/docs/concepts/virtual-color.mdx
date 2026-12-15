@@ -155,62 +155,8 @@ export const App = () => {
 }
 ```
 
-> **Note**: Nested tokens require glob patterns in the `colorPalette` config (e.g., `'button.*'`) to generate proper CSS
-> variables.
-
-## Pregenerated Virtual Colors
-
-Use the `staticCss` option in the config to pre-generate values for the `colorPalette` property, for a color palette
-that can be changed at runtime (e.g. in Storybook knobs).
-
-<Callout type="warning">
-  Extraction-only. `staticCss` puts the rules in the stylesheet; it does not make a call with a runtime value compile,
-  so the component below is rejected by the Vite compiler as `dynamic`. Under the compiler, declare the choice as a
-  [recipe variant](/docs/concepts/recipes) — its finite states are enumerated at build time — or set
-  `--colors-color-palette-*` from the `style` attribute. See [dynamic styling](/docs/guides/dynamic-styling).
-</Callout>
-
-> Learn more about [static css generation](/docs/guides/static).
-
-```tsx
-export default defineConfig({
-  staticCss: {
-    css: [
-      {
-        properties: { colorPalette: ['red', 'blue'] },
-      },
-    ],
-  },
-})
-```
-
-Then set the `colorPalette` property in your components:
-
-```tsx
-import { css } from '../styled-system/css'
-
-function ButtonShowcase() {
-  const [colorPalette, setColorPalette] = useState('red')
-  return (
-    <div>
-      <select value={colorPalette} onChange={(e) => setColorPalette(e.currentTarget.value)}>
-        <option value="red">Red</option>
-        <option value="blue">Blue</option>
-      </select>
-
-      <button
-        className={css({
-          bg: 'colorPalette.50',
-          color: 'colorPalette.500',
-          colorPalette,
-        })}
-      >
-        Click me
-      </button>
-    </div>
-  )
-}
-```
+> **Note**: Palettes are generated for nested tokens by default. If you narrow generation with `include`, add an entry
+> matching the nested path, such as the glob `'button.*'` — see [Configuration](#configuration).
 
 ## Configuration
 

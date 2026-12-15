@@ -115,8 +115,8 @@ type error. Use `token()` for those.
 </Callout>
 
 The build follows a `token()` path built from a constant, as in `token(KEY)`, or from a template literal, so
-[`prune.tokens`](/docs/references/config#prune) sees it as it sees a path spelled out. A template with a substitution
-keeps the category its static head reaches: ``token(`colors.${shade}`)`` keeps `colors`.
+[`prune.tokens`](/docs/references/config#prunetokens) sees it as it sees a path spelled out. A template with a
+substitution keeps the category its static head reaches: ``token(`colors.${shade}`)`` keeps `colors`.
 
 The build cannot follow a path with no static head — `token(key)`, `token('colors.' + shade)`. Name the category those
 land in with [`prune.keepTokens`](/docs/references/config#prunekeeptokens), or set `prune: { tokens: false }`.

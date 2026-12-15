@@ -199,7 +199,7 @@ would result in:
 
 **Default**: `{ reset: 'reset', base: 'base', tokens: 'tokens', recipes: 'recipes', utilities: 'utilities' }`
 
-Cascade layers used in generated css.
+Cascade layers used in generated css. Recipes compile to utility atoms, so the stylesheet declares no `recipes` layer.
 
 Ex: when customizing the utilities layer
 
@@ -220,8 +220,6 @@ the [shared example](#prefix) would result in:
   }
 }
 ```
-
-Update the layer in your root css to match.
 
 ### separator
 
@@ -310,8 +308,7 @@ For the [shared example](#prefix), the emitted class and variable are:
 Readable or hashed, a utility class starts with `_`, six characters coding the property and conditions it sets, and `:`
 — `_Btm_AK` is `color` under no condition, whatever its value. The runtime `cx` reads that code to keep the last class
 of each property and conditions, so a `className` passed in overrides a component's own in development and production
-alike; see [classname concatenation](/docs/concepts/writing-styles#classname-concatenation). Recipe classes keep their
-names.
+alike; see [classname concatenation](/docs/concepts/writing-styles#classname-concatenation).
 
 This option applies to every build path, Vite included — it is the only thing that shortens class names.
 
@@ -582,8 +579,8 @@ spelled at the call. Anything a theme refers to is kept as well, since themes ar
 A path the build **cannot** follow keeps every declaration, since it could name any token. That fallback is what
 [`unresolvedPath`](#pruneunresolvedpath) reports and [`keepTokens`](#prunekeeptokens) replaces with a bound you declare.
 
-Turning it off does **not** bring back the `@property` rules your utilities register: those are not tokens, so
-reachability never applied to them, and a preset ships the set it composes from regardless of what you draw.
+Turning it off does **not** bring back the `@property` rules your utilities register: those are not tokens, and
+[`propertyRegistrations`](#prunepropertyregistrations) governs them.
 
 <Callout>
   This used to be three strategies, `'off' | 'reachable' | 'accounted'`. The full accounting is now the default,
@@ -611,6 +608,36 @@ Reach for `'warn'` when the token layer is larger than you expect — it names t
 Set `prune: { unresolvedPath: 'error' }` to assert that every token path in your project is spelled out at the call, so
 the fallback can never ship unnoticed. Reach for `'warn'` first: it prints the same references, so you can see what
 `'error'` would reject.
+
+These resolve, and cost nothing:
+
+```ts
+token('colors.red.300') // a string literal
+token.value('spacing.4') // either half
+t('colors.red.300') // `import { token as t }`
+ds.token('colors.red.300') // `import * as ds`
+```
+
+Two things keep the prune inert rather than wrong, and both are reported: a file whose parsed tree carries syntax errors
+— a `.js` file using TypeScript-only syntax, or one a `parser:before` hook rewrote — and a `.vue` or `.svelte` file
+mentioning `token` anywhere, because a single-file component is stored post-transform.
+
+A template literal with an empty head bounds nothing. These are reported and keep the whole layer:
+
+```ts
+token(`${name}`) // built at runtime, with nothing to bound it
+const t = token // the binding escapes
+export { token } from 'styled-system/tokens' // re-exported
+const { token } = require('styled-system/tokens') // not statically bound
+import { token } from '@acme/ui' // a barrel Bamboo cannot classify
+```
+
+<Callout type="warning">
+  `'error'` cannot check a caller **outside** `include`, which scopes style extraction, not everything that may import —
+  a build script, a config file, or a sibling workspace package calling `token()` is invisible, and pruning against it
+  produces a `var()` with no declaration, which inherits rather than falling back. Check that `include` covers every
+  file that reaches for a token before turning this on.
+</Callout>
 
 ##### A dynamic path is bounded, not declined
 
@@ -696,45 +723,26 @@ here reads, such as one consumed by a sibling package or by css outside `include
 
 This replaces [`staticCss`](#staticcss) as the way to keep a token category alive, without emitting a rule per token.
 
-These resolve, and cost nothing:
+#### prune.propertyRegistrations
 
-```ts
-token('colors.red.300') // a string literal
-token.value('spacing.4') // either half
-t('colors.red.300') // `import { token as t }`
-ds.token('colors.red.300') // `import * as ds`
+Whether to drop the `@property` rules your utilities register for a custom property the generated css neither declares
+nor reads. On by default.
+
+A preset registers every property its utilities compose — filters, gradients, transforms, transitions — whatever you
+draw. One you register through [`global.vars`](#globalvars) is never removed.
+
+```json
+{
+  "prune": { "propertyRegistrations": false }
+}
 ```
-
-Two things keep `strict` inert rather than wrong, and both are reported: a file whose parsed tree carries syntax errors
-— a `.js` file using TypeScript-only syntax, or one a `parser:before` hook rewrote — and a `.vue` or `.svelte` file
-mentioning `token` anywhere, because a single-file component is stored post-transform.
-
-A template literal with an empty head bounds nothing. These are reported and keep the whole layer:
-
-```ts
-token(`${name}`) // built at runtime, with nothing to bound it
-token(KEY) // a constant — resolvable for extraction, not here
-const t = token // the binding escapes
-export { token } from 'styled-system/tokens' // re-exported
-const { token } = require('styled-system/tokens') // not statically bound
-import { token } from '@acme/ui' // a barrel Bamboo cannot classify
-```
-
-<Callout type="warning">
-  `strict` cannot check a caller **outside** `include`, which scopes style extraction, not everything that may import —
-  a build script, a config file, or a sibling workspace package calling `token()` is invisible, and pruning against it
-  produces a `var()` with no declaration, which inherits rather than falling back. Check that `include` covers every
-  file that reaches for a token before turning this on. `bamboo init` scaffolds `./src/**` and `./pages/**`; a React
-  Router `./app/**` directory, including `./app/root.tsx`, or plain `.ts` files under a `.tsx`-only glob are the common
-  gaps.
-</Callout>
 
 #### prune.keyframes
 
 Whether to drop `@keyframes` rules nothing in the generated css can reach.
 
-A preset declares every animation it offers and an app uses a handful. Like [`prune.tokens`](#prune), the saving scales
-with the size of your design system rather than your app, and either can be switched off without the other.
+A preset declares every animation it offers and an app uses a handful. Like [`prune.tokens`](#prunetokens), the saving
+scales with the size of your design system rather than your app, and either can be switched off without the other.
 
 ```json
 {
@@ -749,11 +757,11 @@ property that is itself reachable, or when it appears anywhere under [`include`]
 That last check is a textual scan, deliberately over-inclusive: it covers an animation name assembled at runtime or
 handed to an inline `style` rather than to Bamboo. A name matching a word in unrelated prose keeps its keyframe alive.
 
-"A custom property that is itself reachable" means one [`prune.tokens`](#prune) keeps, which includes tokens reached
-from outside the css — a `token()` call, a [`keepTokens`](#prunekeeptokens) pattern, a theme injected at runtime, a
-`global.css` export — not merely one referenced somewhere in the stylesheet. So a keyframe is dropped only when the
-declarations naming it were dropped too, and under `prune: { tokens: false }` every keyframe a declaration names is
-kept. You do not have to keep your own `outdir` inside `include` to protect your animations.
+"A custom property that is itself reachable" means one [`prune.tokens`](#prunetokens) keeps, which includes tokens
+reached from outside the css — a `token()` call, a [`keepTokens`](#prunekeeptokens) pattern, a theme injected at
+runtime, a `global.css` export — not merely one referenced somewhere in the stylesheet. So a keyframe is dropped only
+when the declarations naming it were dropped too, and under `prune: { tokens: false }` every keyframe a declaration
+names is kept. You do not have to keep your own `outdir` inside `include` to protect your animations.
 
 Each word of a value is tested against the keyframe names your theme declares, so a keyframe named after a keyword such
 as `none` or `ease` always looks referenced. The bias is intentional: keeping an unused keyframe costs bytes, dropping a
@@ -1011,8 +1019,8 @@ This is a design-system policy — "everything goes through the theme" — and t
 in the source. Decide on it early: on one otherwise-correct five-page app it reports 468 values.
 
 It is reported by the build and graded by [`validation`](#validation), against the styles your **source** produced — a
-preset's reset and your own config recipes are exempt. It was a set of TypeScript narrowings until 1.x; it now uses the
-CSS grammar to tell a keyword from a raw value, so `transitionProperty: 'color'` is no longer rejected in favour of
+preset's reset and your own config recipes are exempt. It was a set of TypeScript narrowings before 1.42.0; it now uses
+the CSS grammar to tell a keyword from a raw value, so `transitionProperty: 'color'` is no longer rejected in favour of
 `'colors'`.
 
 It is **not** what catches a misspelled token — see [`unresolvedToken`](#unresolvedtoken), which is on by default.
@@ -1023,8 +1031,8 @@ It is **not** what catches a misspelled token — see [`unresolvedToken`](#unres
 
 **Default**: `false`
 
-Only use valid CSS values for properties that do have a predefined list of values. Will throw for properties that do not
-have config tokens, such as `display`, `content`, `willChange`, etc.
+Narrow the generated types of properties with a predefined list of values, such as `display`, `position` and `overflow`,
+so any other value is a type error. The `[xxx]` escape hatch is still accepted.
 [Learn more.](/docs/concepts/writing-styles#type-safety)
 
 ### global.fontface
@@ -1197,8 +1205,8 @@ The modifiers a path can carry are stripped before it is resolved, so `accent.de
 stripped for a property drawing on `colors` — a slash stays part of the value in `font: 12px/1.5 serif`.
 
 <Callout type="info">
-  Not to be confused with [`prune.unresolvedPath`](#prune), which is about a `token()` **call** whose path the prune
-  cannot follow, usually to a token that exists. This one is about a token that does not.
+  Not to be confused with [`prune.unresolvedPath`](#pruneunresolvedpath), which is about a `token()` **call** whose path
+  the prune cannot follow, usually to a token that exists. This one is about a token that does not.
 </Callout>
 
 Under `error` the check reads the stylesheet about to be written, which the Vite builder keeps current as sources change
@@ -1232,7 +1240,7 @@ declaration and the style is absent.
 ```
 
 A value that reads a variable — `var()`, `env()`, `attr()`, `if()` — is not checked, because the grammar cannot see what
-will be substituted. In a token-backed sheet that is most declarations: across the generated stylesheets in this
+will be substituted. In a token-backed sheet that is many declarations: across the generated stylesheets in this
 repository it was 273 of 1,527. A property the grammar has never heard of is not reported either; only a value the
 grammar knows and rejects is.
 
@@ -1261,8 +1269,8 @@ src/modal.tsx
 It is reported per **call**, not per import, so importing a type such as `FlexProperties` or `ButtonVariantProps`, or a
 binding nobody calls, is fine.
 
-Like [`prune.unresolvedPath`](#prune) and extraction failures, it guards against a stylesheet missing rules that a green
-build did not mention.
+Like [`prune.unresolvedPath`](#pruneunresolvedpath) and extraction failures, it guards against a stylesheet missing
+rules that a green build did not mention.
 
 ## Other options
 

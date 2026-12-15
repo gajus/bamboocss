@@ -1,5 +1,11 @@
 # @bamboocss/logger
 
+## 1.67.6
+
+### Patch Changes
+
+- @bamboocss/types@1.67.6
+
 ## 1.67.5
 
 ### Patch Changes

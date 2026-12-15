@@ -4,6 +4,8 @@
 
 ## Why Bamboo?
 
+Because it's [very fast](https://jantimon.github.io/css-in-js-bench/).
+
 Bamboo [compiles](https://bamboocss.com/docs/guides/source-transformation) each call into shared atomic classes:
 
 ```tsx

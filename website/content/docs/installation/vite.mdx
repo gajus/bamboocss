@@ -312,9 +312,14 @@ const card = '_aZmc2nj'
 }
 ```
 
-An element carrying the compound matches the rules it matched with the atoms, in the same cascade sublayers and the same
-order, so it renders the same, whatever else it carries. Every class string the compiler writes from `css()`, patterns,
-`cx()` and recipe calls is written this way.
+An element carrying the compound gets the declarations it got with the atoms, in the same cascade sublayers, so it
+renders the same. Every class string the compiler writes from `css()`, patterns, `cx()` and recipe calls is written this
+way.
+
+Then, in each sublayer, a compound's rules are merged into one, so an element matches a rule for each sublayer and
+condition rather than one for each declaration, and the browser's style recalculation has fewer rules to match. A rule
+that also names an atom is left as it is, and so is one setting a property that its sublayer also sets under another
+condition, where the order of the two rules decides which applies.
 
 `cx()` merges classes by reading atoms, so a compound it may meet is registered with it: one handed to a component,
 exported, or joined with a class passed in. The module declaring it tells `cx()` which atoms it stands for, and `cx()`
@@ -331,8 +336,8 @@ shares as one compound and the rest of each as another, so the shared rules are 
 One reader the build cannot see: a component that takes the `className` back off an element it is handed, through
 `cloneElement` or an `asChild` slot, and joins it with its own through `cx()`. That `className` was the element's, so
 nothing registered it, and where both set one property the stylesheet's order decides between them rather than the later
-class. Joining them as text, as Radix's `Slot` does, is unaffected: a compound beside other classes matches what its
-atoms would.
+class. Joining them as text, as Radix's `Slot` does, is no different with atoms: no `cx()` merges them, and where both
+set one property under the same conditions, the stylesheet's order decides.
 
 The dev server writes atoms, which match the same rules, and so does a build with `pruneCss: false`, since compounds are
 given their rules by the pass that turns off. Set `compoundClasses: false` to write atoms in builds too. Vue, Svelte and

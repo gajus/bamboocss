@@ -847,6 +847,186 @@ describe('the stylesheet a compound is used with', () => {
   })
 })
 
+describe("a compound's rules in a sublayer", () => {
+  /** A session using each of `compounds`, whose atoms nothing names but `alone`. */
+  const sessionFor = (compounds: Record<string, string[]>, alone: string[] = []) => {
+    const session = createStaticCompilationSession()
+    for (const [name, atoms] of Object.entries(compounds)) {
+      session.compoundAtoms.set(name, atoms)
+      session.usedClasses.add(name)
+      for (const atom of atoms) session.prunableClasses.add(atom.replace(':', '\\:'))
+    }
+    for (const atom of alone) session.usedClasses.add(atom.replace(':', '\\:'))
+    return session
+  }
+  const sublayer = (rules: string) => `@layer utilities{@layer s1{${rules}}}${SENTINEL}`
+
+  test('are merged into one, where no atom an element carries shares them', () => {
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2', '_cccccc:3'] }, ['_bbbbbb:2'])
+    const css = sublayer('._aaaaaa\\:1{color:red}._bbbbbb\\:2{margin:0}._cccccc\\:3{padding:0}')
+    expect(pruneStaticCss(css, session)).toContain(
+      '@layer s1{._cmpnd01{color:red;padding:0}._bbbbbb\\:2,._cmpnd01{margin:0}}',
+    )
+  })
+
+  test('give two compounds sharing a rule each its declarations, and one rule where they share all', () => {
+    const session = sessionFor({
+      _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'],
+      _cmpnd02: ['_aaaaaa:1', '_cccccc:3'],
+      _cmpnd03: ['_aaaaaa:1', '_cccccc:3', '_dddddd:4'],
+    })
+    const css = `@layer utilities{@layer s1{._aaaaaa\\:1{color:red}._bbbbbb\\:2{margin:0}._cccccc\\:3{padding:0}}@layer s2{._dddddd\\:4{order:1}}}${SENTINEL}`
+    expect(pruneStaticCss(css, session)).toContain(
+      '@layer s1{._cmpnd01{color:red;margin:0}._cmpnd02,._cmpnd03{color:red;padding:0}}',
+    )
+  })
+
+  test('are merged in each conditional block and sublayer apart, not across them', () => {
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2', '_cccccc:3', '_dddddd:4', '_eeeeee:5'] })
+    const css =
+      `@layer utilities{@layer s1{._aaaaaa\\:1{color:red}._bbbbbb\\:2{margin:0}}` +
+      `@layer s2{@media (min-width:40em){._cccccc\\:3{padding:0}._dddddd\\:4{gap:0}}._eeeeee\\:5{order:1}}}${SENTINEL}`
+    const result = pruneStaticCss(css, session)
+    expect(result).toContain('@layer s1{._cmpnd01{color:red;margin:0}}')
+    expect(result).toContain('@layer s2{@media (min-width:40em){._cmpnd01{padding:0;gap:0}}._cmpnd01{order:1}}')
+  })
+
+  test('stay where their run sets the same property under another condition', () => {
+    // Conditions the sorter ranks alike share a sublayer, and an element can match both: the later wins.
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'] }, ['_dddddd:4'])
+    const tied = (focus: string) =>
+      sublayer(`._aaaaaa\\:1:hover{margin:0}._dddddd\\:4:focus{${focus}}._bbbbbb\\:2:hover{color:red}`)
+    expect(pruneStaticCss(tied('color:blue'), session)).toContain(
+      '._cmpnd01:hover{margin:0}._dddddd\\:4:focus{color:blue}._cmpnd01:hover{color:red}',
+    )
+    // Nothing else there sets the property, so nothing can tell the order.
+    expect(pruneStaticCss(tied('outline:0'), session)).toContain(
+      '._cmpnd01:hover{margin:0;color:red}._dddddd\\:4:focus{outline:0}',
+    )
+  })
+
+  // The prune keeps a selector naming a class beside an atom, `.dark ._atom`, so these name only
+  // compounds, as a copy of a pruned sheet does.
+  test('read a condition off the classes beside the compound, so nested themes keep their order', () => {
+    // Inside a `.light` region inside a `.dark` one, both rules apply, and the later wins.
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2', '_cccccc:3'] })
+    const css = sublayer('.dark ._cmpnd01{background:black}.light ._cmpnd01{color:black}.dark ._cmpnd01{color:white}')
+    expect(pruneStaticCss(css, session)).toContain(
+      '.dark ._cmpnd01{background:black}.light ._cmpnd01{color:black}.dark ._cmpnd01{color:white}',
+    )
+    expect(pruneStaticCss(css.replace('.light', '.dark'), session)).toContain(
+      '.dark ._cmpnd01{background:black;color:black;color:white}',
+    )
+  })
+
+  test('read the spellings one atom writes for its condition as one', () => {
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'], _cmpnd02: ['_cccccc:3'] })
+    const css = sublayer(
+      '.dark ._cmpnd01,[data-theme=dark] ._cmpnd01{color:white}' +
+        '.dark ._cmpnd02,[data-theme=dark] ._cmpnd02{color:gray}' +
+        '.dark ._cmpnd01,[data-theme=dark] ._cmpnd01{background:black}',
+    )
+    expect(pruneStaticCss(css, session)).toContain(
+      '.dark ._cmpnd01,[data-theme=dark] ._cmpnd01{color:white;background:black}' +
+        '.dark ._cmpnd02,[data-theme=dark] ._cmpnd02{color:gray}',
+    )
+  })
+
+  test('read a condition per class, in a rule the optimizer merged from two', () => {
+    // An element carrying both compounds, hovered and active, takes the later `color`.
+    const session = sessionFor({
+      _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'],
+      _cmpnd02: ['_cccccc:3'],
+      _cmpnd03: ['_dddddd:4'],
+      _cmpnd04: ['_eeeeee:5'],
+    })
+    const css = sublayer(
+      '._aaaaaa\\:1:hover{margin:0}' +
+        '._cccccc\\:3[data-active],._eeeeee\\:5:hover{color:blue}' +
+        '._bbbbbb\\:2:hover,._dddddd\\:4[data-active]{color:red}',
+    )
+    expect(pruneStaticCss(css, session)).toContain(
+      '._cmpnd01:hover{margin:0}._cmpnd02[data-active],._cmpnd04:hover{color:blue}' +
+        '._cmpnd01:hover,._cmpnd03[data-active]{color:red}',
+    )
+  })
+
+  test('stay where they hold an important declaration, which resolves by source order', () => {
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'] })
+    const css = sublayer('._aaaaaa\\:1{padding:0!important}._bbbbbb\\:2{padding-top:4px!important}')
+    expect(pruneStaticCss(css, session)).toContain('._cmpnd01{padding:0!important}._cmpnd01{padding-top:4px!important}')
+  })
+
+  test('stay as they are outside the sublayers of the utilities, and in a pass that prunes nothing', () => {
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'] })
+    const css = `@layer utilities{._aaaaaa\\:1{color:red}._bbbbbb\\:2{margin:0}}@layer base{@layer s1{._aaaaaa\\:1{gap:0}._bbbbbb\\:2{order:1}}}${SENTINEL}`
+    const result = pruneStaticCss(css, session)
+    expect(result).toContain('@layer utilities{._cmpnd01{color:red}._cmpnd01{margin:0}}')
+    expect(result).toContain('._aaaaaa\\:1,._cmpnd01{gap:0}._bbbbbb\\:2,._cmpnd01{order:1}')
+    expect(
+      pruneStaticCss(sublayer('._aaaaaa\\:1{color:red}._bbbbbb\\:2{margin:0}'), session, { prune: false }),
+    ).toContain('._aaaaaa\\:1,._cmpnd01{color:red}._bbbbbb\\:2,._cmpnd01{margin:0}')
+  })
+
+  test('are merged once: a copy of the sheet pruned again comes back the same', () => {
+    const session = sessionFor(
+      { _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2', '_eeeeee:5'], _cmpnd02: ['_aaaaaa:1', '_cccccc:3', '_eeeeee:5'] },
+      ['_dddddd:4'],
+    )
+    const css = sublayer(
+      '._aaaaaa\\:1:hover{margin:0}._dddddd\\:4:focus{margin:1px}._bbbbbb\\:2:hover{color:red}' +
+        '._cccccc\\:3:hover{padding:2px}._eeeeee\\:5:hover{gap:0}',
+    )
+    const required = new Set(['_cmpnd01', '_cmpnd02', '_dddddd\\:4'])
+    const once = pruneStaticCss(css, session, { requiredClasses: required })
+    expect(once).toContain(
+      '._cmpnd01:hover,._cmpnd02:hover{margin:0}._dddddd\\:4:focus{margin:1px}' +
+        '._cmpnd01:hover{color:red;gap:0}._cmpnd02:hover{padding:2px;gap:0}}',
+    )
+    expect(pruneStaticCss(once, session, { requiredClasses: required })).toBe(once)
+  })
+
+  test('give an element carrying a compound what its atoms gave it, in the cascade', () => {
+    const { compounds, fixture, folded } = foldCompound(
+      // Two objects writing `[data-active]` and `[data-open]` in opposite orders share a sublayer
+      // between them, where each rule is placed to suit both.
+      `const card = css({
+         color: 'red', fontWeight: 'bold', textAlign: 'center',
+         '&[data-active]': { color: 'blue', fontWeight: 'normal', textDecoration: 'underline' },
+         '&[data-open]': { color: 'green', fontStyle: 'italic', letterSpacing: 'wide' },
+         _hover: { color: 'blue', fontWeight: 'normal' }, md: { color: 'green', fontSize: 'lg' },
+       })
+       const flipped = css({ '&[data-open]': { color: 'purple', textTransform: 'uppercase' }, '&[data-active]': { color: 'gray', textAlign: 'left' } })
+       export const A = ({ on, big }) => <>
+         <li className={card} />
+         <p className={flipped} />
+         <div className={cx(
+           css({ display: 'flex', color: 'black', fontWeight: 'bold', _focus: { outline: 'none', color: 'red' } }),
+           on && css({ color: 'red', fontStyle: 'italic', _dark: { color: 'white', fontWeight: 'bold' } }),
+           big && css({ fontSize: 'xl', lineHeight: '2', md: { fontSize: '2xl', lineHeight: '3' } }),
+         )} />
+       </>`,
+    )
+    const sheet = fixture.getStyleSetCss() + SENTINEL
+    const session = createStaticCompilationSession()
+    for (const [name, atoms] of compounds) {
+      session.compoundAtoms.set(name, atoms)
+      for (const atom of atoms) session.prunableClasses.add(atom)
+    }
+    const written = folded.flatMap((entry) => entry.classNames)
+    for (const string of written) for (const name of string.split(' ')) session.usedClasses.add(name)
+    const pruned = pruneStaticCss(sheet, session)
+    // Something merged: a rule for one compound alone sets two properties.
+    expect(pruned).toMatch(/\._[\w-]{7}[^{},]*\{[^{}]*;[^{}]*;[^{}]*\}/)
+
+    for (const string of written) {
+      const names = new Set(string.split(' ').filter(Boolean))
+      const atoms = new Set([...names].flatMap((name) => compounds.get(name) ?? [name]).map(bare))
+      expect(matched(pruned, names), string).toEqual(matched(sheet, atoms))
+    }
+  })
+})
+
 describe('the per-chunk split, with a compound', () => {
   test('holds a compound whose rules share a sublayer with a class on the same element', () => {
     const session = createStaticCompilationSession()

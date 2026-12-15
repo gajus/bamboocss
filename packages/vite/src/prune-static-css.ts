@@ -144,6 +144,180 @@ const aliasCompoundClasses = (
 }
 
 /**
+ * Merge the rules a compound was given in each sublayer of the utilities into one. @see aliasCompoundClasses
+ *
+ * Aliasing gives a compound a selector in every rule of its atoms, so an element carrying it
+ * matched a rule for each declaration, and Chromium's style recalculation pays for every rule an
+ * element matches. Merged, an element of css-in-js-bench's tabs case matched 4.5 rules on average
+ * instead of 10.7 in React, and 7.5 in Solid, whose registrations keep more atoms, and a tab
+ * switch's style recalculation took 11% less in React and 8% less in Solid. A page styled mostly
+ * by base and prose rules, such as a documentation site, gained nothing measurable.
+ *
+ * A rule naming an atom stays as it is: an element may carry the atom, which needs the rule, and
+ * the compound's own copy would write the declaration twice. Merging those as well grew a
+ * documentation site's sheet 9%. The prune keeps a selector naming a class beside an atom whole,
+ * `.dark ._atom`, so a rule holding one stays too. Two compounds sharing a rule each take its
+ * declarations into their own, unless they share every rule they merge, when they share the
+ * merged one too.
+ *
+ * Two rules of one sublayer resolve against each other by source order only where an element
+ * matches both and both set one property. The compiler and the runtime `cx` never write two classes
+ * setting a property under one condition on one element, and two that something else writes, as a
+ * component joining class strings as text, are left to the order the sheet gives them. But
+ * conditions the sorter ranks alike share a sublayer (`orderTiedSublayers`), where two can both
+ * apply, so a rule setting a property its run also sets under another condition stays where it is.
+ * A condition is read off the selectors naming a class, the class written `&`: `.dark &` and
+ * `[data-theme=dark] &`, which one atom writes together, are one, and `.light &` is another.
+ * Important declarations share one sublayer whatever their property's priority, where a shorthand
+ * and its longhand also resolve by source order, so a rule holding one stays as it is too.
+ *
+ * Within a sublayer, and within each conditional block in it: a run of rules, between two blocks.
+ * A rule that stays is left as it was, and a merged rule is the only one its selectors have in the
+ * run, so pruning the sheet again, as a framework copying it into another output does, merges
+ * nothing more.
+ */
+const mergeCompoundRules = (root: postcss.Root, layer: string, compounds: ReadonlySet<string>) => {
+  const sublayers: postcss.AtRule[] = []
+  root.walkAtRules('layer', (atRule) => {
+    const parent = atRule.parent as postcss.AtRule | undefined
+    if (atRule.nodes && parent?.type === 'atrule' && parent.name === 'layer' && parent.params === layer) {
+      sublayers.push(atRule)
+    }
+  })
+  const visit = (container: postcss.Container) => {
+    const edits: RunEdits = { before: new Map(), removed: new Set() }
+    let run: postcss.Rule[] = []
+    const merge = () => {
+      if (run.length > 1) mergeRun(run, compounds, edits)
+      run = []
+    }
+    for (const node of container.nodes ?? []) {
+      if (node.type === 'rule') {
+        run.push(node)
+        continue
+      }
+      merge()
+      if (node.type === 'atrule' && node.nodes) visit(node)
+    }
+    merge()
+    if (!edits.before.size) return
+    // Written once: inserting and removing a rule at a time shifts every rule after it.
+    const nodes: postcss.ChildNode[] = []
+    for (const node of container.nodes!) {
+      const merged = edits.before.get(node)
+      if (merged) nodes.push(...merged)
+      if (!edits.removed.has(node)) nodes.push(node)
+    }
+    container.removeAll()
+    container.append(nodes)
+  }
+  for (const sublayer of sublayers) visit(sublayer)
+}
+
+/** The rules a container gains before each of its rules, and the rules it loses. */
+interface RunEdits {
+  before: Map<postcss.ChildNode, postcss.Rule[]>
+  removed: Set<postcss.ChildNode>
+}
+
+/** One run of rules of a sublayer, merged where it can be. @see mergeCompoundRules */
+const mergeRun = (rules: readonly postcss.Rule[], compounds: ReadonlySet<string>, edits: RunEdits) => {
+  // A rule holding rules reads its selector into theirs.
+  if (rules.some((rule) => rule.nodes.some((node) => node.type !== 'decl' && node.type !== 'comment'))) return
+
+  const read = rules.map((rule) => {
+    const declarations = rule.nodes.filter((node): node is postcss.Declaration => node.type === 'decl')
+    let atom = false
+    const templates = new Set<string>()
+    // A list is split where it holds one, as `:is(a, b)` keeps its comma.
+    const selectors = [...new Set(rule.selector.includes(',') ? rule.selectors : [rule.selector.trim()])].map(
+      (selector) => {
+        const own: string[] = []
+        const template = selector.replace(CLASS_TOKEN, (token, name: string) => {
+          const className = bare(name)
+          // An atom's name holds a colon, which is how the runtime `cx` tells one from a class
+          // written by hand. Any other class is part of the condition, as `.dark` is.
+          if (!compounds.has(className) && !className.includes(':')) return token
+          if (!compounds.has(className)) atom = true
+          if (!own.includes(className)) own.push(className)
+          return '&'
+        })
+        templates.add(template)
+        return { selector, own, template, compound: own.length === 1 && compounds.has(own[0]!) ? own[0] : undefined }
+      },
+    )
+    /** For each class the rule is for, a compound's or an atom's, what its selectors ask of an element. */
+    let conditions = [...templates]
+    if (conditions.length > 1) {
+      const byClass = new Map<string, Set<string>>()
+      for (const { own, template } of selectors) {
+        for (const className of own.length ? own : ['']) {
+          const set = byClass.get(className) ?? byClass.set(className, new Set()).get(className)!
+          set.add(template)
+        }
+      }
+      conditions = [...byClass.values()].map((set) => [...set].sort().join('\0'))
+    }
+    return {
+      rule,
+      selectors,
+      properties: new Set(declarations.map((declaration) => declaration.prop.toLowerCase())),
+      conditions,
+      movable: !atom && !declarations.some((declaration) => declaration.important),
+    }
+  })
+
+  // The conditions each property is set under in the run.
+  const setUnder = new Map<string, Set<string>>()
+  for (const { properties, conditions } of read) {
+    for (const property of properties) {
+      const set = setUnder.get(property) ?? setUnder.set(property, new Set()).get(property)!
+      for (const condition of conditions) set.add(condition)
+    }
+  }
+  /** The rules each selector naming one compound would be merged from, by index. */
+  const from = new Map<string, number[]>()
+  read.forEach(({ selectors, properties, movable }, index) => {
+    if (!movable || [...properties].some((property) => setUnder.get(property)!.size > 1)) return
+    for (const { selector, compound } of selectors) {
+      if (!compound) continue
+      const indices = from.get(selector) ?? from.set(selector, []).get(selector)!
+      indices.push(index)
+    }
+  })
+
+  // One rule for the selectors merged from the same rules, before the first of them.
+  const merged = new Map<string, { indices: number[]; selectors: string[] }>()
+  for (const [selector, indices] of from) {
+    if (indices.length < 2) continue
+    const key = indices.join(',')
+    const group = merged.get(key) ?? merged.set(key, { indices, selectors: [] }).get(key)!
+    group.selectors.push(selector)
+  }
+  if (!merged.size) return
+
+  // What leaves each rule: a selector stays in any rule it was not merged from, as one naming an atom.
+  const moved = new Map<number, Set<string>>()
+  for (const { indices, selectors } of merged.values()) {
+    const into = postcss.rule({ selector: selectors.join(',') })
+    for (const index of indices) {
+      into.append(read[index]!.rule.nodes.map((node) => node.clone()))
+      const leaving = moved.get(index) ?? moved.set(index, new Set()).get(index)!
+      for (const selector of selectors) leaving.add(selector)
+    }
+    const first = read[indices[0]!]!.rule
+    const before = edits.before.get(first) ?? edits.before.set(first, []).get(first)!
+    before.push(into)
+  }
+  for (const [index, leaving] of moved) {
+    const { rule, selectors } = read[index]!
+    const kept = selectors.filter(({ selector }) => !leaving.has(selector))
+    if (kept.length) rule.selectors = kept.map(({ selector }) => selector)
+    else edits.removed.add(rule)
+  }
+}
+
+/**
  * Writes a sublayer of the utilities that a minifier folded into the layer's name,
  * `@layer utilities.s010-c0-p3000{…}`, back as the blocks it stands for,
  * `@layer utilities{@layer s010-c0-p3000{…}}`, which pruning and splitting read. The browser reads
@@ -448,5 +622,10 @@ export const pruneStaticCss = (
     )
   }
 
+  // Last, as it moves rules: everything above reads which rules there are, not where they sit. A
+  // pass that prunes nothing leaves the sheet as written, and one without compounds has none to merge.
+  if (prune && session.compoundAtoms.size) {
+    mergeCompoundRules(root, session.utilityLayer, new Set([...session.compoundAtoms.keys()].map(bare)))
+  }
   return root.toString()
 }

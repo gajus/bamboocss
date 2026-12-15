@@ -40,6 +40,31 @@ for (let index = 0; index < 400; index++) {
 }
 const compoundedRequired = new Set(compounded.usedClasses)
 
+/**
+ * The same sheet with its utilities in sublayers, as every build writes them, 100 atoms to each, so
+ * each compound's five share one: there the prune merges a compound's rules into one. The sheet
+ * above has no sublayer, and merges nothing.
+ */
+const LAYERED =
+  `@layer reset, base, tokens, utilities;` +
+  `@layer utilities{${Array.from(
+    { length: ATOMS / 100 },
+    (_, layer) =>
+      `@layer s${layer}{${atoms
+        .slice(layer * 100, layer * 100 + 100)
+        .map((atom) => `.${esc(atom)}{width:${atom.slice(3, -3)}px}`)
+        .join('')}}`,
+  ).join('')}}` +
+  `:root{--made-with-bamboo:🌱}`
+// A merge that stopped happening would leave the case timing a prune under another name.
+if (
+  !/\._cmp\d{4}\{(?:[^{};]+;){4}[^{};]+\}/.test(
+    pruneStaticCss(LAYERED, compounded, { requiredClasses: compoundedRequired }),
+  )
+) {
+  throw new Error('Expected a compound of five atoms in one sublayer to have one rule.')
+}
+
 const generate = bamboocssCssEarly({ session, pruneCss: true }).generateBundle as {
   handler: (this: unknown, outputOptions: object, bundle: object, isWrite: boolean) => Promise<void>
 }
@@ -178,6 +203,14 @@ describe('early output pass, 3,000 atoms', () => {
     'prune, the used atoms reached through 400 compounds',
     () => {
       pruneStaticCss(SHEET, compounded, { requiredClasses: compoundedRequired })
+    },
+    benchOptions,
+  )
+
+  bench(
+    'prune, the same in sublayers, where they merge',
+    () => {
+      pruneStaticCss(LAYERED, compounded, { requiredClasses: compoundedRequired })
     },
     benchOptions,
   )

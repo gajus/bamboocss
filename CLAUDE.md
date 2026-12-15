@@ -127,16 +127,22 @@ own `styled-system` answers wrong.
 (`compound-class.ts`) and reports it in `FoldResult.compounds`; `pruneStaticCss` adds it beside every selector of its
 atoms before pruning, so it matches the same rules in the same sublayers and order. A selector naming an atom twice gets
 `:is(.atom,.compound…)` at each place, with the atom left out where no element carries it: the prune keeps a selector
-naming several classes whole, so that `:is()` is the only place such an atom can go. The runtime `cx` merges by reading
-atoms, so a compound it may meet is registered with it: the module writing it calls `cxCompound` (served from
-`virtual:bamboo/compiled`, written by `generateCxRuntime`) before anything else runs, `cx` merges it as its atoms and
-writes it back whole where none was overridden, and its atoms keep rules of their own (`FoldResult.mergeable`). The
-native analysis tracks styles read only by intrinsic elements and unread local constants (`FoldAnalysis.sinks`,
-`packages/native-extractor/src/fold/sink.rs`). It also identifies local component bodies whose callers would all
-disappear (`FoldAnalysis.inlinedRoots`). The fold ignores those bodies' joins only after applying every proposed inline.
-A surviving join elsewhere can still require the same compound. The dev server, and a build with `pruneCss: false`,
-write atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each compounded string against its atoms with the
-cascade oracle, and the runtime merge against merging the atoms.
+naming several classes whole, so that `:is()` is the only place such an atom can go. Last, in each run of rules of a
+utilities sublayer, a compound's rules are merged into one at the first of them (`mergeCompoundRules`), so an element
+matches a rule per sublayer and condition rather than per declaration. A rule naming an atom stays, as does one holding
+`!important` or setting a property its run also sets under another condition, read per class off the selectors with each
+atom or compound written `&`: `.dark &` and `[data-theme=dark] &` written by one atom are one condition, `.light &`
+another. The prune keeps `.dark ._atom` whole, so a rule with a class beside its atom never merges today. A rule that
+stays is untouched, so a sheet pruned twice comes out as once; the cascade oracle in `compound-classes.test.ts` checks a
+tied sublayer. The runtime `cx` merges by reading atoms, so a compound it may meet is registered with it: the module
+writing it calls `cxCompound` (served from `virtual:bamboo/compiled`, written by `generateCxRuntime`) before anything
+else runs, `cx` merges it as its atoms and writes it back whole where none was overridden, and its atoms keep rules of
+their own (`FoldResult.mergeable`). The native analysis tracks styles read only by intrinsic elements and unread local
+constants (`FoldAnalysis.sinks`, `packages/native-extractor/src/fold/sink.rs`). It also identifies local component
+bodies whose callers would all disappear (`FoldAnalysis.inlinedRoots`). The fold ignores those bodies' joins only after
+applying every proposed inline. A surviving join elsewhere can still require the same compound. The dev server, and a
+build with `pruneCss: false`, write atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each compounded
+string against its atoms with the cascade oracle, and the runtime merge against merging the atoms.
 
 **A local style object can be read one property at a time.** For `const styles = { card: css(…), row: stack(…) }`, the
 native fold follows `styles.card` and `styles['row']` like separate bindings in a production build, naming a numeric key

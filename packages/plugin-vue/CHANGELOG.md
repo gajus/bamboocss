@@ -1,5 +1,11 @@
 # @bamboocss/plugin-vue
 
+## 1.67.7
+
+### Patch Changes
+
+- @bamboocss/types@1.67.7
+
 ## 1.67.6
 
 ### Patch Changes

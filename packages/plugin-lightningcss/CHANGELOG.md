@@ -1,5 +1,12 @@
 # @bamboocss/plugin-lightningcss
 
+## 1.67.8
+
+### Patch Changes
+
+- @bamboocss/logger@1.67.8
+- @bamboocss/types@1.67.8
+
 ## 1.67.7
 
 ### Patch Changes

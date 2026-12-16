@@ -1,5 +1,15 @@
 # @bamboocss/config
 
+## 1.67.8
+
+### Patch Changes
+
+- @bamboocss/logger@1.67.8
+- @bamboocss/preset-bamboo@1.67.8
+- @bamboocss/preset-base@1.67.8
+- @bamboocss/shared@1.67.8
+- @bamboocss/types@1.67.8
+
 ## 1.67.7
 
 ### Patch Changes

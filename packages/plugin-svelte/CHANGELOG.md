@@ -1,5 +1,11 @@
 # @bamboocss/plugin-svelte
 
+## 1.67.8
+
+### Patch Changes
+
+- @bamboocss/types@1.67.8
+
 ## 1.67.7
 
 ### Patch Changes

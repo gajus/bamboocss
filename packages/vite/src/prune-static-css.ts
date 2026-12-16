@@ -13,29 +13,168 @@ const CLASS_TOKEN = /\.((?:\\.|[\w-]|\P{ASCII})+)/gu
 
 /** What stands for a class in a selector while it is parsed, for the text to replace it once written. */
 const SLOT = '__bamboo_compound_slot__'
+const SLOTS = new RegExp(`\\.${SLOT}(\\d+)`, 'g')
+
+/** `text` with each slot in it written as `write` gives that slot. */
+const fillSlots = (text: string, write: (slot: number) => string) =>
+  text.replace(SLOTS, (_, slot: string) => write(Number(slot)))
+
+/**
+ * What a rule's selectors are joined with: as postcss joins them, the first comma in the selector and
+ * the space after it, for a rule of one, and what stands between the first two for a rule of several.
+ * The first comma can be inside a list, `:is(:hover, :focus)`, and in a rule pruned once it can be
+ * inside one the first pass wrote, `:is(.atom,.compound)`, which would join it differently a second time.
+ */
+const separatorOf = (rule: postcss.Rule, selectors: readonly string[]) => {
+  const [first, second] = selectors
+  if (second === undefined) return /,\s*/.exec(rule.selector)?.[0] ?? `,${rule.raw('between', 'beforeOpen')}`
+  const start = rule.selector.indexOf(first!) + first!.length
+  return rule.selector.slice(start, rule.selector.indexOf(second, start))
+}
+
+/**
+ * Pseudo-classes matching the element they are written on: what the last compound of their argument
+ * names is on it too.
+ */
+const SAME_ELEMENT = new Set([':is', ':where', ':not', ':matches', ':-webkit-any', ':-moz-any'])
+
+/**
+ * Pseudo-classes that can match an element because what they name does not, so that one naming a
+ * compound can match where the atom's own selector would not. @see aliasCompoundClasses
+ */
+const INVERTING = new Set([':not', ':nth-child', ':nth-last-child'])
+const INVERTS = /:(?:not|nth-(?:last-)?child)\(/i
+
+/** Pseudo-classes a list of classes is written in, which a compound can join. */
+const LISTS = new Set([':is', ':where'])
+
+/**
+ * The most alternatives, an atom and its compounds, a selector naming the atom on two elements is
+ * written once for. @see aliasCompoundClasses
+ */
+const MAX_SPREAD = 32
+
+/** A place a selector names an atom. @see aliasCompoundClasses */
+interface Slot {
+  /** The atom, escape-free, and as the selector spells it. */
+  atom: string
+  spelled: string
+  node: selectorParser.ClassName
+  /** The element it is on, as a key two places on one element share: `''` for the one the selector matches. */
+  element: string
+  /**
+   * Under no pseudo-class that is `INVERTING`, so an element carrying the atom matches what one
+   * without it does, and more.
+   */
+  monotone: boolean
+  /** Under none either that takes more than one selector: the selector matches no element without the atom. */
+  required: boolean
+  /** An `:is()` or `:where()` around it alone, as core writes around `&` beside a combinator. */
+  wrapper?: selectorParser.Pseudo
+  /** An `:is()` or `:where()` naming it among other classes, as an earlier pass wrote it with its compounds. */
+  list?: selectorParser.Pseudo
+}
+
+/** The element `node`, of a selector parsed alone, is on. @see Slot */
+const elementOf = (node: selectorParser.Node, ids: Map<selectorParser.Container, number>): string => {
+  const within = node.parent!
+  let compound = 0
+  let last = true
+  let reached = false
+  for (const each of within.nodes) {
+    if (each === node) reached = true
+    else if (!selectorParser.isCombinator(each)) continue
+    else if (reached) {
+      last = false
+      break
+    } else compound++
+  }
+  const outer = within.parent
+  if (selectorParser.isRoot(outer)) return last ? '' : String(compound)
+  if (selectorParser.isPseudo(outer) && last && SAME_ELEMENT.has(outer.value.toLowerCase()))
+    return elementOf(outer, ids)
+  const id = ids.get(within) ?? ids.set(within, ids.size).get(within)!
+  return `${id}.${compound}`
+}
+
+/** How the selector's match depends on `node`. @see Slot */
+const standingOf = (node: selectorParser.Node): Pick<Slot, 'monotone' | 'required'> => {
+  let required = true
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (!selectorParser.isPseudo(parent)) continue
+    if (INVERTING.has(parent.value.toLowerCase())) return { monotone: false, required: false }
+    if (parent.nodes.length > 1) required = false
+  }
+  return { monotone: true, required }
+}
+
+/** The `:is()` or `:where()` holding `node` alone, or among classes naming no other atom. @see Slot */
+const holderOf = (
+  node: selectorParser.ClassName,
+  isAtom: (name: string) => boolean,
+): Pick<Slot, 'wrapper' | 'list'> => {
+  const argument = node.parent!
+  const pseudo = argument.parent
+  if (argument.nodes.length !== 1 || !selectorParser.isPseudo(pseudo) || !LISTS.has(pseudo.value.toLowerCase())) {
+    return {}
+  }
+  const classes = pseudo.nodes.map((each) =>
+    each.nodes.length === 1 && selectorParser.isClassName(each.nodes[0]) ? each.nodes[0] : undefined,
+  )
+  if (classes.some((each) => !each)) return {}
+  if (classes.length === 1) return { wrapper: pseudo }
+  return classes.filter((each) => isAtom(bare(each!.toString().trim().slice(1)))).length === 1 ? { list: pseudo } : {}
+}
 
 /**
  * Give each compound class in `used` every rule its atoms have. @see compound-class.ts
  *
- * Each selector naming one of its atoms once gets a sibling naming the compound in its place, in
- * the same rule: so in the same sublayer and at the same place in it, where an element carrying the
- * compound matches exactly what one carrying the atoms did. A selector naming such an atom more
- * than once — a condition such as `& + &` — names it as `:is(.atom, .compound, …)` at each place
- * instead, since a sibling the compound replaced everywhere would ask that the other element
- * carry this compound too, where it could carry the atom any way at all. `:is()` takes the
- * specificity of a class, which is the atom's.
+ * A selector naming one of its atoms gets a sibling for each compound, in the same rule, naming the
+ * compound wherever the selector names the atom: so in the same sublayer and at the same place in
+ * it, where an element carrying the compound matches exactly what one carrying the atom did, and as
+ * strongly. That holds wherever every place it names the atom is on one element: named once, twice as
+ * `&&` writes it to raise its specificity, inside the `:is()` core writes around `&` beside a
+ * combinator, or on an ancestor, `&& > *`. Under a `:not()` or `:nth-child(… of)`, which can match an
+ * element for what it does not carry, it holds only beside a place the selector requires the atom:
+ * `.atom:not(.atom.x)` gets siblings, while `.x:not(.atom)` names them all, `.x:not(:is(.atom,…))`, as
+ * `.x:not(.compound)` would match an element carrying another compound of the atom.
+ *
+ * A selector naming the atom on two elements, `& + &`, cannot have one: a sibling would ask that the
+ * other element carry this compound too, where it could carry the atom any way at all. It is written
+ * once for each alternative at the element it matches, the atom and then each compound, and names
+ * them all at the other element, `:is(.atom,.compound,…)`, inside the `:is()` core wrote there where it
+ * wrote one. `:is()` takes the specificity of a class, which is the atom's. What that writes grows
+ * with the square of the alternatives, so past `MAX_SPREAD` of them it names them all at each element,
+ * the one it matches too: 40 rules of 64 alternatives came to 1.9 MB, which Chrome took 6.1 ms to
+ * parse, and one rule of 300, as many as one atom in a hundred of a production app's sheet has, would
+ * come to 1 MB.
+ *
+ * So no `:is()` of several classes stands where a sibling can, nor, but past that bound or under a
+ * `:not()`, at the element a selector matches. Chrome files a selector under a class of the element
+ * it matches and rules one out by the classes of that element's ancestors, reads neither off an
+ * `:is()` of several, and checks a selector it can do neither for against every element at every
+ * style recalculation, at a cost that grows with the alternatives listed. On a page of 2,300
+ * elements none of which carried the classes, 400 rules of each shape core writes for `&&`, `_dark`
+ * with `&&`, `& + &`, `&:not(& + &)` and `&& > *` added 24–69 ms to each recalculation written with
+ * such lists, and at most 2.3 ms written as here; 40 rules of `& + &` listing 8 alternatives at the
+ * element matched added 4.1 ms, and 33 ms listing 64. Written as here, the 345 selectors of a
+ * production app's sheet naming an atom in more than one place took its home page's recalculation
+ * from 22.3 ms to 5.1 ms, every computed style the same. An `:is()` of one class, as core writes, is
+ * filed by that class.
  *
  * Every rule naming an atom, in whatever layer: the compound stands for the atom wherever it is named.
  *
- * An atom `unwritten` says no element carries is left out of the `:is()` naming it, and an `:is()`
- * left naming one compound is written as that class: an alternative nothing matches changes no
- * match wherever it stands, even under `:not()`. That is the one place pruning can reach such an
- * atom, as the selector names other classes. A sibling keeps it, for the prune to judge.
+ * An atom `unwritten` says no element carries is left out of every list naming it, and a list left
+ * naming one compound is written as that class: an alternative nothing matches changes no match
+ * wherever it stands, even under `:not()`. A selector naming it in several places on one element is
+ * dropped for the same reason, beside its siblings, since the prune keeps whole a selector naming
+ * another class beside it, `.atom.dark.atom.dark`. One naming it once is left for the prune to judge.
  *
  * A sheet can be given its compounds twice: a framework copies one environment's pruned sheet into
  * another, whose output pass prunes the copy again. The atoms the first pass dropped are gone from
  * the copy, and the compounds it gave rules have them still, so a selector already in a rule is not
- * added again, and a compound the sheet already names is told apart (`given`).
+ * added again, a list naming the atom with its compounds is added to rather than put inside another,
+ * and a compound the sheet already names is told apart (`given`).
  *
  * Returns the atoms each compound found a rule for, and the compounds the sheet named already.
  */
@@ -63,6 +202,105 @@ const aliasCompoundClasses = (
     }
   }
   if (!byAtom.size) return { found, given }
+  const isAtom = (name: string) => byAtom.has(name)
+
+  /**
+   * What a selector the parser reads is written as: whether it stays, and what is written beside it.
+   * Nothing for one naming no atom of a compound in use.
+   */
+  const aliasParsed = (rule: postcss.Rule, selector: string) => {
+    const slots: Slot[] = []
+    /** The places each alternative is written into, by index. */
+    const spread = new Set<number>()
+    let text: string
+    try {
+      text = selectorParser((parsed) => {
+        const ids = new Map<selectorParser.Container, number>()
+        parsed.walkClasses((node) => {
+          const spelled = node.toString().trim()
+          const atom = bare(spelled.slice(1))
+          if (!byAtom.has(atom)) return
+          const { monotone, required } = standingOf(node)
+          const { wrapper, list } = holderOf(node, isAtom)
+          slots.push({ atom, spelled, node, element: elementOf(node, ids), monotone, required, wrapper, list })
+        })
+        if (!slots.length) return
+        // Every place naming the atom on the element the selector matches, or every place where all
+        // are on one element, written once for each alternative. Only where that matches what the
+        // atom's selector matches for an element carrying any of them: where an element carrying the
+        // atom matches no less than one without it, or the selector requires it. Not where another
+        // element would list more alternatives than the selector can be written once for.
+        const [{ atom }] = slots
+        if (slots.every((slot) => slot.atom === atom)) {
+          const plain = slots.filter((slot) => !slot.list)
+          const subject = plain.filter((slot) => slot.element === '')
+          const group = subject.length
+            ? subject
+            : plain.length === slots.length && new Set(plain.map((slot) => slot.element)).size === 1
+              ? plain
+              : []
+          const exact = group.every((slot) => slot.monotone) || group.some((slot) => slot.required)
+          const bounded = group.length === slots.length || byAtom.get(atom)!.length < MAX_SPREAD
+          if (group.length && exact && bounded) for (const slot of group) spread.add(slots.indexOf(slot))
+        }
+        slots.forEach((slot, index) => {
+          const holder = spread.has(index) ? undefined : (slot.list ?? slot.wrapper)
+          if (holder) holder.replaceWith(selectorParser.className({ value: `${SLOT}${index}` }))
+          else slot.node.value = `${SLOT}${index}`
+        })
+      }).processSync(selector)
+    } catch {
+      // An authored selector the parser cannot read names no atom of the compiler's.
+      return undefined
+    }
+    if (!slots.length) return undefined
+
+    for (const { atom } of slots) for (const name of byAtom.get(atom)!) found.get(name)!.add(atom)
+    const carried = new Map<string, boolean>()
+    const carries = (atom: string) => {
+      let known = carried.get(atom)
+      if (known === undefined) {
+        known = !unwritten?.(rule, atom)
+        if (!known) session.prunedClasses.add(atom)
+        carried.set(atom, known)
+      }
+      return known
+    }
+    const [{ atom }] = slots
+    if (spread.size === slots.length) {
+      return {
+        keep: slots.length === 1 || carries(atom),
+        selectors: byAtom.get(atom)!.map((name) => fillSlots(text, () => `.${name}`)),
+      }
+    }
+    // Every alternative at once, at a place not written once for each.
+    const lists = slots.map((slot, index) => {
+      if (spread.has(index)) return ''
+      const names = byAtom.get(slot.atom)!.map((name) => `.${name}`)
+      const withAtom = carries(slot.atom)
+      let alternatives = withAtom ? [slot.spelled, ...names] : names
+      if (slot.list) {
+        alternatives = slot.list.nodes
+          .map((each) => each.toString().trim())
+          .filter((each) => withAtom || bare(each.slice(1)) !== slot.atom)
+        for (const name of names) if (!alternatives.includes(name)) alternatives.push(name)
+      }
+      const holder = slot.list ?? slot.wrapper
+      if (holder && (alternatives.length > 1 || holder.value.toLowerCase() !== ':is')) {
+        return `${holder.value}(${alternatives.join(',')})`
+      }
+      return alternatives.length === 1 ? alternatives[0]! : `:is(${alternatives.join(',')})`
+    })
+    const choices = spread.size ? [...(carries(atom) ? [''] : []), ...byAtom.get(atom)!] : ['']
+    return {
+      keep: false,
+      selectors: choices.map((choice) =>
+        fillSlots(text, (index) =>
+          !spread.has(index) ? lists[index]! : choice ? `.${choice}` : slots[index]!.spelled,
+        ),
+      ),
+    }
+  }
 
   root.walkRules((rule) => {
     let mentions = false
@@ -73,17 +311,19 @@ const aliasCompoundClasses = (
     }
     if (!mentions) return
 
-    const written = new Set(rule.selectors)
+    const original = rule.selectors
+    const written = new Set(original)
     const selectors: string[] = []
     const add = (selector: string) => {
       if (written.has(selector)) return
       written.add(selector)
       selectors.push(selector)
     }
-    for (const selector of rule.selectors) {
+    for (const selector of original) {
       selectors.push(selector)
       // The shape almost every atom's selector has, one class and whatever conditions around it,
-      // spliced where the class is rather than parsed.
+      // spliced where the class is rather than parsed. Not where a pseudo-class before it can be
+      // inverting it.
       const tokens = [...selector.matchAll(CLASS_TOKEN)]
       if (tokens.length === 1) {
         const [token] = tokens
@@ -91,54 +331,24 @@ const aliasCompoundClasses = (
         const names = byAtom.get(atom)
         if (!names) continue
         const before = selector.slice(0, token!.index)
-        const after = selector.slice(token!.index! + token![0].length)
-        for (const name of names) {
-          add(`${before}.${name}${after}`)
-          found.get(name)!.add(atom)
+        if (!INVERTS.test(before)) {
+          const after = selector.slice(token!.index! + token![0].length)
+          for (const name of names) {
+            add(`${before}.${name}${after}`)
+            found.get(name)!.add(atom)
+          }
+          continue
         }
-        continue
       }
-      let text: string
-      const slots: Array<{ atom: string; spelled: string }> = []
-      try {
-        text = selectorParser((parsed) => {
-          parsed.walkClasses((classNode) => {
-            const spelled = classNode.toString().trim()
-            const atom = bare(spelled.slice(1))
-            if (!byAtom.has(atom)) return
-            classNode.value = `${SLOT}${slots.length}`
-            slots.push({ atom, spelled })
-          })
-        }).processSync(selector)
-      } catch {
-        // An authored selector the parser cannot read names no atom of the compiler's.
-        continue
+      const aliased = aliasParsed(rule, selector)
+      if (!aliased) continue
+      if (!aliased.keep) {
+        selectors.pop()
+        written.delete(selector)
       }
-      if (!slots.length) continue
-      const fill = (slot: number, value: string) => text.replace(`.${SLOT}${slot}`, value)
-      if (slots.length === 1) {
-        const { atom } = slots[0]!
-        for (const name of byAtom.get(atom)!) {
-          add(fill(0, `.${name}`))
-          found.get(name)!.add(atom)
-        }
-        continue
-      }
-      let merged = text
-      for (const [index, { atom, spelled }] of slots.entries()) {
-        const names = byAtom.get(atom)!
-        const alternatives = names.map((name) => `.${name}`)
-        if (unwritten?.(rule, atom)) session.prunedClasses.add(atom)
-        else alternatives.unshift(spelled)
-        merged = merged.replace(
-          `.${SLOT}${index}`,
-          alternatives.length === 1 ? alternatives[0]! : `:is(${alternatives.join(',')})`,
-        )
-        for (const name of names) found.get(name)!.add(atom)
-      }
-      selectors[selectors.length - 1] = merged
+      for (const each of aliased.selectors) add(each)
     }
-    rule.selectors = selectors
+    rule.selector = selectors.join(separatorOf(rule, original))
   })
   return { found, given }
 }

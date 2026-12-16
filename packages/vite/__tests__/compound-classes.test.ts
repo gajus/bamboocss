@@ -692,7 +692,9 @@ const matched = (css: string, classes: ReadonlySet<string>) => {
 describe('the stylesheet a compound is used with', () => {
   test('gives an element carrying it exactly what it gave one carrying its atoms, in the cascade', () => {
     const { compounds, fixture, folded } = foldCompound(
-      `const card = css({ color: 'red', padding: '4', _hover: { color: 'blue' }, md: { padding: '8' } })
+      `const card = css({ color: 'red', padding: '4', _hover: { color: 'blue' }, md: { padding: '8' },
+         '&&': { margin: '2' }, '&&[aria-pressed=true]': { color: 'green' }, _dark: { '&&': { color: 'white' } },
+         '&& > *': { margin: '1' }, '&& svg': { color: 'black' } })
        export const A = ({ on, big }) => <>
          <li className={card} />
          <div className={cx(
@@ -770,13 +772,17 @@ describe('the stylesheet a compound is used with', () => {
     expect(pruneStaticCss(once, session, { requiredClasses: required })).toBe(once)
   })
 
-  test('names a compound alongside an atom a selector names twice, wherever it does', () => {
+  // `& + &`: a sibling naming the compound at both would ask that the other element carry this
+  // compound too, where it could carry the atom any way at all.
+  test('writes a selector naming an atom on two elements once for each alternative at the one it matches', () => {
     const session = createStaticCompilationSession()
     session.compoundAtoms.set('_cmpnd01', ['_aaaaaa:1', '_bbbbbb:2'])
     session.usedClasses.add('_cmpnd01')
     const css = `@layer utilities{._aaaaaa\\:1+._aaaaaa\\:1{margin-top:4px}._bbbbbb\\:2{color:red}}${SENTINEL}`
     const result = pruneStaticCss(css, session, { prune: false })
-    expect(result).toContain(':is(._aaaaaa\\:1,._cmpnd01)+:is(._aaaaaa\\:1,._cmpnd01){margin-top:4px}')
+    expect(result).toContain(
+      ':is(._aaaaaa\\:1,._cmpnd01)+._aaaaaa\\:1,:is(._aaaaaa\\:1,._cmpnd01)+._cmpnd01{margin-top:4px}',
+    )
   })
 
   // Such a selector names other classes, so the prune keeps it whole: the `:is()` is where an atom no
@@ -791,24 +797,181 @@ describe('the stylesheet a compound is used with', () => {
     for (const atom of ['_aaaaaa\\:1', '_bbbbbb\\:2', '_cccccc\\:3']) session.prunableClasses.add(atom)
     const css =
       `@layer utilities{._aaaaaa\\:1._aaaaaa\\:1{margin-top:4px}` +
+      `._aaaaaa\\:1.dark._aaaaaa\\:1.dark{padding:0}` +
       `._bbbbbb\\:2+._bbbbbb\\:2{color:red}` +
       `._cccccc\\:3:not(._cccccc\\:3+._cccccc\\:3){margin:0}}` +
       `@layer base{._aaaaaa\\:1~._aaaaaa\\:1{gap:0}}${SENTINEL}`
     const result = pruneStaticCss(css, session)
-    // Named by one compound, an atom is written as that class, which has the specificity of `:is()`.
+    // Named twice on one element, an atom's own selector goes, though it names another class too.
     expect(result).toContain('._cmpnd01._cmpnd01{margin-top:4px}')
-    expect(result).toContain(':is(._cmpnd01,._cmpnd02)+:is(._cmpnd01,._cmpnd02){color:red}')
+    expect(result).toContain('._cmpnd01.dark._cmpnd01.dark{padding:0}')
+    // Named on two elements, an atom no element carries is written at neither.
+    expect(result).toContain(':is(._cmpnd01,._cmpnd02)+._cmpnd01,:is(._cmpnd01,._cmpnd02)+._cmpnd02{color:red}')
     expect([...session.prunedClasses]).toEqual(expect.arrayContaining(['_aaaaaa:1', '_bbbbbb:2']))
     // An element carries this one by itself.
     expect(result).toContain(
-      ':is(._cccccc\\:3,._cmpnd01):not(:is(._cccccc\\:3,._cmpnd01)+:is(._cccccc\\:3,._cmpnd01)){margin:0}',
+      '._cccccc\\:3:not(:is(._cccccc\\:3,._cmpnd01)+._cccccc\\:3),' +
+        '._cmpnd01:not(:is(._cccccc\\:3,._cmpnd01)+._cmpnd01){margin:0}',
     )
     // Outside the utilities, nothing is pruned.
-    expect(result).toContain(':is(._aaaaaa\\:1,._cmpnd01)~:is(._aaaaaa\\:1,._cmpnd01){gap:0}')
+    expect(result).toContain(':is(._aaaaaa\\:1,._cmpnd01)~._aaaaaa\\:1,:is(._aaaaaa\\:1,._cmpnd01)~._cmpnd01{gap:0}')
     // Nor by a pass that prunes nothing.
-    expect(pruneStaticCss(css, session, { prune: false })).toContain(
-      ':is(._aaaaaa\\:1,._cmpnd01):is(._aaaaaa\\:1,._cmpnd01){margin-top:4px}',
+    const unpruned = pruneStaticCss(css, session, { prune: false })
+    expect(unpruned).toContain(
+      ':is(._bbbbbb\\:2,._cmpnd01,._cmpnd02)+._bbbbbb\\:2,:is(._bbbbbb\\:2,._cmpnd01,._cmpnd02)+._cmpnd01,' +
+        ':is(._bbbbbb\\:2,._cmpnd01,._cmpnd02)+._cmpnd02{color:red}',
     )
+    expect(unpruned).toContain('._aaaaaa\\:1._aaaaaa\\:1,._cmpnd01._cmpnd01{margin-top:4px}')
+  })
+
+  // `&&`, which names an atom twice to raise its specificity. The browser files a selector under a
+  // class of the element it matches, and checks one with an `:is()` of several there against every
+  // element on the page.
+  test('names a compound twice beside an atom a selector names twice on the element it matches', () => {
+    const session = createStaticCompilationSession()
+    session.compoundAtoms.set('_cmpnd01', ['_aaaaaa:1'])
+    session.compoundAtoms.set('_cmpnd02', ['_aaaaaa:1', '_bbbbbb:2'])
+    session.usedClasses.add('_cmpnd01')
+    session.usedClasses.add('_cmpnd02')
+    const own =
+      `._bbbbbb\\:2{order:1}._aaaaaa\\:1._aaaaaa\\:1{margin:0}` +
+      `._aaaaaa\\:1._aaaaaa\\:1[aria-pressed=true]:hover{color:red}` +
+      `.dark ._aaaaaa\\:1._aaaaaa\\:1{padding:0}`
+    const css = `@layer utilities{${own}._aaaaaa\\:1._aaaaaa\\:1>*{gap:0}}${SENTINEL}`
+    const result = pruneStaticCss(css, session, { prune: false })
+    expect(result).toContain('._aaaaaa\\:1._aaaaaa\\:1,._cmpnd01._cmpnd01,._cmpnd02._cmpnd02{margin:0}')
+    expect(result).toContain(
+      '._aaaaaa\\:1._aaaaaa\\:1[aria-pressed=true]:hover,._cmpnd01._cmpnd01[aria-pressed=true]:hover,' +
+        '._cmpnd02._cmpnd02[aria-pressed=true]:hover{color:red}',
+    )
+    expect(result).toContain(
+      '.dark ._aaaaaa\\:1._aaaaaa\\:1,.dark ._cmpnd01._cmpnd01,.dark ._cmpnd02._cmpnd02{padding:0}',
+    )
+    // Or twice on another element, as `&& > *` does.
+    expect(result).toContain('._aaaaaa\\:1._aaaaaa\\:1>*,._cmpnd01._cmpnd01>*,._cmpnd02._cmpnd02>*{gap:0}')
+    // A copy given its compounds already is given none again.
+    expect(pruneStaticCss(result, session, { prune: false })).toBe(result)
+  })
+
+  // Core writes `&` beside a combinator, and in a condition with `&&`, inside an `:is()` of its class,
+  // which the browser files by that class.
+  describe('a shape core writes for `&`', () => {
+    const [A, C1, C2] = ['._aaaaaa\\:1', '._cmpnd01', '._cmpnd02']
+    const shapes = [
+      {
+        written: `:is(${A}):is(${A}) > *`,
+        carried: `:is(${A}):is(${A}) > *,:is(${C1}):is(${C1}) > *,:is(${C2}):is(${C2}) > *`,
+        uncarried: `:is(${C1}):is(${C1}) > *,:is(${C2}):is(${C2}) > *`,
+      },
+      {
+        written: `:is(.dark ${A}):is(.dark ${A})`,
+        carried: `:is(.dark ${A}):is(.dark ${A}),:is(.dark ${C1}):is(.dark ${C1}),:is(.dark ${C2}):is(.dark ${C2})`,
+        uncarried: `:is(.dark ${C1}):is(.dark ${C1}),:is(.dark ${C2}):is(.dark ${C2})`,
+      },
+      {
+        written: `:is(${A}) + :is(${A})`,
+        carried: [A, C1, C2].map((name) => `:is(${A},${C1},${C2}) + :is(${name})`).join(','),
+        uncarried: [C1, C2].map((name) => `:is(${C1},${C2}) + :is(${name})`).join(','),
+      },
+      {
+        written: `:is(${A}):not(:is(${A}) + :is(${A}))`,
+        carried: [A, C1, C2].map((name) => `:is(${name}):not(:is(${A},${C1},${C2}) + :is(${name}))`).join(','),
+        uncarried: [C1, C2].map((name) => `:is(${name}):not(:is(${C1},${C2}) + :is(${name}))`).join(','),
+      },
+      {
+        written: `:is(${A}):has(+ :is(${A}))`,
+        carried: [A, C1, C2].map((name) => `:is(${name}):has(+ :is(${A},${C1},${C2}))`).join(','),
+        uncarried: [C1, C2].map((name) => `:is(${name}):has(+ :is(${C1},${C2}))`).join(','),
+      },
+    ]
+    const sheet = `@layer utilities{._bbbbbb\\:2{order:0}${shapes.map(({ written }, index) => `${written}{z-index:${index}}`).join('')}}${SENTINEL}`
+    const session = (carried: boolean) => {
+      const created = createStaticCompilationSession()
+      created.compoundAtoms.set('_cmpnd01', ['_aaaaaa:1'])
+      created.compoundAtoms.set('_cmpnd02', ['_aaaaaa:1', '_bbbbbb:2'])
+      created.usedClasses.add('_cmpnd01')
+      created.usedClasses.add('_cmpnd02')
+      created.prunableClasses.add('_aaaaaa\\:1')
+      if (carried) created.usedClasses.add('_aaaaaa\\:1')
+      return created
+    }
+
+    test.each([true, false])(
+      'names the compound where its atom stands, once for each where the atom is on two elements (carried: %s)',
+      (carried) => {
+        const result = pruneStaticCss(sheet, session(carried))
+        for (const [index, shape] of shapes.entries()) {
+          expect(result).toContain(`${carried ? shape.carried : shape.uncarried}{z-index:${index}}`)
+        }
+      },
+    )
+
+    test.each([true, false])('comes back the same from a second pass (carried: %s)', (carried) => {
+      const once = pruneStaticCss(sheet, session(carried))
+      expect(pruneStaticCss(once, session(carried))).toBe(once)
+      // And from one where no element carries the atom, as one written in the first pass's list.
+      if (carried) expect(pruneStaticCss(once, session(false))).toBe(pruneStaticCss(sheet, session(false)))
+    })
+  })
+
+  // The selectors written once for each alternative grow with their square: 300 compounds, as many as
+  // a common atom has, would write one rule of 1 MB.
+  test('lists every alternative at each element past 32 of them, the element it matches too', () => {
+    const A = '._aaaaaa\\:1'
+    const run = (compounds: number) => {
+      const session = createStaticCompilationSession()
+      const names = Array.from({ length: compounds }, (_, index) => `_cmp${String(index).padStart(4, '0')}`)
+      for (const name of names) {
+        session.compoundAtoms.set(name, ['_aaaaaa:1'])
+        session.usedClasses.add(name)
+      }
+      const result = pruneStaticCss(`@layer utilities{:is(${A}) + :is(${A}){margin:0}}${SENTINEL}`, session, {
+        prune: false,
+      })
+      return { names, result, again: pruneStaticCss(result, session, { prune: false }) }
+    }
+    const within = run(31)
+    expect(within.result.split(' + ')).toHaveLength(33)
+    const past = run(32)
+    const list = `:is(${[A, ...past.names.map((name) => `.${name}`)].join(',')})`
+    expect(past.result).toContain(`@layer utilities{${list} + ${list}{margin:0}}`)
+    expect(past.again).toBe(past.result)
+  })
+
+  // `.x:not(.compound)` would match an element carrying another compound of the atom, which
+  // `.x:not(.atom)` does not.
+  test('lists every alternative where a :not() could match an element for the compound it does not carry', () => {
+    const session = createStaticCompilationSession()
+    session.compoundAtoms.set('_cmpnd01', ['_aaaaaa:1'])
+    session.compoundAtoms.set('_cmpnd02', ['_aaaaaa:1', '_bbbbbb:2'])
+    session.usedClasses.add('_cmpnd01')
+    session.usedClasses.add('_cmpnd02')
+    const [A, list] = ['._aaaaaa\\:1', ':is(._aaaaaa\\:1,._cmpnd01,._cmpnd02)']
+    const written = (selector: string) => {
+      const css = `@layer utilities{._bbbbbb\\:2{order:0}${selector}{margin:0}}${SENTINEL}`
+      return /\}([^{}]+)\{margin:0\}/.exec(pruneStaticCss(css, session, { prune: false }))![1]
+    }
+    const each = (write: (name: string) => string) => [A, '._cmpnd01', '._cmpnd02'].map(write).join(',')
+    expect(written(`:not(${A})`)).toBe(`:not(${list})`)
+    expect(written(`.x:not(${A})`)).toBe(`.x:not(${list})`)
+    expect(written(`:nth-child(2 of ${A})`)).toBe(`:nth-child(2 of ${list})`)
+    expect(written(`:is(${A}:hover,.x):not(${A}.y)`)).toBe(`:is(${list}:hover,.x):not(${list}.y)`)
+    // Beside a place the selector requires the atom, or under no such pseudo-class, the compound is
+    // named where the atom is.
+    expect(written(`${A}:not(${A}.y)`)).toBe(each((name) => `${name}:not(${name}.y)`))
+    expect(written(`:is(${A}:hover,${A}:focus)>i`)).toBe(each((name) => `:is(${name}:hover,${name}:focus)>i`))
+  })
+
+  test('lists each atom where a selector names two, adding to a list a second pass meets', () => {
+    const session = createStaticCompilationSession()
+    session.compoundAtoms.set('_cmpnd01', ['_aaaaaa:1'])
+    session.compoundAtoms.set('_cmpnd02', ['_aaaaaa:1', '_bbbbbb:2'])
+    session.usedClasses.add('_cmpnd01')
+    session.usedClasses.add('_cmpnd02')
+    const css = `@layer utilities{._bbbbbb\\:2{order:0}._aaaaaa\\:1+._bbbbbb\\:2{margin:0}}${SENTINEL}`
+    const result = pruneStaticCss(css, session, { prune: false })
+    expect(result).toContain(':is(._aaaaaa\\:1,._cmpnd01,._cmpnd02)+:is(._bbbbbb\\:2,._cmpnd02){margin:0}')
+    expect(pruneStaticCss(result, session, { prune: false })).toBe(result)
   })
 
   test('gives rules to a compound it is required to have, though nothing it counts as used names it', () => {
@@ -889,6 +1052,14 @@ describe("a compound's rules in a sublayer", () => {
     const result = pruneStaticCss(css, session)
     expect(result).toContain('@layer s1{._cmpnd01{color:red;margin:0}}')
     expect(result).toContain('@layer s2{@media (min-width:40em){._cmpnd01{padding:0;gap:0}}._cmpnd01{order:1}}')
+  })
+
+  test('are merged where a selector names the compound twice, as `&&` does, though another shares the atom', () => {
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'], _cmpnd02: ['_aaaaaa:1'] })
+    const css = sublayer('._aaaaaa\\:1._aaaaaa\\:1{color:red}._bbbbbb\\:2._bbbbbb\\:2{margin:0}')
+    expect(pruneStaticCss(css, session)).toContain(
+      '@layer s1{._cmpnd01._cmpnd01{color:red;margin:0}._cmpnd02._cmpnd02{color:red}}',
+    )
   })
 
   test('stay where their run sets the same property under another condition', () => {

@@ -41,6 +41,21 @@ for (let index = 0; index < 400; index++) {
 const compoundedRequired = new Set(compounded.usedClasses)
 
 /**
+ * The same sheet with every selector naming its atom twice, as `&&` writes one to raise its
+ * specificity: giving a compound such a selector parses it, where one naming the atom once is spliced.
+ */
+const DOUBLED =
+  `@layer reset, base, tokens, utilities;` +
+  `@layer utilities{${atoms.map((atom, index) => `.${esc(atom)}.${esc(atom)}{width:${index}.5px}`).join('')}}` +
+  `:root{--made-with-bamboo:🌱}`
+
+/** The same with every selector naming its atom on two elements, as core writes `& + &`. */
+const ADJACENT =
+  `@layer reset, base, tokens, utilities;` +
+  `@layer utilities{${atoms.map((atom, index) => `:is(.${esc(atom)}) + :is(.${esc(atom)}){width:${index}.5px}`).join('')}}` +
+  `:root{--made-with-bamboo:🌱}`
+
+/**
  * The same sheet with its utilities in sublayers, as every build writes them, 100 atoms to each, so
  * each compound's five share one: there the prune merges a compound's rules into one. The sheet
  * above has no sublayer, and merges nothing.
@@ -203,6 +218,22 @@ describe('early output pass, 3,000 atoms', () => {
     'prune, the used atoms reached through 400 compounds',
     () => {
       pruneStaticCss(SHEET, compounded, { requiredClasses: compoundedRequired })
+    },
+    benchOptions,
+  )
+
+  bench(
+    'prune, the same with every selector naming its atom twice',
+    () => {
+      pruneStaticCss(DOUBLED, compounded, { requiredClasses: compoundedRequired })
+    },
+    benchOptions,
+  )
+
+  bench(
+    'prune, the same with every selector naming its atom on two elements',
+    () => {
+      pruneStaticCss(ADJACENT, compounded, { requiredClasses: compoundedRequired })
     },
     benchOptions,
   )

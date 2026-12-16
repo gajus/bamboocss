@@ -1,5 +1,7 @@
 # @bamboocss/native-extractor
 
+## 1.67.8
+
 ## 1.67.7
 
 ## 1.67.6

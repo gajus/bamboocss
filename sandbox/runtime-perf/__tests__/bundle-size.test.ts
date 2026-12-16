@@ -1,10 +1,23 @@
-import { rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import bamboocss from '@bamboocss/vite'
 import { build, type Rollup } from 'vite'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const cwd = join(here, '..')
+
+/**
+ * The fixtures' own folder, outside `src/`, and a config naming it alone. `vite-plugin.test.ts`
+ * runs beside this file and builds the whole of `src/`, comparing what Vite names two builds of it:
+ * a fixture this file wrote there between them changed the sheet, and the name. Each file's builds
+ * read only its own fixtures now, and the artifacts this config writes are the main one's.
+ */
+const fixtureDir = join(cwd, '__bundle-size')
+const configPath = join(cwd, '__bundle-size.bamboo.config.ts')
+const plugin = () => bamboocss({ cwd, configPath, reportSummary: false })
 
 /**
  * Counterfactual byte comparison for the mandatory compiler.
@@ -13,10 +26,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
  * authoring runtime without the Vite plugin so this test can quantify what compilation
  * removes. Both entries otherwise contain the same style and recipe calls.
  */
-const here = dirname(fileURLToPath(import.meta.url))
-const cwd = join(here, '..')
-const runtimeEntry = join(cwd, 'src/__bundle-runtime.tsx')
-const compiledEntry = join(cwd, 'src/__bundle-compiled.tsx')
+const runtimeEntry = join(fixtureDir, 'runtime.tsx')
+const compiledEntry = join(fixtureDir, 'compiled.tsx')
 
 const source = `
 import { css, cva, cx } from '../styled-system/css'
@@ -54,13 +65,18 @@ export const repeated = [
 `
 
 beforeAll(() => {
+  mkdirSync(fixtureDir, { recursive: true })
+  writeFileSync(
+    configPath,
+    `import base from './bamboo.config'\nexport default { ...base, include: ['./__bundle-size/**/*.{tsx,jsx}'] }\n`,
+  )
   writeFileSync(runtimeEntry, source)
   writeFileSync(compiledEntry, `import 'virtual:bamboo.css'\n${source}`)
 })
 
 afterAll(() => {
-  rmSync(runtimeEntry, { force: true })
-  rmSync(compiledEntry, { force: true })
+  rmSync(fixtureDir, { force: true, recursive: true })
+  rmSync(configPath, { force: true })
 })
 
 const bundle = async (compiled: boolean) => {
@@ -68,7 +84,7 @@ const bundle = async (compiled: boolean) => {
     root: cwd,
     logLevel: 'silent',
     css: { postcss: { plugins: [] } },
-    plugins: compiled ? [bamboocss({ cwd, reportSummary: false })] : [],
+    plugins: compiled ? [plugin()] : [],
     build: {
       write: false,
       minify: true,
@@ -127,7 +143,7 @@ describe('mandatory compiler bundle size', () => {
  * where a wall-clock measurement would only be flaky. Same reasoning as `memo.test.ts`
  * counting serialization calls instead of timing them.
  */
-const cssEntry = join(cwd, 'src/__css-size.tsx')
+const cssEntry = join(fixtureDir, 'css-size.tsx')
 
 /**
  * Bytes the fixture's stylesheet must stay under.
@@ -166,7 +182,7 @@ describe('emitted stylesheet size', () => {
         root: cwd,
         logLevel: 'silent',
         css: { postcss: { plugins: [] } },
-        plugins: [bamboocss({ cwd, reportSummary: false })],
+        plugins: [plugin()],
         build: {
           write: false,
           minify: true,

@@ -1,5 +1,21 @@
 # @bamboocss/vite
 
+## 1.67.13
+
+### Patch Changes
+
+- 5026846: The dev server updates the modules that compiled a style out of a module that accepts its own hot updates,
+  such as a component a framework's plugin writes `import.meta.hot.accept()` into, when that module is edited. They were
+  invalidated but never sent to the browser, which kept the class compiled from the previous contents until a full
+  reload. For any file the stylesheet extracts, Vite also matches the id-less node the stylesheet watches it through,
+  and the plugin took that node, or a module the browser never loaded, for one whose own update would reach them.
+  - @bamboocss/config@1.67.13
+  - @bamboocss/core@1.67.13
+  - @bamboocss/logger@1.67.13
+  - @bamboocss/node@1.67.13
+  - @bamboocss/shared@1.67.13
+  - @bamboocss/types@1.67.13
+
 ## 1.67.12
 
 ### Patch Changes

@@ -60,6 +60,13 @@ const stubGraph = (files: Record<string, { id: string }[]>) => {
   }
 }
 
+/** A module Vite matched for the edited file, as much of one as the hook reads. */
+interface MatchedModule {
+  id: string | null
+  isSelfAccepting?: boolean
+  type?: string
+}
+
 const driver = (options: Parameters<typeof bamboocss>[0] = {}) => {
   const plugin = bamboocss({ cwd, reportSummary: false, ...options }).find((p) => p.name === 'bamboocss:compiler')!
 
@@ -86,7 +93,7 @@ const driver = (options: Parameters<typeof bamboocss>[0] = {}) => {
     changeFile: (file: string, event: 'update' | 'delete' | 'create' = 'update') =>
       watchChange?.call({} as never, file, { event } as never),
     /** Vite 6 and up: one graph per environment, reached through the plugin context. */
-    hot: (file: string, graph: ReturnType<typeof stubGraph>['graph'], modules: { id: string }[] = []) =>
+    hot: (file: string, graph: ReturnType<typeof stubGraph>['graph'], modules: MatchedModule[] = []) =>
       hotUpdate?.call({ environment: { moduleGraph: graph } } as never, { file, modules } as never),
     /** Vite 5: one graph, on the server, and no `hotUpdate` hook to prefer over this one. */
     legacyHot: (file: string, server: object) =>
@@ -194,7 +201,7 @@ describe('dev invalidation of modules that folded across files', () => {
     expect(withoutMergeCodes(await fold())).toContain('"c_red.300"')
 
     // Alongside the module Vite matched for the edit itself, which this must not disturb.
-    const changed = { id: DEPENDENCY }
+    const changed = { id: DEPENDENCY, isSelfAccepting: false }
     const first = stubGraph({ [CONSUMER]: [{ id: CONSUMER }] })
     expect(hot(DEPENDENCY, first.graph, [changed])).toBeUndefined()
     expect(first.invalidated, 'the stale compiled result has to go').toEqual([CONSUMER])
@@ -233,7 +240,7 @@ describe('dev invalidation of modules that folded across files', () => {
     await fold()
 
     const matched = stubGraph({ [CONSUMER]: [{ id: CONSUMER }] })
-    expect(hot(DEPENDENCY, matched.graph, [{ id: DEPENDENCY }])).toBeUndefined()
+    expect(hot(DEPENDENCY, matched.graph, [{ id: DEPENDENCY, isSelfAccepting: false }])).toBeUndefined()
     expect(matched.invalidated, 'invalidation is not what is being skipped').toEqual([CONSUMER])
 
     const unmatched = stubGraph({ [CONSUMER]: [{ id: CONSUMER }] })
@@ -266,6 +273,33 @@ describe('dev invalidation of modules that folded across files', () => {
 
     expect(hot(DEPENDENCY, graph, [component])).toEqual([component, { id: CONSUMER }])
     expect(invalidated, 'the stale compiled result still has to go').toEqual([CONSUMER])
+  }, 60_000)
+
+  /**
+   * What else Vite matches for the file, none of which its walk goes on from to the consumer.
+   *
+   * The stylesheet watches every file it extracts, and `vite:css-analysis` records each as an
+   * id-less asset node beside the file's own module: it accepts nothing, and its only importer is
+   * the stylesheet. A module Vite has not analyzed, `isSelfAccepting` still `undefined`, is one the
+   * browser never loaded, and Vite's walk stops there. Counting either as a module that propagates
+   * left the consumer of a self-accepting module stale. `fold-hmr.test.ts` meets the first on a
+   * real dev server.
+   */
+  test("names the consumer beside the stylesheet's asset node, and beside a module Vite has not analyzed", async () => {
+    const { start, fold, hot } = driver()
+
+    writeDependency('red.300')
+    await start()
+    await fold()
+
+    const component = { id: DEPENDENCY, isSelfAccepting: true }
+    const asset = { id: null, type: 'asset' }
+    const beside = stubGraph({ [CONSUMER]: [{ id: CONSUMER }] })
+    expect(hot(DEPENDENCY, beside.graph, [component, asset])).toEqual([component, asset, { id: CONSUMER }])
+
+    const unanalyzed = { id: DEPENDENCY }
+    const unloaded = stubGraph({ [CONSUMER]: [{ id: CONSUMER }] })
+    expect(hot(DEPENDENCY, unloaded.graph, [unanalyzed])).toEqual([unanalyzed, { id: CONSUMER }])
   }, 60_000)
 
   test('says nothing about a file no fold read', async () => {

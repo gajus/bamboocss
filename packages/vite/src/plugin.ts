@@ -2613,8 +2613,16 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
      * is the duplication measured in the doc comment above. Hence `some` rather than `length`:
      * one non-self-accepting module is enough for the walk to arrive. An empty list keeps its old
      * meaning — nothing to duplicate, so this is the only announcement there will be.
+     *
+     * Only a module the walk goes on from counts: one with an id, which Vite has analyzed. The
+     * stylesheet watches every file it extracts, and `vite:css-analysis` records each as an id-less
+     * asset node beside the file's own module, one that accepts nothing and whose only importer is
+     * the stylesheet, so the walk from it ends there. Counted, it deferred every edit to a file the
+     * stylesheet extracts, which is every file a fold reads, and the consumers were never told. A
+     * module whose `isSelfAccepting` is still `undefined` was never loaded where the update goes,
+     * and Vite stops its walk there as well.
      */
-    if (modules.some((module) => !module.isSelfAccepting)) return
+    if (modules.some((module) => module.id && module.isSelfAccepting === false)) return
     return [...modules, ...added]
   }
 

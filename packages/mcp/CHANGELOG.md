@@ -1,5 +1,13 @@
 # @bamboocss/mcp
 
+## 1.67.9
+
+### Patch Changes
+
+- @bamboocss/logger@1.67.9
+- @bamboocss/node@1.67.9
+- @bamboocss/token-dictionary@1.67.9
+
 ## 1.67.8
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @bamboocss/core
 
+## 1.67.9
+
+### Patch Changes
+
+- @bamboocss/is-valid-prop@1.67.9
+- @bamboocss/logger@1.67.9
+- @bamboocss/shared@1.67.9
+- @bamboocss/token-dictionary@1.67.9
+- @bamboocss/types@1.67.9
+
 ## 1.67.8
 
 ### Patch Changes

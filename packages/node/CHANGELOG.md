@@ -1,5 +1,19 @@
 # @bamboocss/node
 
+## 1.67.9
+
+### Patch Changes
+
+- @bamboocss/config@1.67.9
+- @bamboocss/core@1.67.9
+- @bamboocss/generator@1.67.9
+- @bamboocss/logger@1.67.9
+- @bamboocss/plugin-svelte@1.67.9
+- @bamboocss/plugin-vue@1.67.9
+- @bamboocss/reporter@1.67.9
+- @bamboocss/shared@1.67.9
+- @bamboocss/types@1.67.9
+
 ## 1.67.8
 
 ### Patch Changes

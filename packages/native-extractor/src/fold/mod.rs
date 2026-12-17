@@ -251,29 +251,225 @@ fn recipe_definitions<'a>(
             else {
                 continue;
             };
-            let Expression::Identifier(callee) = &call.callee else {
+            let Some(factory) = inline_recipe_factory(call, scoping, bindings) else {
                 continue;
             };
-            let Some(symbol) = callee
-                .reference_id
-                .get()
-                .and_then(|reference| scoping.get_reference(reference).symbol_id())
-            else {
-                continue;
-            };
-            let Some(binding) = bindings.get(&symbol) else {
-                continue;
-            };
-            if binding.kind != "css"
-                || binding.namespace
-                || !matches!(binding.imported.as_str(), "cva" | "sva")
-            {
-                continue;
-            }
-            output.push((id.name.to_string(), &**call, binding.imported.clone()));
+            output.push((id.name.to_string(), &**call, factory));
         }
     }
     output
+}
+
+/// `cva` or `sva`, where `call` declares an inline recipe through an import of the css
+/// entrypoint's factory.
+fn inline_recipe_factory(
+    call: &oxc_ast::ast::CallExpression<'_>,
+    scoping: &Scoping,
+    bindings: &HashMap<SymbolId, BambooBinding>,
+) -> Option<String> {
+    let Expression::Identifier(callee) = &call.callee else {
+        return None;
+    };
+    let symbol = callee
+        .reference_id
+        .get()
+        .and_then(|reference| scoping.get_reference(reference).symbol_id())?;
+    let binding = bindings.get(&symbol)?;
+    (binding.kind == "css"
+        && !binding.namespace
+        && matches!(binding.imported.as_str(), "cva" | "sva"))
+    .then(|| binding.imported.clone())
+}
+
+/// Inline recipes held in a module-scope object, `const styles = { button: cva(…) }`, and called
+/// through it, `styles.button(…)` or `styles.button.splitVariantProps(…)`. Each is a definition
+/// of its own, named as it is read, `styles.button`, which the fold lowers and erases as it does
+/// a recipe bound by itself: its calls become lookups and its value `undefined`.
+///
+/// So only where nothing can reach a recipe once it is erased. The object is a `const` the module
+/// does not export, write to, or hand to anything, read only by the keys it declares; it holds no
+/// spread, method, accessor or `__proto__`; a recipe of it is only called or split by; and no
+/// other property of it is called as a method, which could read a recipe off `this`. Anything
+/// else leaves the whole object as it is, and its recipes reported as the values they are.
+struct RecipeObject<'a> {
+    symbol: SymbolId,
+    /// As `recipe_definitions` gives them: the name, the call, `cva` or `sva`.
+    definitions: Vec<(String, &'a oxc_ast::ast::CallExpression<'a>, String)>,
+    /// Each read of a recipe, by the span of its member expression, with the recipe's name.
+    reads: Vec<(Span, String)>,
+}
+
+fn recipe_objects<'a>(
+    facts: &ModuleFacts<'a>,
+    bindings: &HashMap<SymbolId, BambooBinding>,
+) -> Vec<RecipeObject<'a>> {
+    use oxc_syntax::number::ToJsString;
+
+    let scoping = facts.semantic.scoping();
+    // A direct `eval` can read the object by a name no reference spells.
+    if scoping.root_scope_flags().contains_direct_eval() {
+        return Vec::new();
+    }
+    let nodes = facts.semantic.nodes();
+    let mut output = Vec::new();
+    for statement in &facts.program.body {
+        let Statement::VariableDeclaration(declaration) = statement else {
+            continue;
+        };
+        if declaration.kind != oxc_ast::ast::VariableDeclarationKind::Const {
+            continue;
+        }
+        'object: for declarator in &declaration.declarations {
+            let BindingPattern::BindingIdentifier(id) = &declarator.id else {
+                continue;
+            };
+            let Some(symbol) = id.symbol_id.get() else {
+                continue;
+            };
+            let Some(Expression::ObjectExpression(object)) = declarator.init.as_ref().map(unwrap)
+            else {
+                continue;
+            };
+            // Key → the recipe it holds, or `None` for a property that is not one.
+            let mut keys: HashMap<String, Option<usize>> = HashMap::new();
+            let mut definitions = Vec::new();
+            for item in &object.properties {
+                let ObjectPropertyKind::ObjectProperty(property) = item else {
+                    continue 'object;
+                };
+                if property.method
+                    || property.kind != PropertyKind::Init
+                    || (property.computed
+                        && !matches!(property.key, oxc_ast::ast::PropertyKey::StringLiteral(_)))
+                {
+                    continue 'object;
+                }
+                // A number names the property JavaScript's `ToString` gives it, as a read spells it.
+                let key = match &property.key {
+                    oxc_ast::ast::PropertyKey::NumericLiteral(number) => {
+                        number.value.to_js_string()
+                    }
+                    key => match key.static_name() {
+                        Some(name) => name.into_owned(),
+                        None => continue 'object,
+                    },
+                };
+                let recipe = match unwrap(&property.value) {
+                    Expression::CallExpression(call) => {
+                        inline_recipe_factory(call, scoping, bindings)
+                            .map(|factory| (&**call, factory))
+                    }
+                    _ => None,
+                };
+                let index = recipe.map(|(call, factory)| {
+                    definitions.push((member_name(id.name.as_str(), &key), call, factory));
+                    definitions.len() - 1
+                });
+                if key == "__proto__" || keys.insert(key, index).is_some() {
+                    continue 'object;
+                }
+            }
+            if definitions.is_empty() {
+                continue;
+            }
+            let mut reads = Vec::new();
+            for reference in scoping.get_resolved_references(symbol) {
+                let flags = reference.flags();
+                if flags.is_write() {
+                    continue 'object;
+                }
+                let node = reference.node_id();
+                // `typeof styles` in a type is erased with it.
+                if !flags.is_value()
+                    || flags.is_value_as_type()
+                    || nodes
+                        .ancestor_kinds(node)
+                        .any(|kind| matches!(kind, AstKind::TSTypeQuery(_)))
+                {
+                    continue;
+                }
+                let read = nodes.kind(node).span();
+                let member = nodes.parent_id(node);
+                let (key, span) = match nodes.kind(member) {
+                    AstKind::StaticMemberExpression(access)
+                        if !access.optional && access.object.span() == read =>
+                    {
+                        (access.property.name.to_string(), access.span)
+                    }
+                    AstKind::ComputedMemberExpression(access)
+                        if !access.optional && access.object.span() == read =>
+                    {
+                        match &access.expression {
+                            Expression::StringLiteral(key) => (key.value.to_string(), access.span),
+                            Expression::TemplateLiteral(key) if key.expressions.is_empty() => {
+                                match key.single_quasi() {
+                                    Some(key) => (key.to_string(), access.span),
+                                    None => continue 'object,
+                                }
+                            }
+                            _ => continue 'object,
+                        }
+                    }
+                    // Exported, aliased, spread, handed to a function: anything at all may read
+                    // a recipe the fold erased.
+                    _ => continue 'object,
+                };
+                let Some(&index) = keys.get(&key) else {
+                    continue 'object;
+                };
+                let called = |parent: AstKind<'_>, callee: Span| {
+                    matches!(parent, AstKind::CallExpression(call)
+                        if !call.optional && call.callee.span() == callee)
+                };
+                let call = called(nodes.parent_kind(member), span);
+                let Some(index) = index else {
+                    // `this` in a method of the object is the object.
+                    if call {
+                        continue 'object;
+                    }
+                    continue;
+                };
+                let split = || {
+                    let receiver = nodes.parent_id(member);
+                    matches!(nodes.kind(receiver), AstKind::StaticMemberExpression(split)
+                        if !split.optional
+                            && split.property.name == "splitVariantProps"
+                            && matches!(nodes.parent_kind(receiver), AstKind::CallExpression(call)
+                                if !call.optional
+                                    && call.callee.span() == split.span
+                                    && call.arguments.len() == 1
+                                    && call.arguments[0].as_expression().is_some()))
+                };
+                if !call && !split() {
+                    continue 'object;
+                }
+                reads.push((span, definitions[index].0.clone()));
+            }
+            output.push(RecipeObject {
+                symbol,
+                definitions,
+                reads,
+            });
+        }
+    }
+    output
+}
+
+/// How a property of the binding is read, for a recipe held there to be named by: `styles.button`,
+/// or `styles["x-large"]` for a key that is not an identifier.
+fn member_name(binding: &str, key: &str) -> String {
+    let identifier = key
+        .chars()
+        .next()
+        .is_some_and(|first| first.is_alphabetic() || first == '_' || first == '$')
+        && key
+            .chars()
+            .all(|character| character.is_alphanumeric() || character == '_' || character == '$');
+    if identifier {
+        format!("{binding}.{key}")
+    } else {
+        format!("{binding}[{}]", serde_json::Value::String(key.to_string()))
+    }
 }
 
 /// A module-scope `const` initialised with a style call, which a `cx()` argument naming the
@@ -907,7 +1103,20 @@ fn analyze_facts<'a>(
         });
     }
 
-    let definitions = recipe_definitions(facts, &bindings);
+    let recipe_objects = recipe_objects(facts, &bindings);
+    let mut definitions = recipe_definitions(facts, &bindings);
+    definitions.extend(
+        recipe_objects
+            .iter()
+            .flat_map(|object| object.definitions.iter().cloned()),
+    );
+    // A recipe held in an object, by the member expression reading it: the callee of a call of
+    // the recipe, or the receiver of its `splitVariantProps`.
+    let recipe_property_reads: HashMap<Span, &str> = recipe_objects
+        .iter()
+        .flat_map(|object| object.reads.iter())
+        .map(|(span, name)| (*span, name.as_str()))
+        .collect();
     let definition_names: HashSet<String> = definitions
         .iter()
         .map(|(name, _, _)| name.clone())
@@ -985,6 +1194,7 @@ fn analyze_facts<'a>(
             .keys()
             .chain(definition_symbols.keys())
             .chain(imported_recipe_symbols.keys())
+            .chain(recipe_objects.iter().map(|object| &object.symbol))
             .flat_map(|symbol| scoping.get_resolved_references(*symbol))
             .map(|reference| semantic.nodes().get_node(reference.node_id()).kind().span())
             .collect();
@@ -1038,6 +1248,37 @@ fn analyze_facts<'a>(
         };
         let call_span = utf16.span(call.span);
         call_nodes.push((call_span, node.id()));
+
+        // A recipe held in an object: `styles.button(…)`, and `styles.button.splitVariantProps(…)`.
+        if let Some(&name) = recipe_property_reads.get(&call.callee.span()) {
+            calls.push(recipe_invocation(
+                &mut evaluator,
+                facts,
+                &utf16,
+                call,
+                node.id(),
+                name.to_string(),
+                None,
+                shadowed_at(scoping, node.scope_id(), &helper_names),
+                false,
+            ));
+            continue;
+        }
+        if let Expression::StaticMemberExpression(member) = &call.callee
+            && member.property.name == "splitVariantProps"
+            && let Some(&name) = recipe_property_reads.get(&member.object.span())
+            && let [argument] = call.arguments.as_slice()
+            && let Some(argument) = argument.as_expression()
+        {
+            split_calls.push(FoldSplitCall {
+                span: call_span,
+                binding: name.to_string(),
+                shadowed_helpers: shadowed_at(scoping, node.scope_id(), &helper_names),
+                imported: false,
+                argument_text: argument.span().source_text(facts.source).to_string(),
+            });
+            continue;
+        }
 
         // `x.splitVariantProps(arg)` on a recipe binding.
         if let Expression::StaticMemberExpression(member) = &call.callee
@@ -1581,6 +1822,14 @@ fn analyze_facts<'a>(
                     span: utf16.span(span),
                 });
             }
+        }
+        // A recipe held in an object is read by its member expression, every one a call or a
+        // split the fold has to replace, or the erased recipe is still read.
+        for (span, name) in &recipe_property_reads {
+            references.push(FoldReference {
+                name: (*name).to_string(),
+                span: utf16.span(*span),
+            });
         }
         // `<Button />` reads its binding; Oxc resolves a JSX tag as a reference too, and a
         // lowercase tag is an intrinsic element that never resolves to a binding.

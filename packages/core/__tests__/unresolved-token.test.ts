@@ -234,6 +234,9 @@ describe('a bare identifier', () => {
     ['a keyword the property enumerates', 'display', 'flex'],
     ['a keyword reached through a shared data type', 'color', 'rebeccapurple'],
     ['a css-wide keyword', 'color', 'inherit'],
+    // CSS Cascade 5, newer than the grammar the rest of these are asked of.
+    ['a css-wide keyword the grammar does not know', 'color', 'revert-rule'],
+    ['the same in capitals, on a property with no tokens', 'display', 'REVERT-RULE'],
     ['a keyword on a property that also takes tokens', 'top', 'auto'],
     ['a token', 'color', 'red.300'],
     // The grammar takes `<custom-ident>` here, so there is no list to be wrong against. This is

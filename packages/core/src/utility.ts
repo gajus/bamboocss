@@ -83,6 +83,19 @@ const DEPRECATED_SYSTEM_COLORS = new Set(
     .split(','),
 )
 
+/**
+ * CSS-wide keywords newer than the lexer's grammar. Each is the whole value of every property,
+ * as `inherit` and `revert-layer` are, so a value that is one matches whatever the property.
+ *
+ * `revert-rule` (CSS Cascade 5) is in every engine as of 2026, and css-tree 3.2.1, the latest,
+ * knows the other five. Read as an unknown keyword it failed the build on a token-backed
+ * property — `color: 'revert-rule'` as a missing `colors` token — and warned on the rest, the
+ * `[revert-rule]` escape included.
+ *
+ * @see `Utility.matchesCssGrammar` — lowercased, as above.
+ */
+const CSS_WIDE_KEYWORDS_LEXER_LACKS = new Set(['revert-rule'])
+
 /** A style value shaped like a token path that names no token. */
 export interface UnresolvedTokenRef {
   /** The property, with any shorthand resolved. */
@@ -1116,8 +1129,10 @@ export class Utility {
     // CSS Color 4 removed these and browsers still honour them for compatibility, so the lexer
     // rejects a declaration that is not in fact dropped — which is the one thing this diagnostic
     // claims. A closed set, named as such by csstype (`DeprecatedSystemColor`) and frozen by
-    // history: nothing is ever added to a list of things a spec deleted.
-    if (DEPRECATED_SYSTEM_COLORS.has(value.toLowerCase())) return true
+    // history: nothing is ever added to a list of things a spec deleted. A CSS-wide keyword
+    // newer than the lexer is the same false rejection from the other end of time.
+    const keyword = value.toLowerCase()
+    if (DEPRECATED_SYSTEM_COLORS.has(keyword) || CSS_WIDE_KEYWORDS_LEXER_LACKS.has(keyword)) return true
 
     const id = `${property}:${value}`
     const cached = this.grammarMatches.get(id)

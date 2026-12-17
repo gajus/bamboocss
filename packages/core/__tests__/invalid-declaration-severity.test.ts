@@ -86,6 +86,28 @@ describe('default', () => {
     expect(reports(spy)).toHaveLength(0)
   })
 
+  /**
+   * A CSS-wide keyword newer than css-tree's grammar. Read as an unknown value, `color` failed
+   * this build over a missing `colors` token, `display` warned, and the sheet check reported the
+   * `[…]` escape the warning recommends.
+   */
+  test('builds a css-wide keyword the grammar does not know, on any property, without a word', () => {
+    const spy = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+    const { run } = build(
+      undefined,
+      `
+      import { css } from 'styled-system/css'
+      export const App = () => <div className={css({ color: 'revert-rule', display: 'revert-rule', padding: '[revert-rule]' })} />
+    `,
+    )
+
+    const css = run()
+    expect(css).toContain('color: revert-rule')
+    expect(css).toContain('display: revert-rule')
+    expect(css).toContain('padding: revert-rule')
+    expect(spy).not.toHaveBeenCalled()
+  })
+
   test('does not report a finding the unresolved-token check already owns', () => {
     const spy = vi.spyOn(logger, 'warn').mockImplementation(() => {})
     // `display` draws from no token category, so `flexx` is that check's grammar half — reported

@@ -110,7 +110,7 @@ declaration goes into the one sublayer named `important`, where important declar
 then source order.
 
 The statement fixes precedence between sublayers whatever order their rules arrive in. That is what lets the Vite plugin
-give each lazily loaded chunk a [sheet of its own](/docs/installation/vite#per-route-stylesheets): every chunk sheet
+give each lazy or per-page chunk a [sheet of its own](/docs/installation/vite#per-route-stylesheets): every chunk sheet
 repeats the statement, so whichever the document parses first establishes the same order.
 
 Specificity comes first in the key because layer order outranks it, so rules resolve as they would in one flat layer.

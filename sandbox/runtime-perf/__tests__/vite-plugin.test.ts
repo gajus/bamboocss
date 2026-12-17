@@ -6236,6 +6236,137 @@ describe.sequential('per-route stylesheets', () => {
     expect(sheets).toHaveLength(1)
     expect(String((sheets[0] as Rollup.OutputAsset).source)).toContain('811.1px')
   }, 60_000)
+
+  /**
+   * Two pages, each an entry of its own, as an MPA builds them and as Vike makes every page.
+   *
+   * What one page alone imports loads with that page, so its atoms go in a sheet of its chunk's own,
+   * which that page's document links after the sheet both link, and the other's does not. Counting
+   * what any entry imports as loaded up front kept them in the sheet both pages link. So did noting
+   * a compound class beside its own atoms, for one page a alone writes that stands for an atom both
+   * pages use.
+   */
+  const buildPages = async (run: typeof build) => {
+    const shell = join(cwd, 'src/__split-shell.tsx')
+    const pages = ['a', 'b'].map((page, index) => ({
+      page,
+      html: join(cwd, `__split-page-${page}.html`),
+      script: join(cwd, `src/__split-page-${page}.tsx`),
+      own: `83${index + 1}.1px`,
+      mixed: `83${index + 1}.2px`,
+    }))
+    onTestFinished(() => {
+      for (const file of [shell, ...pages.flatMap(({ html, script }) => [html, script])]) rmSync(file, { force: true })
+    })
+    writeFileSync(
+      shell,
+      `import 'virtual:bamboo.css'\n` +
+        `import { css } from '../styled-system/css'\n` +
+        `export const shell = css({ color: 'red600' })\n`,
+    )
+    for (const { page, html, script, own, mixed } of pages) {
+      writeFileSync(html, `<script type="module" src="/src/__split-page-${page}.tsx"></script>`)
+      writeFileSync(
+        script,
+        `import { css } from '../styled-system/css'\n` +
+          `import { shell } from './__split-shell'\n` +
+          `const own = css({ width: '[${own}]' })\n` +
+          `const mixed = css({ color: 'red600', height: '[${mixed}]' })\n` +
+          `document.body.className = [shell, own, mixed].join(' ')\n`,
+      )
+    }
+    const { output } = (await run({
+      root: cwd,
+      logLevel: 'silent',
+      css: { postcss: { plugins: [] } },
+      plugins: [bamboocss({ cwd, reportSummary: false })],
+      build: {
+        write: false,
+        manifest: true,
+        minify: false,
+        rollupOptions: {
+          input: pages.map(({ html }) => html),
+          output: { assetFileNames: 'assets/[name]-[hash][extname]' },
+        },
+      },
+    })) as Rollup.RollupOutput
+    return { output, pages }
+  }
+
+  type ManifestChunk = { css?: string[]; imports?: string[] }
+
+  const assertPages = ({ output, pages }: Awaited<ReturnType<typeof buildPages>>) => {
+    const sheets = output.filter(
+      (item): item is Rollup.OutputAsset => item.type === 'asset' && item.fileName.endsWith('.css'),
+    )
+    const source = (asset: Rollup.OutputAsset) => String(asset.source)
+    const entrySheet = sheets.find((asset) => source(asset).includes('--made-with-bamboo'))
+    expect(entrySheet, 'the sheet both pages link').toBeDefined()
+    const entryCss = source(entrySheet!)
+    expect(entryCss, 'an atom both pages use').toContain('red600')
+    expect(sheets, 'the shared sheet and one per page').toHaveLength(3)
+
+    const code = output.map((item) => ('code' in item ? item.code : '')).join('\n')
+    /** The compound class a chunk registers for the atoms of one style, by a value only it sets. */
+    const compoundSetting = (value: string) =>
+      [...code.matchAll(/["'`](_[\w-]{7})((?: [^"'` ]+)+)["'`]/g)].find((match) => match[2]!.includes(value))?.[1]
+    const sheetOf = (value: string) => sheets.find((asset) => asset !== entrySheet && source(asset).includes(value))
+    const manifest = JSON.parse(
+      String(
+        (output.find((item) => item.type === 'asset' && item.fileName.endsWith('manifest.json')) as Rollup.OutputAsset)
+          .source,
+      ),
+    ) as Record<string, ManifestChunk>
+    /**
+     * What a framework rendering the page links from the manifest, as Vike does: the sheets of
+     * everything the page's entry imports, then its own.
+     */
+    const linked = (key: string, seen = new Set<string>()): string[] => {
+      if (seen.has(key)) return []
+      seen.add(key)
+      const chunk = manifest[key]
+      expect(chunk, key).toBeDefined()
+      return [...(chunk!.imports ?? []).flatMap((imported) => linked(imported, seen)), ...(chunk!.css ?? [])]
+    }
+
+    for (const { page, own, mixed } of pages) {
+      const pageSheet = sheetOf(own)
+      expect(pageSheet, `page ${page} has a sheet`).toBeDefined()
+      expect(entryCss, `an atom only page ${page} uses`).not.toContain(own)
+      const compound = compoundSetting(mixed)
+      expect(compound, `the compound page ${page} writes`).toBeDefined()
+      expect(entryCss, 'which stands for an atom the shared sheet keeps').not.toContain(`.${compound}`)
+      expect(source(pageSheet!)).toContain(`.${compound}`)
+
+      const document = String(
+        (
+          output.find(
+            (item) => item.type === 'asset' && item.fileName.endsWith(`__split-page-${page}.html`),
+          ) as Rollup.OutputAsset
+        ).source,
+      )
+      const shared = document.indexOf(entrySheet!.fileName)
+      expect(shared, 'the page links the shared sheet').toBeGreaterThan(-1)
+      expect(document.indexOf(pageSheet!.fileName), 'and its own, after it').toBeGreaterThan(shared)
+      const other = pages.find((candidate) => candidate.page !== page)!
+      expect(document, "and not the other page's").not.toContain(sheetOf(other.own)!.fileName)
+
+      const key = Object.keys(manifest).find((name) => name.endsWith(`__split-page-${page}.html`))
+      expect(key, `page ${page} in the manifest`).toBeDefined()
+      expect(linked(key!), 'the manifest gives the page both sheets, its own last').toEqual([
+        entrySheet!.fileName,
+        pageSheet!.fileName,
+      ])
+    }
+  }
+
+  test('Vite 7 gives each page entry the atoms only it imports', async () => {
+    assertPages(await buildPages(build))
+  }, 60_000)
+
+  test('Vite 8 gives each page entry the atoms only it imports', async () => {
+    assertPages(await buildPages(buildVite8 as unknown as typeof build))
+  }, 60_000)
 })
 
 /**

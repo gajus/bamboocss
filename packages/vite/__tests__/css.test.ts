@@ -1192,6 +1192,200 @@ describe('a runtime join of compiled calls', () => {
   })
 })
 
+/**
+ * An entry per page, as an MPA builds and as Vike makes every page.
+ *
+ * Counting what any entry imports as loaded up front kept every page's atoms in the sheet every
+ * page downloads, and only what a page imports lazily split. What counts now is what every page
+ * loading the sheet imports. Here `core.js` carries the sheet and every page imports it, `router.js`
+ * is an entry loading no sheet, as Vike's client router is, `both.js` is imported by both pages and
+ * `orphan.js` by page a alone, though it imports nothing carrying the sheet.
+ */
+describe('an entry per page', () => {
+  const declarations: Record<string, string> = {
+    'c_[#300]': 'color:#300',
+    'w_[901px]': 'width:901px',
+    'w_[902px]': 'width:902px',
+    'w_[903px]': 'width:903px',
+    'w_[904px]': 'width:904px',
+  }
+  const atoms = Object.keys(declarations)
+  const sheet =
+    `@layer reset, base, tokens, utilities;` +
+    `@layer utilities{@layer s010-c0-p3000{${atoms.map((atom) => `.${esc(atom)}{${declarations[atom]}}`).join('')}}}` +
+    `:root{--made-with-bamboo:🌱}`
+  const classes: Record<string, string> = {
+    '/shell.tsx': 'c_[#300]',
+    '/page-a.tsx': 'w_[901px]',
+    '/page-b.tsx': 'w_[902px]',
+    '/orphan.tsx': 'w_[903px]',
+    '/both.tsx': 'w_[904px]',
+  }
+  const chunk = (name: string, isEntry: boolean, imports: string[], moduleId: string, css: string[] = []) => ({
+    type: 'chunk',
+    fileName: `${name}.js`,
+    name,
+    isEntry,
+    imports,
+    modules: { [moduleId]: {} },
+    code: ``,
+    viteMetadata: { importedCss: new Set(css) },
+  })
+  const run = async (environment: { name: string; config: object }) => {
+    const session = createStaticCompilationSession()
+    for (const atom of atoms) {
+      session.prunableClasses.add(esc(atom))
+      session.markClassUsed(atom)
+    }
+    session.classNamesOf = (_environment, moduleId) => (classes[moduleId] ? [classes[moduleId]] : [])
+    const generate = hookOf(bamboocssCssEarly({ session, pruneCss: true }).generateBundle)!
+    const bundle: Record<string, { type: string; source?: string; viteMetadata?: { importedCss: Set<string> } }> = {
+      'assets/core.css': { type: 'asset', fileName: 'assets/core.css', names: [], source: sheet } as never,
+      'router.js': chunk('router', true, [], '/router.ts'),
+      'core.js': chunk('core', false, [], '/shell.tsx', ['assets/core.css']),
+      'page-a.js': chunk('page-a', true, ['core.js', 'both.js', 'orphan.js'], '/page-a.tsx'),
+      'page-b.js': chunk('page-b', true, ['core.js', 'both.js'], '/page-b.tsx'),
+      'both.js': chunk('both', false, ['core.js'], '/both.tsx'),
+      'orphan.js': chunk('orphan', false, [], '/orphan.tsx'),
+    }
+    const emitFile = vi.fn(({ name, source }: { name: string; source: string }) => {
+      bundle[`assets/${name}`] = { type: 'asset', source }
+      return `assets/${name}`
+    })
+
+    await generate.call(
+      { environment, emitFile, getFileName: (reference: string) => reference } as never,
+      {} as never,
+      bundle as never,
+      false as never,
+    )
+    const entrySheet = Object.values(bundle).find((output) => output.source?.includes('--made-with-bamboo'))
+    return { bundle, emitFile, entrySheet: entrySheet?.source ?? '' }
+  }
+
+  test("gives each page the atoms only it imports, in a sheet linked where its chunk's are", async () => {
+    const { bundle, emitFile, entrySheet } = await run({
+      name: 'client',
+      config: { consumer: 'client', build: { emitAssets: true } },
+    })
+
+    expect(emitFile, "a sheet for each page's chunk").toHaveBeenCalledTimes(2)
+    expect(bundle['page-a.js']!.viteMetadata?.importedCss).toContain('assets/page-a.css')
+    expect(bundle['page-b.js']!.viteMetadata?.importedCss).toContain('assets/page-b.css')
+    expect(bundle['assets/page-a.css']!.source).toContain('901px')
+    expect(bundle['assets/page-b.css']!.source).toContain('902px')
+    expect(entrySheet, "page a's atom").not.toContain('901px')
+    expect(entrySheet, "page b's atom").not.toContain('902px')
+    expect(entrySheet, 'an atom of the chunk carrying the sheet').toContain('#300')
+    expect(entrySheet, 'an atom of a chunk every page imports').toContain('904px')
+    // Its sheet could be linked ahead of the entry sheet, which nothing else orders it after.
+    expect(entrySheet, 'an atom of a chunk importing nothing that carries the sheet').toContain('903px')
+  })
+
+  // What a server page links is its framework's call: Vike links a server sheet whose name hashes
+  // differently from all of the client page's in that page too.
+  test('keeps what any entry imports on a server, as before', async () => {
+    const { emitFile, entrySheet } = await run({
+      name: 'ssr',
+      config: { consumer: 'server', build: { ssr: true, emitAssets: true } },
+    })
+
+    expect(emitFile).not.toHaveBeenCalled()
+    for (const value of ['901px', '902px', '903px', '904px']) expect(entrySheet).toContain(value)
+  })
+})
+
+/**
+ * A compound class only a lazy chunk writes, standing for an atom the entry also uses.
+ *
+ * The compound is named in that atom's rule, with its declarations, so the two cannot compete, and
+ * the compound has to move with its chunk though the atom stays. Noting the two together kept nearly
+ * every compound in the entry sheet. What it does meet on an element still keeps it there.
+ */
+describe('a compound class a lazy chunk writes', () => {
+  const sheet =
+    `@layer reset, base, tokens, utilities;` +
+    `@layer utilities{@layer s010-c0-p3000{` +
+    `.c_\\[\\#400\\]{color:#400}.w_\\[905px\\]{width:905px}.m_\\[906px\\]{margin:906px}}}` +
+    `:root{--made-with-bamboo:🌱}`
+  const run = async (lazy: string) => {
+    const session = createStaticCompilationSession()
+    for (const atom of ['c_[#400]', 'w_[905px]', 'm_[906px]']) {
+      session.prunableClasses.add(esc(atom))
+      session.markClassUsed(atom)
+    }
+    session.compoundAtoms.set('_cmplazy', ['c_[#400]', 'w_[905px]'])
+    session.markClassUsed('_cmplazy')
+    // The default projection requires only atoms; a build's requires every compound its outputs write.
+    session.beginOutputProjection = () => ({
+      cssLoaded: true,
+      requiredClasses: new Set(session.usedClasses),
+      restore() {},
+    })
+    // The entry uses the compound's color, and the margin the lazy chunk may put beside it.
+    session.classNamesOf = (_environment, moduleId) =>
+      moduleId === '/lazy.tsx' ? [lazy] : moduleId === '/entry.tsx' ? ['c_[#400] m_[906px]'] : []
+    const generate = hookOf(bamboocssCssEarly({ session, pruneCss: true }).generateBundle)!
+    const bundle: Record<string, { type: string; source?: string }> = {
+      'a.css': { type: 'asset', fileName: 'a.css', names: [], source: sheet } as never,
+      'entry.js': {
+        type: 'chunk',
+        fileName: 'entry.js',
+        name: 'entry',
+        isEntry: true,
+        imports: [],
+        modules: { '/entry.tsx': {} },
+        code: ``,
+        viteMetadata: { importedCss: new Set(['a.css']) },
+      } as never,
+      'lazy.js': {
+        type: 'chunk',
+        fileName: 'lazy.js',
+        name: 'lazy',
+        isEntry: false,
+        imports: [],
+        modules: { '/lazy.tsx': {} },
+        code: ``,
+        viteMetadata: { importedCss: new Set<string>() },
+      } as never,
+    }
+    const emitFile = vi.fn(({ source }: { source: string }) => {
+      bundle['assets/lazy.css'] = { type: 'asset', source }
+      return 'assets/lazy.css'
+    })
+
+    await generate.call(
+      {
+        environment: { name: 'client', config: { consumer: 'client', build: { emitAssets: true } } },
+        emitFile,
+        getFileName: (reference: string) => reference,
+      } as never,
+      {} as never,
+      bundle as never,
+      false as never,
+    )
+    const entrySheet = Object.values(bundle).find((output) => output.source?.includes('--made-with-bamboo'))
+    return { emitFile, entrySheet: entrySheet?.source ?? '', lazySheet: bundle['assets/lazy.css']?.source ?? '' }
+  }
+
+  test('moves with its chunk while the atom it shares with the entry stays', async () => {
+    const { emitFile, entrySheet, lazySheet } = await run('_cmplazy')
+
+    expect(emitFile).toHaveBeenCalledOnce()
+    expect(lazySheet).toMatch(/\._cmplazy\{color:#400\}/)
+    expect(lazySheet).toMatch(/\._cmplazy\{width:905px\}/)
+    expect(entrySheet).not.toContain('_cmplazy')
+    expect(entrySheet, "the entry's atom").toMatch(/\.c_\\\[\\#400\\\]\{color:#400\}/)
+  })
+
+  test('stays beside a class it meets on an element that stays in the entry sheet', async () => {
+    const { emitFile, entrySheet } = await run('_cmplazy m_[906px]')
+
+    expect(emitFile, 'nothing moved').not.toHaveBeenCalled()
+    expect(entrySheet).toContain('_cmplazy')
+  })
+})
+
 // A watching build reads its config again only once it changed, as a dev server does; the host
 // is told so from the resolved config.
 describe('a watching build', () => {

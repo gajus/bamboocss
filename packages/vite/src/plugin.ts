@@ -84,16 +84,18 @@ export interface BambooVitePluginOptions {
    */
   pruneCss?: boolean
   /**
-   * Give each lazily loaded chunk a stylesheet of the utilities only it uses, and keep the
-   * rest in the entry sheet. Builds only, and only where Vite's own `build.cssCodeSplit` is on.
-   * Under `@vitejs/plugin-rsc` its server environment keeps the sheet whole, as the plugin links
-   * a server module's stylesheets only when the module imports CSS itself.
+   * Give each chunk that not every page loads a stylesheet of the utilities only it uses, and
+   * keep the rest in the entry sheet: a lazily loaded chunk, and where every page is an entry of
+   * its own, as in an MPA or under Vike, a chunk only some pages import. Builds only, and only
+   * where Vite's own `build.cssCodeSplit` is on. A server environment splits only what it imports
+   * lazily, and under `@vitejs/plugin-rsc` keeps the sheet whole, as the plugin links a server
+   * module's stylesheets only when the module imports CSS itself.
    *
    * An atom two chunks use stays in the entry sheet, so nothing is ever downloaded twice; a
    * route that is the only user of a style downloads that style with the route. Precedence
    * does not depend on which sheet a rule is in, since it lives in the cascade sublayers.
    * An atom a `cx()` joins with a class passed in at runtime stays in the entry sheet too, so
-   * whatever is passed in from a lazy chunk loads after it, whichever route loaded first.
+   * whatever is passed in from another chunk loads after it, whichever route loaded first.
    *
    * @default true
    */

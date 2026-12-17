@@ -119,6 +119,10 @@ await pass(environments.client)
  * class string. Where joined, 20 of each route's atoms are ones a `cx()` there joins with a class
  * passed in at runtime, which keeps them in the entry sheet: read against the case without, the
  * difference is what asking each module for them costs, plus the 240 rules that no longer move.
+ *
+ * Where each route is a page, it is an entry of its own importing the chunk carrying the sheet, as
+ * an MPA builds them and Vike makes every page: the same atoms split, found by what every page
+ * imports rather than by what none does.
  */
 const ROUTES = 12
 const routeAtoms = (route: number) => atoms.slice(route * 100, route * 100 + 100)
@@ -144,7 +148,7 @@ const splitSession = (joined: boolean) => {
 }
 
 /** A fresh bundle of the entry and its routes each time, with the hooks the split emits through. */
-const splitPass = (split: StaticCompilationSession) => {
+const splitPass = (split: StaticCompilationSession, pages = false) => {
   const run = bamboocssCssEarly({ session: split, pruneCss: true }).generateBundle as typeof generate
   return async () => {
     const bundle: Record<string, object> = {
@@ -153,7 +157,7 @@ const splitPass = (split: StaticCompilationSession) => {
         type: 'chunk',
         fileName: 'entry.js',
         name: 'entry',
-        isEntry: true,
+        isEntry: !pages,
         imports: [],
         modules: { '/src/entry.tsx': {} },
         code: `export const href = "/${ORIGINAL}"\n`,
@@ -165,8 +169,8 @@ const splitPass = (split: StaticCompilationSession) => {
         type: 'chunk',
         fileName: `route-${route}.js`,
         name: `route-${route}`,
-        isEntry: false,
-        imports: [],
+        isEntry: pages,
+        imports: pages ? ['entry.js'] : [],
         modules: { [`/src/route-${route}.tsx`]: {} },
         code: '',
         viteMetadata: { importedCss: new Set<string>() },
@@ -187,12 +191,14 @@ const splitPass = (split: StaticCompilationSession) => {
   }
 }
 
-// A split that stopped happening would leave both cases timing the pass above under another name.
-const sampled = Object.values(await splitPass(splitSession(false))()).filter((output) =>
-  (output as { fileName?: string }).fileName?.endsWith('.css'),
-)
-if (sampled.length !== ROUTES + 1) {
-  throw new Error(`Expected the entry sheet and one per route, found ${sampled.length} sheet(s).`)
+// A split that stopped happening would leave these cases timing the pass above under another name.
+for (const pages of [false, true]) {
+  const sampled = Object.values(await splitPass(splitSession(false), pages)()).filter((output) =>
+    (output as { fileName?: string }).fileName?.endsWith('.css'),
+  )
+  if (sampled.length !== ROUTES + 1) {
+    throw new Error(`Expected the entry sheet and one per route, found ${sampled.length} sheet(s).`)
+  }
 }
 
 const benchOptions = { iterations: 30, warmupIterations: 10, time: 1000 }
@@ -276,6 +282,15 @@ describe('early output pass, 3,000 atoms', () => {
     `the same split, ${ROUTES * 20} atoms joined at runtime`,
     async () => {
       await joined()
+    },
+    benchOptions,
+  )
+
+  const pages = splitPass(splitSession(false), true)
+  bench(
+    `the same split, each route a page entry importing the sheet's chunk`,
+    async () => {
+      await pages()
     },
     benchOptions,
   )

@@ -118,6 +118,12 @@ const generatedCssSource = (output: Rollup.OutputBundle[string]) => {
   return source.includes('--made-with-bamboo') ? source : undefined
 }
 
+/** The names of the generated stylesheets in this bundle, by which a chunk says it carries one. */
+export const generatedSheetNames = (bundle: Rollup.OutputBundle) =>
+  new Set(
+    Object.values(bundle).flatMap((output) => (generatedCssSource(output) === undefined ? [] : [output.fileName])),
+  )
+
 /**
  * Whether this bundle replaces a previously generated Bamboo stylesheet — or, given the set of
  * assets a pass already handled, whether any generated sheet is still waiting for one.

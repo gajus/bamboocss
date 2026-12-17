@@ -204,7 +204,7 @@ export const title = '_Ocpc8R:fs_lg _0vvNua:fw_bold'
 | `configPath`       | –       | Path to `bamboo.config.ts`, resolved the same way as the CLI.       |
 | `cwd`              | –       | Directory the config is resolved from.                              |
 | `pruneCss`         | `true`  | Remove rules for atoms no compiled module can emit. See below.      |
-| `splitCss`         | `true`  | Give each lazily loaded chunk a sheet of the atoms only it uses.    |
+| `splitCss`         | `true`  | Give each lazy or per-page chunk a sheet of the atoms only it uses. |
 | `compoundClasses`  | `true`  | Write one class for a class string only an element reads.           |
 | `inlineComponents` | `true`  | Write a component that only styles an element out where it is used. |
 
@@ -242,9 +242,11 @@ imports a module they cover, since it may call a recipe declared there. Excludin
 
 ### Per-route stylesheets
 
-A utility only one lazily loaded chunk uses goes into that chunk's own stylesheet, which Vite's manifest lists under the
-chunk and its preload helper fetches before the chunk runs. A utility two chunks use, one the entry or its static
-imports reach, or one `staticCss` asked for, stays in the entry sheet, so nothing is downloaded twice.
+A utility only one chunk uses goes into that chunk's own stylesheet where not every page loads the chunk: a lazily
+loaded chunk, and, where every page is an entry of its own, as in a multi-page app or under Vike, a chunk only some
+pages import. Vite's manifest lists the sheet under the chunk, its HTML plugin links it on the pages importing the
+chunk, and its preload helper fetches it before a lazily loaded chunk runs. A utility two chunks use, one every page
+loads anyway, or one `staticCss` asked for, stays in the entry sheet, so nothing is downloaded twice.
 
 The split is safe because precedence does not depend on which sheet a rule is in: it lives in the cascade layers and the
 [sublayers of utilities](/docs/concepts/cascade-layers#sublayers-of-utilities), and every chunk sheet opens with the
@@ -254,16 +256,18 @@ preflight and global styles.
 Within one sublayer, source order still decides, and a lazily loaded sheet joins the document when its chunk first
 loads, in whatever order the visitor opens routes. So two utilities a compiled class string puts on one element are
 never split across sheets, and the atoms a `cx()` joins with a class passed in at runtime, as a component's
-`cx(styles, className)` does, stay in the entry sheet, ahead of every lazily loaded sheet. Join classes through `cx()`
-for this to hold: the build does not see a join written as a template literal or with a helper such as `clsx`, and
+`cx(styles, className)` does, stay in the entry sheet, ahead of every chunk sheet. Join classes through `cx()` for this
+to hold: the build does not see a join written as a template literal or with a helper such as `clsx`, and
 [`no-unlayered-override`](https://github.com/gajus/bamboocss/blob/main/packages/eslint-plugin/docs/rules/no-unlayered-override.md)
-reports it.
+reports it. A page links a chunk's sheet after the sheets of what the chunk imports, so a chunk a page imports gets a
+sheet only where it imports the chunk carrying the entry sheet.
 
 Builds only, and only where Vite's `build.cssCodeSplit` is on, which it is unless you turned it off or are building a
-library. A framework that renders pages from a server environment links each chunk's sheets itself, as Astro does.
-`@vitejs/plugin-rsc` links them only for a server module that imports CSS itself, so under it the server environment
-keeps one sheet, and a server component loaded with `import()` has its utilities in the sheet every page links. Set
-`splitCss: false` to keep one sheet everywhere.
+library. A framework that renders pages from a server environment links each chunk's sheets itself, as Astro does, so a
+server environment splits only what it imports lazily: Vike, for one, also links a server page's sheet in the browser
+wherever the browser's page has none hashed the same. `@vitejs/plugin-rsc` links them only for a server module that
+imports CSS itself, so under it the server environment keeps one sheet, and a server component loaded with `import()`
+has its utilities in the sheet every page links. Set `splitCss: false` to keep one sheet everywhere.
 
 ### One class per element
 

@@ -198,22 +198,97 @@ const removedExports = (context: OutputContext, bundle: object) => {
 }
 
 /**
- * Which lazily loaded chunk each atom exclusive to one belongs to.
+ * The chunks whose atoms stay in the entry sheet whatever else uses them: those every page fetching
+ * that sheet fetches up front anyway, and those whose own sheet could be linked ahead of it.
  *
- * An atom belongs to a chunk when every module that emits it is in that chunk, and the chunk
- * is not loaded with an entry anyway — an entry, or anything an entry statically imports,
- * would put the atom in the entry sheet's own company either way. An atom two chunks share,
- * or one no compiled module emits — `staticCss` — has no owner and stays where every route
- * finds it. Loading with an entry is the static import closure of every entry, which is what
- * the browser fetches before the first render.
+ * Up front is an entry's static import closure, and the pages that count are the entries reaching
+ * a chunk that carries the entry sheet. An app with one entry splits only what it imports lazily.
+ * One with an entry per page — an MPA, or Vike, which makes every page one — also splits what only
+ * some pages import. Counting what any entry imports, as this once did, left every page-level
+ * chunk's atoms in the one sheet every page downloads.
+ *
+ * A chunk an entry imports has its sheet after the entry sheet only where it imports the chunk
+ * carrying that sheet: Vite's HTML plugin, its preload helper and Vike link a chunk's imports'
+ * sheets before its own. One that does not stays, since an atom held back for a class passed in at
+ * runtime relies on the entry sheet coming first (`chunkOwnership`).
+ *
+ * On a server, and where no chunk is known to carry the sheet, what any entry imports still counts.
+ * Which sheets a server page links is its framework's call: Vike links a server page's sheet in the
+ * client's page too where the hash in its name is none of theirs, so splitting a server's page
+ * chunks would hand each page a second copy of its atoms.
+ */
+const loadedUpFront = (chunks: readonly OutputChunkShape[], sheets: ReadonlySet<string>, browser: boolean) => {
+  const byFileName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]))
+  /** A chunk and everything it imports statically, which the browser loads before running it. */
+  const closureOf = (fileName: string) => {
+    const closure = new Set<string>()
+    const pending = [fileName]
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+      if (closure.has(next)) continue
+      closure.add(next)
+      for (const imported of byFileName.get(next)?.imports ?? []) pending.push(imported)
+    }
+    return closure
+  }
+  const entries = chunks.filter((chunk) => chunk.isEntry).map((chunk) => closureOf(chunk.fileName))
+  const anyEntry = new Set(entries.flatMap((closure) => [...closure]))
+  const carriers = browser
+    ? chunks
+        .filter((chunk) => [...(chunk.viteMetadata?.importedCss ?? [])].some((file) => sheets.has(file)))
+        .map((chunk) => chunk.fileName)
+    : []
+  const loading = entries.filter((closure) => carriers.some((carrier) => closure.has(carrier)))
+  if (!loading.length) return anyEntry
+
+  /** How many of the entries loading the sheet import each chunk. */
+  const loadedBy = new Map<string, number>()
+  for (const closure of loading) {
+    for (const fileName of closure) loadedBy.set(fileName, (loadedBy.get(fileName) ?? 0) + 1)
+  }
+  const importers = new Map<string, string[]>()
+  for (const chunk of chunks) {
+    for (const imported of chunk.imports) {
+      const named = importers.get(imported)
+      if (named) named.push(chunk.fileName)
+      else importers.set(imported, [chunk.fileName])
+    }
+  }
+  /** The carriers and everything importing one, however indirectly. */
+  const afterSheet = new Set<string>()
+  const pending = [...carriers]
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    if (afterSheet.has(next)) continue
+    afterSheet.add(next)
+    pending.push(...(importers.get(next) ?? []))
+  }
+
+  const eager = new Set(carriers)
+  for (const fileName of anyEntry) {
+    if (loadedBy.get(fileName) === loading.length || !afterSheet.has(fileName)) eager.add(fileName)
+  }
+  return eager
+}
+
+/**
+ * Which chunk each atom exclusive to one belongs to, for a sheet of that chunk's own.
+ *
+ * An atom belongs to a chunk when every module that emits it is in that chunk, and the chunk is
+ * not one whose atoms stay in the entry sheet (`loadedUpFront`). An atom two chunks share, or one
+ * no compiled module emits — `staticCss` — has no owner and stays where every route finds it.
  *
  * Nor has an atom a `cx()` joins with a class passed in at runtime, as `cx(css({ … }), className)`
  * does. What it competes with is decided at runtime, so co-occurrence cannot say, and two lazy
  * sheets reach the document in the order their chunks first loaded, which is the order the visitor
- * opened routes in. In the entry sheet it comes before every lazy sheet, so a class passed in from
- * a lazy chunk is after it whichever route came first.
+ * opened routes in. In the entry sheet it comes before every chunk sheet, so a class passed in from
+ * any chunk is after it whichever route came first.
  */
-const chunkOwnership = (bundle: object, environment: string, session: StaticCompilationSession) => {
+const chunkOwnership = (
+  bundle: object,
+  environment: string,
+  session: StaticCompilationSession,
+  /** The generated sheets' names, and whether a browser loads this output. */
+  { sheets, browser }: { sheets: ReadonlySet<string>; browser: boolean },
+) => {
   const classNamesOf = session.classNamesOf
   const joinedClassNamesOf = session.joinedClassNamesOf
   const joinGroupsOf = session.joinGroupsOf
@@ -230,29 +305,44 @@ const chunkOwnership = (bundle: object, environment: string, session: StaticComp
    */
   const coOccurrences = new Map<string, Set<string>>()
   if (!classNamesOf) return { ownership, coOccurrences }
-  /** Any two of these can reach one element, so they can compete in the cascade. */
+  const none: ReadonlySet<string> = new Set()
+  /** The escape-free atoms of each compound, by its name. */
+  const ownAtoms = new Map<string, ReadonlySet<string>>()
+  const atomsOf = (className: string) => {
+    let atoms = ownAtoms.get(className)
+    if (atoms === undefined) {
+      const named = session.compoundAtoms.get(className)
+      atoms = named ? new Set(named.map(bare)) : none
+      ownAtoms.set(className, atoms)
+    }
+    return atoms
+  }
+  /**
+   * Any two of these can reach one element, so they can compete in the cascade, but for a compound
+   * and an atom of its own: the compound is named in that atom's rules, so the two set the same
+   * declarations wherever either applies. Noted, a compound naming an atom another chunk uses stayed
+   * in the entry sheet with it, and that is nearly every compound.
+   */
   const noteTogether = (together: readonly string[]) => {
     if (together.length < 2) return
     for (const className of together) {
-      const neighbours = coOccurrences.get(className) ?? new Set<string>()
-      for (const neighbour of together) if (neighbour !== className) neighbours.add(neighbour)
-      coOccurrences.set(className, neighbours)
+      const own = atomsOf(className)
+      let neighbours: Set<string> | undefined
+      for (const neighbour of together) {
+        if (neighbour === className || own.has(neighbour) || atomsOf(neighbour).has(className)) continue
+        neighbours ??= coOccurrences.get(className) ?? new Set<string>()
+        neighbours.add(neighbour)
+      }
+      if (neighbours) coOccurrences.set(className, neighbours)
     }
   }
 
   const chunks = Object.values(bundle as Record<string, { type: string }>).filter(
     (output): output is OutputChunkShape => output.type === 'chunk',
   )
-  const byFileName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]))
-  const eager = new Set<string>()
-  const visit = (fileName: string) => {
-    if (eager.has(fileName)) return
-    eager.add(fileName)
-    for (const imported of byFileName.get(fileName)?.imports ?? []) visit(imported)
-  }
-  for (const chunk of chunks) if (chunk.isEntry) visit(chunk.fileName)
+  const eager = loadedUpFront(chunks, sheets, browser)
 
-  // `null` marks an atom seen from more than one chunk, or from an eager one.
+  // `null` marks an atom seen from more than one chunk, or from one whose atoms stay.
   const owners = new Map<string, string | null>()
   /** Atoms a `cx()` in this output joins with a class passed in at runtime. */
   const joined = new Set<string>()
@@ -284,8 +374,8 @@ const chunkOwnership = (bundle: object, environment: string, session: StaticComp
   for (const [className, owner] of owners) if (owner !== null) ownership.set(className, owner)
   logger.debug(
     'vite',
-    `Split: ${chunks.length} chunk(s), ${eager.size} loaded with an entry, ${owners.size} atom(s) seen, ` +
-      `${ownership.size} owned by a lazy chunk, ${joined.size} joined with a class passed in at runtime.`,
+    `Split: ${chunks.length} chunk(s), ${eager.size} keeping their atoms, ${owners.size} atom(s) seen, ` +
+      `${ownership.size} owned by a chunk, ${joined.size} joined with a class passed in at runtime.`,
   )
   return { ownership, coOccurrences }
 }
@@ -342,7 +432,8 @@ const pruneEmittedSheets = async (
   // Load the complete parser/remapping closure before opening the output projection. A
   // rejected chunk load therefore publishes no partial reachability or prune state, and the
   // process-wide retryable loader lets a later rebuild recover.
-  const { adoptEmittedSheet, containsGeneratedCssAsset, optimizeStaticCssAssets } = await loadCssOutputModule()
+  const { adoptEmittedSheet, containsGeneratedCssAsset, generatedSheetNames, optimizeStaticCssAssets } =
+    await loadCssOutputModule()
   let handledNames = session.prunedSheetNames.get(outputOptions)
   if (!handledNames) {
     handledNames = new Set()
@@ -420,7 +511,10 @@ const pruneEmittedSheets = async (
       context.emitFile &&
       context.getFileName
         ? {
-            ...chunkOwnership(bundle, environmentName, session),
+            ...chunkOwnership(bundle, environmentName, session, {
+              sheets: generatedSheetNames(bundle as never),
+              browser,
+            }),
             emit: (chunkFileName: string, css: string) => {
               const chunk = (bundle as Record<string, OutputChunkShape | undefined>)[chunkFileName]
               const referenceId = context.emitFile!({

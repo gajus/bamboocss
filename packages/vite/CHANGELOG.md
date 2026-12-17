@@ -1,5 +1,19 @@
 # @bamboocss/vite
 
+## 1.67.11
+
+### Patch Changes
+
+- Updated dependencies [1f98492]
+- Updated dependencies [ec77631]
+- Updated dependencies [526ed09]
+  - @bamboocss/core@1.67.11
+  - @bamboocss/shared@1.67.11
+  - @bamboocss/node@1.67.11
+  - @bamboocss/config@1.67.11
+  - @bamboocss/logger@1.67.11
+  - @bamboocss/types@1.67.11
+
 ## 1.67.10
 
 ### Patch Changes

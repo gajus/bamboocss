@@ -1,5 +1,11 @@
 # @bamboocss/preset-open-props
 
+## 1.67.11
+
+### Patch Changes
+
+- @bamboocss/types@1.67.11
+
 ## 1.67.10
 
 ### Patch Changes

@@ -1,5 +1,23 @@
 # @bamboocss/core
 
+## 1.67.11
+
+### Patch Changes
+
+- 1f98492: `flexLineCount: 2` writes `flex-line-count: 2` instead of `2px`. The property takes an integer and pairs with
+  `flex-wrap: balance`; suffixed, the browser dropped it, and nothing warned, since the grammar values are validated
+  against does not know the property yet.
+- 526ed09: `revert-rule` builds, on any property. It is a CSS-wide keyword, in every engine as of 2026, and newer than
+  the grammar values are validated against, which read it as an unknown keyword: `color: 'revert-rule'` failed the build
+  as a missing `colors` token, as did any property drawing on tokens, and the rest warned that the browser would drop
+  it. The `[revert-rule]` escape that warning recommends was then reported by the stylesheet check.
+- Updated dependencies [ec77631]
+  - @bamboocss/shared@1.67.11
+  - @bamboocss/token-dictionary@1.67.11
+  - @bamboocss/is-valid-prop@1.67.11
+  - @bamboocss/logger@1.67.11
+  - @bamboocss/types@1.67.11
+
 ## 1.67.10
 
 ### Patch Changes

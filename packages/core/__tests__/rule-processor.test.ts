@@ -1336,6 +1336,14 @@ describe('js to css', () => {
     `)
   })
 
+  /**
+   * `flex-line-count: <integer [1,∞]>`, which pairs with `flex-wrap: balance`. Suffixed, `2px` is
+   * dropped by the browser, and nothing says so: the grammar does not know the property yet.
+   */
+  test('unitless, for a property newer than the grammar', () => {
+    expect(css({ flexLineCount: 2 }).css).toContain('flex-line-count: 2;')
+  })
+
   test('preserves casing for css variable', () => {
     const result = css({
       '--testVariable0': '0',

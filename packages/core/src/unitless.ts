@@ -17,6 +17,7 @@ const keys: Record<string, true> = {
   flexShrink: true,
   flexNegative: true,
   flexOrder: true,
+  flexLineCount: true,
   gridRow: true,
   gridRowEnd: true,
   gridRowSpan: true,

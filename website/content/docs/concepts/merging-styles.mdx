@@ -22,42 +22,40 @@ const style2 = {
 const className = css(style1, style2) // => '_w1ddk4:bg_blue _Btm_AK:c_white'
 ```
 
-When a style object is not in the same file as the component, define it with the `css.raw` function.
-
-> `css.raw(...)` is an identity function: it returns its input, and tells the compiler the value is a style object.
-> Recipes have no `.raw()` — to combine a recipe with other styles, see the `cx()` sections below.
+A style object in another file merges the same way: the compiler reads it where it is declared. To type one, use
+[`SystemStyleObject`](/docs/concepts/writing-styles#typescript).
 
 ```js filename="style.js"
-import { css } from 'styled-system/css'
-
-export const style1 = css.raw({
+export const style1 = {
   bg: 'red',
   color: 'white',
-})
+}
 
 // component.js
 import { css } from 'styled-system/css'
 import { style1 } from './style.js'
 
-const style2 = css.raw({
+const style2 = {
   bg: 'blue',
-})
+}
 
 const className = css(style1, style2) // => '_w1ddk4:bg_blue _Btm_AK:c_white'
 ```
 
-## Spreading `css.raw` objects
+> Write a style object as a plain object, not with `css.raw()`: every call of it fails the build with `raw-call`, since
+> one left in the bundle keeps the style runtime. Recipes have no `.raw()` either — to combine a recipe with other
+> styles, see the `cx()` sections below.
 
-> **Added in v1.6.1**
+## Spreading style objects
 
-You can spread `css.raw` objects within style declarations, to reuse styles in nested selectors and conditions:
+You can spread a style object within style declarations, to reuse styles in nested selectors and conditions:
 
 ### Child selectors
 
 ```js
 import { css } from 'styled-system/css'
 
-const baseStyles = css.raw({ margin: 0, padding: 0 })
+const baseStyles = { margin: 0, padding: 0 }
 
 const component = css({
   '& p': { ...baseStyles, fontSize: '1rem' },
@@ -70,7 +68,7 @@ const component = css({
 ```js
 import { css } from 'styled-system/css'
 
-const interactive = css.raw({ cursor: 'pointer', transition: 'all 0.2s' })
+const interactive = { cursor: 'pointer', transition: 'all 0.2s' }
 
 const card = css({
   _hover: {

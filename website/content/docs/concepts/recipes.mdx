@@ -616,3 +616,8 @@ badge.raw({ tone: 'loud' }) //  runtime-binding — returns a style object, not 
 
 The diagnostic names the file and line of the read that has to change. A module that only calls the recipe reports
 nothing, wherever the recipe was declared.
+
+Recipes kept together in an object of the module, `const styles = { button: cva({ ... }), card: sva({ ... }) }`, compile
+the same way, called as `styles.button({ size })` or split with `styles.button.splitVariantProps(props)`. That holds
+while the object itself is read only so: exporting it, aliasing it, spreading it or reading it by a key known only at
+runtime fails the build with `runtime-binding`.

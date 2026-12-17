@@ -149,16 +149,19 @@ build. See [classname concatenation](/docs/concepts/writing-styles#classname-con
 compares and what it leaves to the cascade, and [source compilation](/docs/guides/source-transformation) for the
 `opaque-composition` diagnostic that names it.
 
-## `css.raw()`
+## Shared style objects
 
-`css.raw()` returns a style object for build-time composition; it does not return a class. The outer class-producing
-call must still compile:
+Styles several calls share are a plain object, which the compiler reads where it is declared, in this module or another.
+The outer class-producing call must still compile:
 
 ```tsx
-const shared = css.raw({ display: 'flex' })
+import { css } from '../styled-system/css'
+import type { SystemStyleObject } from '../styled-system/types'
+
+const shared = { display: 'flex' } satisfies SystemStyleObject
 const className = css(shared, { gap: '4' })
 ```
 
-A live `css.raw()` result passed around at runtime violates the strict compiler contract and fails the build.
+Not `css.raw()`: every call of it fails the build with `raw-call`, since one left in the bundle keeps the style runtime.
 
 See [Source compilation](/docs/guides/source-transformation) for the complete list of accepted and rejected call shapes.

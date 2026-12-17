@@ -86,8 +86,10 @@ classes are constructed outside Bamboo's analyzable source graph. A value with n
 progress width, a dragged offset — belongs in the `style` attribute, or in a CSS variable the compiled rule reads where
 the value has to participate in the cascade: see [dynamic styling](/docs/guides/dynamic-styling#continuous-values).
 
-`css.raw()` does not compile to a class: it returns a style object. A live use of it fails the strict compiler contract
-because it retains the style runtime.
+Every `css.raw()` call fails the build with `raw-call`: it returns a style object, not a class, and one left in the
+bundle retains the style runtime. A style object to compose is a plain object, which `css()` reads where it is declared,
+in this module or another. A pattern's `.raw()` fails the build too: call the pattern for its class and compose that
+with `cx()`.
 
 ### Inline `cva()` and `sva()` recipes
 
@@ -155,6 +157,10 @@ badge.raw({ tone: 'loud' }) //  runtime-binding — returns a style object, not 
 
 Exporting is fine, and so is calling the recipe from another module — that call compiles like any other. The diagnostic
 names the file and line of the read, which is what has to change, not the declaration.
+
+A recipe can also be held in an object of its module and called through it, `const styles = { button: cva({ ... }) }`
+and `styles.button({ size })`, where the object is read only that way. Exported, aliased, spread, written to, passed
+along or read by a key known only at runtime, the object keeps its recipes, and the build fails with `runtime-binding`.
 
 ### Config recipes
 

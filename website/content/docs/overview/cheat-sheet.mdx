@@ -32,8 +32,8 @@ property:
 
 ```jsx
 css({ padding: '4' }, { padding: '8' }) // → padding 8
-css(css.raw({ padding: '4' }), { padding: '8' }) // both objects are statically available
-css.raw({ padding: '4' }) // a style object to merge later
+const base = { padding: '4' } // a style object to merge later, in this module or another
+css(base, { padding: '8' }) // → padding 8: both objects are known at build time
 ```
 
 See [Merging styles](/docs/concepts/merging-styles).

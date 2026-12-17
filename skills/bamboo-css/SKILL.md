@@ -96,10 +96,12 @@ const panel = css({ width: 'var(--panel-width)', md: { width: '100%' } })
   `&&`: write `active ? 'red.300' : undefined`.
 - A choice's test is copied into the compiled call and asked there, once, so it may read anything but a Bamboo import or
   a recipe, which the compiler removes: `dynamic`.
-- `css.raw()` returns a style object to compose, `css(shared, { gap: '4' })`. Used as a live value it is `raw-call`.
+- A style object to compose is a plain object, `css(shared, { gap: '4' })`, declared in this module or another. Every
+  `css.raw()` call is `raw-call`. A pattern's `.raw()` fails too: call the pattern and compose its class with `cx()`.
 - An inline `cva`/`sva` declaration is erased. Call it anywhere, other modules included; never read the binding
   (`const alias = badge`, `badge.raw()`, passing `badge` along or putting it in context): `runtime-binding`. Besides
-  being called, a recipe has `splitVariantProps` and nothing else.
+  being called, a recipe has `splitVariantProps` and nothing else. Recipes may sit in a module-local object,
+  `const styles = { button: cva(…) }`, called as `styles.button(…)`, while nothing else reads the object.
 - A responsive variant selection, `button({ size: { base: 'sm', md: 'lg' } })`, is rejected. Write the condition inside
   the variant's styles.
 - Each variant chosen at runtime multiplies the states the build enumerates. Past `maxRecipeStates` (65,536, a
@@ -114,7 +116,7 @@ const panel = css({ width: 'var(--panel-width)', md: { width: '100%' } })
 | ------------------- | ---------------------------------------------------------------------------------------------------- |
 | `dynamic`           | A value, spread, key, choice or helper the compiler will not guess. The line names it and where.     |
 | `recipe-call`       | A recipe selection it cannot enumerate: a spread, a computed key, a responsive object.               |
-| `raw-call`          | `.raw()` used as a value.                                                                            |
+| `raw-call`          | A `.raw()` call. Write a style object as a plain object; call a pattern or recipe for its class.     |
 | `runtime-binding`   | A Bamboo import read rather than called, usually an erased recipe aliased, passed on or re-exported. |
 | `unresolved-token`  | A `token()` path that names no token. Default one that may: `token(path) ?? '#fff'`.                 |
 | `unknown-condition` | A nested key that is neither a property nor a condition: `_hovr`, or `svg` written without `&`.      |

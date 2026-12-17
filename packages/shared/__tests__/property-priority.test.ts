@@ -79,4 +79,30 @@ describe('property priority', () => {
       ]
     `)
   })
+
+  // Gap decorations nest a level deeper than any shorthand before them: `ruleInset` sets
+  // `columnRuleInset`, which sets `columnRuleInsetCap`, which sets `columnRuleInsetCapStart`.
+  test('gap decorations', () => {
+    expect(
+      sort([
+        'columnRuleInsetCapStart',
+        'rowRuleColor',
+        'columnRuleInsetCap',
+        'rule',
+        'ruleColor',
+        'columnRuleInset',
+        'rowRule',
+        'ruleInset',
+      ]),
+    ).toEqual([
+      'ruleInset',
+      'rule',
+      'columnRuleInset',
+      'columnRuleInsetCap',
+      'ruleColor',
+      'rowRule',
+      'columnRuleInsetCapStart',
+      'rowRuleColor',
+    ])
+  })
 })

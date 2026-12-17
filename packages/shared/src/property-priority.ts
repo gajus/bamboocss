@@ -6,6 +6,8 @@ const longHandPhysical = new Set<string>()
 const longHandLogical = new Set<string>()
 const shorthandsOfLonghands = new Set<string>()
 const shorthandsOfShorthands = new Set<string>()
+/** `ruleInset`, three levels above its longhands. @see CSS Gap Decorations below */
+const shorthandsOfShorthandsOfShorthands = new Set<string>()
 
 // Composition and Blending
 longHandLogical.add('backgroundBlendMode')
@@ -34,7 +36,17 @@ longHandLogical.add('scrollTimelineName')
 
 longHandLogical.add('timelineScope')
 
-shorthandsOfLonghands.add('timelineTrigger')
+// Scroll-triggered animations. `timelineTrigger` sets both ranges, each a shorthand of its
+// `Start` and `End`, as `animation` sets `animationRange`.
+shorthandsOfShorthands.add('timelineTrigger')
+longHandLogical.add('timelineTriggerName')
+longHandLogical.add('timelineTriggerSource')
+shorthandsOfLonghands.add('timelineTriggerActivationRange')
+longHandLogical.add('timelineTriggerActivationRangeStart')
+longHandLogical.add('timelineTriggerActivationRangeEnd')
+shorthandsOfLonghands.add('timelineTriggerActiveRange')
+longHandLogical.add('timelineTriggerActiveRangeStart')
+longHandLogical.add('timelineTriggerActiveRangeEnd')
 
 shorthandsOfLonghands.add('viewTimeline')
 longHandLogical.add('viewTimelineAxis')
@@ -255,6 +267,64 @@ shorthandsOfLonghands.add('columnRule')
 longHandLogical.add('columnRuleColor')
 longHandLogical.add('columnRuleStyle')
 longHandLogical.add('columnRuleWidth')
+
+// CSS Gap Decorations, https://drafts.csswg.org/css-gaps-1/
+//
+// `columnRule` above, now drawn in grid and flex gaps too, gains a twin for rows, and each of
+// its properties a shorthand setting both. Unlisted, a shorthand ranks as a longhand, sharing
+// a sublayer with what it sets, and `rule` beside `rowRuleColor` resolves by which rule the
+// sheet happens to write last.
+//
+// The insets nest deepest. `ruleInset` sets `columnRuleInset`, which sets `columnRuleInsetCap`,
+// which sets `columnRuleInsetCapStart` — a level more than any shorthand before them, so
+// `ruleInset` takes a tier of its own below `rule`'s.
+shorthandsOfShorthandsOfShorthands.add('ruleInset')
+shorthandsOfShorthands.add('rule')
+shorthandsOfShorthands.add('columnRuleInset')
+shorthandsOfShorthands.add('rowRuleInset')
+shorthandsOfShorthands.add('ruleInsetCap')
+shorthandsOfShorthands.add('ruleInsetJunction')
+shorthandsOfShorthands.add('ruleInsetStart')
+shorthandsOfShorthands.add('ruleInsetEnd')
+
+shorthandsOfLonghands.add('rowRule')
+longHandLogical.add('rowRuleColor')
+longHandLogical.add('rowRuleStyle')
+longHandLogical.add('rowRuleWidth')
+
+shorthandsOfLonghands.add('ruleColor')
+shorthandsOfLonghands.add('ruleStyle')
+shorthandsOfLonghands.add('ruleWidth')
+
+shorthandsOfLonghands.add('ruleBreak')
+longHandLogical.add('columnRuleBreak')
+longHandLogical.add('rowRuleBreak')
+
+shorthandsOfLonghands.add('ruleVisibilityItems')
+longHandLogical.add('columnRuleVisibilityItems')
+longHandLogical.add('rowRuleVisibilityItems')
+
+// Each `Cap` and `Junction` sets its `Start` and `End`; each `Start` and `End` sets the `Cap`
+// and the `Junction` one on its side. Two shorthands of the same longhand rank alike, as
+// `borderColor` and `borderTop` do.
+shorthandsOfLonghands.add('columnRuleInsetCap')
+shorthandsOfLonghands.add('columnRuleInsetJunction')
+shorthandsOfLonghands.add('columnRuleInsetStart')
+shorthandsOfLonghands.add('columnRuleInsetEnd')
+shorthandsOfLonghands.add('rowRuleInsetCap')
+shorthandsOfLonghands.add('rowRuleInsetJunction')
+shorthandsOfLonghands.add('rowRuleInsetStart')
+shorthandsOfLonghands.add('rowRuleInsetEnd')
+longHandLogical.add('columnRuleInsetCapStart')
+longHandLogical.add('columnRuleInsetCapEnd')
+longHandLogical.add('columnRuleInsetJunctionStart')
+longHandLogical.add('columnRuleInsetJunctionEnd')
+longHandLogical.add('rowRuleInsetCapStart')
+longHandLogical.add('rowRuleInsetCapEnd')
+longHandLogical.add('rowRuleInsetJunctionStart')
+longHandLogical.add('rowRuleInsetJunctionEnd')
+
+longHandLogical.add('ruleOverlap')
 
 // CSS Containment
 longHandLogical.add('contain')
@@ -637,12 +707,25 @@ longHandLogical.add('markerEnd')
 longHandLogical.add('markerMid')
 longHandLogical.add('markerStart')
 
+/**
+ * The sets above as one lookup, so a property costs one probe whichever tier it is in. Asked in
+ * turn, they cost an unlisted property one probe per tier, and the sorter asks twice per
+ * comparison. Written lowest first: a property in two sets keeps the higher, as it did when the
+ * physical longhands were asked first.
+ */
+const priorities = new Map<string, number>()
+for (const [properties, priority] of [
+  [shorthandsOfShorthandsOfShorthands, 500],
+  [shorthandsOfShorthands, 1000],
+  [shorthandsOfLonghands, 2000],
+  [longHandLogical, 3000],
+  [longHandPhysical, 4000],
+] as const) {
+  for (const property of properties) priorities.set(property, priority)
+}
+
 export function getPropertyPriority(key: string): number {
   if (key === 'all') return 0
   if (key.startsWith('--')) return 1
-  if (longHandPhysical.has(key)) return 4000
-  if (longHandLogical.has(key)) return 3000
-  if (shorthandsOfLonghands.has(key)) return 2000
-  if (shorthandsOfShorthands.has(key)) return 1000
-  return 3000
+  return priorities.get(key) ?? 3000
 }

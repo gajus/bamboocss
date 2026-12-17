@@ -16,14 +16,21 @@ import chrome from './chrome-shorthands.json' with { type: 'json' }
  * takes are held to it; Chrome also knows a hundred `-webkit-` aliases nothing types.
  */
 const shorthands = new Map(Object.entries(chrome.shorthands).map(([name, longhands]) => [name, new Set(longhands)]))
-const taken = new Set(allCssProperties)
+const listed = new Set(allCssProperties)
+/**
+ * `css()` takes any property, and is-valid-prop lists mdn-data's, which lags Chrome: 2.27.1 has
+ * none of the gap-decoration shorthands, `rule` among them, and while that list was the whole of
+ * this filter they ranked as longhands unseen. So every unprefixed name is held, and of the
+ * `-webkit-` aliases only those mdn-data lists.
+ */
+const taken = (name: string) => listed.has(name) || !/^(?:Webkit|Moz|ms)[A-Z]/.test(name)
 const ranked = (name: string) => `${name} ${getPropertyPriority(name)}`
 
 describe('a shorthand css() takes', () => {
   test('ranks below every longhand it sets', () => {
     const ties: string[] = []
     for (const [shorthand, longhands] of shorthands) {
-      if (!taken.has(shorthand)) continue
+      if (!taken(shorthand)) continue
       for (const longhand of longhands) {
         if (getPropertyPriority(shorthand) >= getPropertyPriority(longhand)) {
           ties.push(`${ranked(shorthand)} ≥ ${ranked(longhand)}`)
@@ -43,7 +50,7 @@ describe('a shorthand css() takes', () => {
   test('ranks below every shorthand nested in it', () => {
     const ties: string[] = []
     for (const [shorthand, longhands] of shorthands) {
-      if (!taken.has(shorthand)) continue
+      if (!taken(shorthand)) continue
       for (const [nested, its] of shorthands) {
         const isNested = its.size > 1 && its.size < longhands.size && [...its].every((name) => longhands.has(name))
         if (isNested && getPropertyPriority(shorthand) >= getPropertyPriority(nested)) {
@@ -71,6 +78,20 @@ describe('a longhand wins over the shorthand that sets it, whichever arrives fir
     ],
     [{ textBox: 'trim-both cap alphabetic' }, { textBoxTrim: 'none' }, /\btext-box(?:-trim)?:/g, '.text-box-trim_none'],
     [{ grid: 'auto-flow / 1fr' }, { gridTemplate: 'none' }, /\bgrid(?:-template)?:/g, '.grid-template_none'],
+    [{ rule: '1px solid red' }, { rowRuleColor: 'blue' }, /\b(?:rule|row-rule-color):/g, '.row-rule-color_blue'],
+    // Three levels apart: `ruleInset` sets `columnRuleInset`, which sets `columnRuleInsetCap`.
+    [
+      { ruleInset: '4px' },
+      { columnRuleInset: '8px' },
+      /\b(?:rule-inset|column-rule-inset):/g,
+      '.column-rule-inset_8px',
+    ],
+    [
+      { timelineTriggerActiveRange: 'normal' },
+      { timelineTriggerActiveRangeStart: 'normal' },
+      /\btimeline-trigger-active-range(?:-start)?:/g,
+      '.timeline-trigger-active-range-start_normal',
+    ],
   ])('%o and %o', (shorthand, longhand, names, winner) => {
     for (const arrival of [
       [shorthand, longhand],
@@ -93,5 +114,19 @@ test('the table is a Chrome that expands the shorthands this is about', () => {
   // mdn-data lists neither of these as a shorthand of what it sets.
   expect(chrome.shorthands.whiteSpace).toEqual(['textWrapMode', 'whiteSpaceCollapse'])
   expect(chrome.shorthands.borderBlockColor).toEqual(['borderBlockEndColor', 'borderBlockStartColor'])
+  // Nor these at all: CSS Gap Decorations, which Chrome shipped in 149, and scroll-triggered animations.
+  expect(chrome.shorthands.rule).toEqual([
+    'columnRuleColor',
+    'columnRuleStyle',
+    'columnRuleWidth',
+    'rowRuleColor',
+    'rowRuleStyle',
+    'rowRuleWidth',
+  ])
+  expect(chrome.shorthands.ruleInset).toHaveLength(8)
+  expect(chrome.shorthands.timelineTriggerActiveRange).toEqual([
+    'timelineTriggerActiveRangeEnd',
+    'timelineTriggerActiveRangeStart',
+  ])
   expect(shorthands.size).toBeGreaterThan(200)
 })

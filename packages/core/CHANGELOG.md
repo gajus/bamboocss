@@ -1,5 +1,18 @@
 # @bamboocss/core
 
+## 1.67.12
+
+### Patch Changes
+
+- 66b04d3: `readingOrder: 2` writes `reading-order: 2` instead of `2px`. The property takes an integer and pairs with
+  `reading-flow`; suffixed, the browser dropped it, and the build reported it as an invalid declaration (an error under
+  `invalidDeclaration: 'error'`).
+  - @bamboocss/is-valid-prop@1.67.12
+  - @bamboocss/logger@1.67.12
+  - @bamboocss/shared@1.67.12
+  - @bamboocss/token-dictionary@1.67.12
+  - @bamboocss/types@1.67.12
+
 ## 1.67.11
 
 ### Patch Changes

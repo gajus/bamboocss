@@ -134,7 +134,9 @@ const holderOf = (
  * it, where an element carrying the compound matches exactly what one carrying the atom did, and as
  * strongly. That holds wherever every place it names the atom is on one element: named once, twice as
  * `&&` writes it to raise its specificity, inside the `:is()` core writes around `&` beside a
- * combinator, or on an ancestor, `&& > *`. Under a `:not()` or `:nth-child(… of)`, which can match an
+ * combinator, or on an ancestor, `&& > *`, though the fold leaves an atom whose rule styles another
+ * element off every compound (`conditionStylesAnotherElement`), so a build meets that last only where
+ * it read a condition as styling the element itself. Under a `:not()` or `:nth-child(… of)`, which can match an
  * element for what it does not carry, it holds only beside a place the selector requires the atom:
  * `.atom:not(.atom.x)` gets siblings, while `.x:not(.atom)` names them all, `.x:not(:is(.atom,…))`, as
  * `.x:not(.compound)` would match an element carrying another compound of the atom.

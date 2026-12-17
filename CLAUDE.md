@@ -125,25 +125,30 @@ own `styled-system` answers wrong.
 
 **A build writes every compiled class string as one compound class.** The fold names it by a hash of its atoms
 (`compound-class.ts`) and reports it in `FoldResult.compounds`; `pruneStaticCss` adds it beside every selector of its
-atoms before pruning, so it matches the same rules in the same sublayers and order. A selector naming an atom only on
-one element — `&&`, `&& > *`, `_dark` with `&&` — gets a sibling naming the compound at each place. One naming it on
-two, `& + &`, is written once for each alternative at the element it matches and lists them all at the other,
-`:is(.atom,.compound…)`, joining a list an earlier pass wrote rather than nesting one; past `MAX_SPREAD` alternatives,
-whose square that grows with, it lists them at both. Under `:not()` or `:nth-child(of)` a sibling would match an element
-for the compound it lacks, so the atom is listed there unless the selector also requires it. Where no element carries
-the atom, it is left out of every list, and a selector naming it in several places is dropped, since the prune keeps a
-selector naming several classes whole. No `:is()` of several classes stands at the element a selector matches, short of
-that bound: Chrome checks a selector it cannot file under a class of that element against every element on each style
-recalculation, which made a production page's restyle 4x slower. Last, in each run of rules of a utilities sublayer, a
-compound's rules are merged into one at the first of them (`mergeCompoundRules`), so an element matches a rule per
-sublayer and condition rather than per declaration. A rule naming an atom stays, as does one holding `!important` or
-setting a property its run also sets under another condition, read per class off the selectors with each atom or
-compound written `&`: `.dark &` and `[data-theme=dark] &` written by one atom are one condition, `.light &` another. The
-prune keeps `.dark ._atom` whole, so a rule with a class beside its atom never merges today. A rule that stays is
-untouched, so a sheet pruned twice comes out as once; the cascade oracle in `compound-classes.test.ts` checks a tied
-sublayer. The runtime `cx` merges by reading atoms, so a compound it may meet is registered with it: the module writing
-it calls `cxCompound` (served from `virtual:bamboo/compiled`, written by `generateCxRuntime`) before anything else runs,
-`cx` merges it as its atoms and writes it back whole where none was overridden, and its atoms keep rules of their own
+atoms before pruning, so it matches the same rules in the same sublayers and order. An atom whose rule styles another
+element — `& > *`, `_icon`, `_hover` with `& ~ p` — is left out and written beside the compound as it is: the selector a
+compound would get for it, `._cmp > *`, names no class of the element it matches, so Chrome checks it against every
+element at each restyle, once for every compound of the atom (2.1 ms of a production page's 14.6 ms). Whether one does
+is read off its conditions' selectors as `runtime-css.ts` names it (`conditionStylesAnotherElement`), keyed by the merge
+code its name holds, and an atom it did not name counts as styling its own. A selector naming an atom only on one
+element — `&&`, `_dark` with `&&` — gets a sibling naming the compound at each place. One naming it on two, `& + &`, is
+written once for each alternative at the element it matches and lists them all at the other, `:is(.atom,.compound…)`,
+joining a list an earlier pass wrote rather than nesting one; past `MAX_SPREAD` alternatives, whose square that grows
+with, it lists them at both. Under `:not()` or `:nth-child(of)` a sibling would match an element for the compound it
+lacks, so the atom is listed there unless the selector also requires it. Where no element carries the atom, it is left
+out of every list, and a selector naming it in several places is dropped, since the prune keeps a selector naming
+several classes whole. No `:is()` of several classes stands at the element a selector matches, short of that bound:
+Chrome checks a selector it cannot file under a class of that element against every element on each style recalculation,
+which made a production page's restyle 4x slower. Last, in each run of rules of a utilities sublayer, a compound's rules
+are merged into one at the first of them (`mergeCompoundRules`), so an element matches a rule per sublayer and condition
+rather than per declaration. A rule naming an atom stays, as does one holding `!important` or setting a property its run
+also sets under another condition, read per class off the selectors with each atom or compound written `&`: `.dark &`
+and `[data-theme=dark] &` written by one atom are one condition, `.light &` another. The prune keeps `.dark ._atom`
+whole, so a rule with a class beside its atom never merges today. A rule that stays is untouched, so a sheet pruned
+twice comes out as once; the cascade oracle in `compound-classes.test.ts` checks a tied sublayer. The runtime `cx`
+merges by reading atoms, so a compound it may meet is registered with it: the module writing it calls `cxCompound`
+(served from `virtual:bamboo/compiled`, written by `generateCxRuntime`) before anything else runs, `cx` merges it as its
+atoms and writes it back whole where none was overridden, and its atoms keep rules of their own
 (`FoldResult.mergeable`). The native analysis tracks styles read only by intrinsic elements and unread local constants
 (`FoldAnalysis.sinks`, `packages/native-extractor/src/fold/sink.rs`). It also identifies local component bodies whose
 callers would all disappear (`FoldAnalysis.inlinedRoots`). The fold ignores those bodies' joins only after applying

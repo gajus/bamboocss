@@ -1,6 +1,15 @@
 import type { Context } from '@bamboocss/core'
-import { createCssUncached, createMergeCss, memo } from '@bamboocss/shared'
+import {
+  ATOM_KEY_LENGTH,
+  atomKey,
+  atomKeyCode,
+  createCssUncached,
+  createMergeCss,
+  filterBaseConditions,
+  memo,
+} from '@bamboocss/shared'
 import type { Dict } from '@bamboocss/types'
+import { conditionStylesAnotherElement } from './compound-class'
 import { checkValue } from './empty-value'
 import { createConditionCheck } from './unknown-condition'
 
@@ -30,6 +39,12 @@ import { createConditionCheck } from './unknown-condition'
  */
 export interface RuntimeCss {
   (...styles: Dict[]): string
+  /**
+   * Whether `atom`, a mergeable atom this function named, is written under a condition styling an
+   * element other than the one carrying it, `& > *`, which a compound class leaves out. An atom it
+   * did not name reads as styling its own. @see conditionStylesAnotherElement
+   */
+  stylesAnotherElement(atom: string): boolean
 }
 
 /** The shape `createCss` and `createMergeCss` both take, derived from a resolved context. */
@@ -51,8 +66,35 @@ export const createCssContext = (ctx: Context) => ({
 export const createRuntimeCss = (ctx: Context): RuntimeCss => {
   const cssContext = createCssContext(ctx)
   const checkConditions = createConditionCheck(ctx)
-  const { shift } = cssContext.conditions
-  const { transform } = cssContext.utility
+  const { shift, finalize } = cssContext.conditions
+  const { transform, resolveShorthand, prefix } = cssContext.utility
+
+  /**
+   * The merge codes of the atoms named under a condition styling another element: a code stands for
+   * the conditions and property every atom carrying it sets, and an atom's name holds it, where the
+   * conditions it was coded from are lost. Noted as each declaration is named, coded as `hashFn` in
+   * `@bamboocss/shared` codes it. @see conditionStylesAnotherElement
+   */
+  const elsewhere = new Set<string>()
+  const conditionsElsewhere = new Map<string, boolean>()
+  const isElsewhere = (condition: string) => {
+    let known = conditionsElsewhere.get(condition)
+    if (known === undefined) {
+      const details = ctx.conditions.getRaw(condition)
+      known = details !== undefined && conditionStylesAnotherElement(details)
+      conditionsElsewhere.set(condition, known)
+    }
+    return known
+  }
+  /** One declaration as `shift` orders its path: the property, then its conditions. */
+  const note = (shifted: string[]) => {
+    for (let index = 1; index < shifted.length; index++) {
+      if (!isElsewhere(shifted[index]!)) continue
+      const [property, ...conditions] = shifted
+      elsewhere.add(atomKeyCode(atomKey(finalize(filterBaseConditions(conditions)), resolveShorthand(property!))))
+      return
+    }
+  }
 
   // What this does that the runtime does not: refuse what the runtime names a class for that no
   // rule can match — a key that is neither a property nor a condition, and an empty value.
@@ -64,7 +106,9 @@ export const createRuntimeCss = (ctx: Context): RuntimeCss => {
       ...cssContext.conditions,
       shift: (paths) => {
         checkConditions(paths)
-        return shift(paths)
+        const shifted = shift(paths)
+        if (shifted.length > 1) note(shifted)
+        return shifted
       },
     },
     utility: {
@@ -77,7 +121,12 @@ export const createRuntimeCss = (ctx: Context): RuntimeCss => {
   })
   const { mergeCssUncached } = createMergeCss(cssContext)
 
-  return memo((...styles: Dict[]) => cssFn(mergeCssUncached(...styles)))
+  // The merge code follows the prefix and `_`. @see mergeableAtomName
+  const code = prefix ? prefix.length + 2 : 1
+  return Object.assign(
+    memo((...styles: Dict[]) => cssFn(mergeCssUncached(...styles))),
+    { stylesAnotherElement: (atom: string) => elsewhere.has(atom.slice(code, code + ATOM_KEY_LENGTH)) },
+  )
 }
 
 /** The generated runtime's `token()`: see `createRuntimeToken`. */

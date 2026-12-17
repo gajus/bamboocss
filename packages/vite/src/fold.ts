@@ -713,10 +713,18 @@ export const foldSource = (options: FoldOptions): FoldResult => {
    */
   const compounded = new Map<string, string>()
   /**
+   * Whether a compound stands for `token`: an atom the compiler wrote, not passed through as written,
+   * whose rules style the element carrying it. One styling another element, `& > *`, stays beside the
+   * compound as it is. @see conditionStylesAnotherElement
+   */
+  const compoundable = (token: string, passedThrough?: ReadonlySet<string>) =>
+    isAtomClassName(token, prefix) && !passedThrough?.has(token) && !styleCompiler.stylesAnotherElement(token)
+  /**
    * `className` with the atoms the compiler wrote in it as one compound class, placed where the
    * first of them stood, in a production build. Classes passed through as written are somebody
-   * else's and stay, as does a string of fewer than two atoms, which is no shorter as a compound.
-   * `register` where something but an element may read it, a runtime `cx` above all.
+   * else's and stay, as do atoms styling another element, and a string of fewer than two atoms,
+   * which is no shorter as a compound. `register` where something but an element may read it, a
+   * runtime `cx` above all.
    */
   const compound = (className: string, passedThrough?: ReadonlySet<string>, register = false) => {
     if (!options.compoundClasses) return className
@@ -729,7 +737,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   }
   const compoundOnce = (className: string, passedThrough: ReadonlySet<string> | undefined, register: boolean) => {
     const tokens = className.split(' ').filter(Boolean)
-    const atoms = tokens.filter((token) => isAtomClassName(token, prefix) && !passedThrough?.has(token))
+    const atoms = tokens.filter((token) => compoundable(token, passedThrough))
     if (atoms.length < 2) return className
     const sorted = [...atoms].sort()
     const name = compoundClassName(sorted, prefix)
@@ -755,8 +763,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
    */
   const compoundLeaves = (leaves: readonly string[], passedThrough?: ReadonlySet<string>, register = false) => {
     if (!options.compoundClasses) return [...leaves]
-    const atomsOf = (leaf: string) =>
-      leaf.split(' ').filter((token) => token && isAtomClassName(token, prefix) && !passedThrough?.has(token))
+    const atomsOf = (leaf: string) => leaf.split(' ').filter((token) => token && compoundable(token, passedThrough))
     const sets = leaves.map((leaf) => new Set(atomsOf(leaf)))
     const shared = leaves.length > 1 ? [...sets[0]!].filter((atom) => sets.every((set) => set.has(atom))) : []
     if (shared.length < 2) return leaves.map((leaf) => compound(leaf, passedThrough, register))
@@ -1670,7 +1677,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         const names = styleCompiler.className(imported.styleSet).split(' ').filter(Boolean)
         for (const name of names) atoms.add(name)
         // The compound the module declaring it writes for it, which is what the join is handed.
-        const own = names.filter((name) => isAtomClassName(name, prefix))
+        const own = names.filter((name) => compoundable(name))
         if (options.compoundClasses && own.length > 1) atoms.add(compoundClassName(own.sort(), prefix))
       } catch {
         // The module declaring it reports why it cannot be written, and writes no atom for it.

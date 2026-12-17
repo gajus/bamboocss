@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'vitest'
 import { cascadeOrder } from '../../core/__tests__/cascade-oracle'
 import { bare } from '../src/class-name'
-import { compoundClassName, isAtomClassName, parseCompoundEntry } from '../src/compound-class'
+import {
+  compoundClassName,
+  conditionStylesAnotherElement,
+  isAtomClassName,
+  matchesNestingElement,
+  parseCompoundEntry,
+} from '../src/compound-class'
 import { splitStaticCss, type CoOccurrences } from '../src/css-output-module'
 import { pruneStaticCss } from '../src/prune-static-css'
 import { createStaticCompilationSession } from '../src/static-session'
@@ -381,6 +387,89 @@ describe('which class strings are written as compounds', () => {
     expect(compounds.size).toBe(0)
   })
 
+  // A compound's selector for one, `._cmp > *`, is checked against every element at each restyle.
+  describe('without an atom styling another element, which the element carries beside it', () => {
+    const own = {
+      color: 'red',
+      padding: '4',
+      _hover: { color: 'blue' },
+      _dark: { color: 'white' },
+      _before: { content: '""' },
+      _rtl: { paddingLeft: '2' },
+      _groupHover: { opacity: '0.5' },
+      '& + &': { marginTop: '2' },
+      '&:has(> img)': { gap: '1' },
+    }
+    const away = {
+      '& > *': { margin: '1' },
+      '&& > *': { flex: '1' },
+      _icon: { color: 'black' },
+      '& ~ p': { _hover: { color: 'green' } },
+      _focus: { '& svg': { fill: 'red' } },
+      md: { '& > p': { gap: '3' } },
+      '&:hover, & > span': { opacity: '0.7' },
+    }
+    const atomsOf = (fixture: ReturnType<typeof createFoldFixture>, styles: object) =>
+      fixture.runtimeCss(styles).split(' ').sort()
+
+    test('a style written as the className of an element', () => {
+      const { code, compounds, fixture } = foldCompound(
+        `export const A = () => <div className={css(${JSON.stringify({ ...own, ...away })})} />`,
+      )
+      const [[name, atoms]] = [...compounds]
+      expect(compounds.size).toBe(1)
+      expect(atoms).toEqual(atomsOf(fixture, own))
+      expect(literals(code)[0]!.split(' ').sort()).toEqual([name, ...atomsOf(fixture, away)].sort())
+    })
+
+    test('each combination of a runtime cx written out whole', () => {
+      const { code, compounds, fixture } = foldCompound(
+        `export const A = ({ on }) => <div className={cx(css({ color: 'red', padding: '4', margin: '2', '& > *': { margin: '1' } }), on && css({ color: 'blue', gap: '2', _icon: { color: 'black' } }))} />`,
+      )
+      const [child] = atomsOf(fixture, { '& > *': { margin: '1' } })
+      const [icon] = atomsOf(fixture, { _icon: { color: 'black' } })
+      expect(compounds.size).toBeGreaterThan(0)
+      for (const atoms of compounds.values()) expect(atoms).not.toContain(child)
+      for (const atoms of compounds.values()) expect(atoms).not.toContain(icon)
+      const classOf = elementClass(code, ['on'])
+      expect(classOf(false).split(' ')).toContain(child)
+      expect(classOf(false).split(' ')).not.toContain(icon)
+      expect(classOf(true).split(' ')).toEqual(expect.arrayContaining([child, icon]))
+      expect(
+        classOf(true)
+          .split(' ')
+          .some((name) => compounds.has(name)),
+      ).toBe(true)
+    })
+
+    test("past the project's prefix", () => {
+      const { code, compounds, fixture } = foldCompound(
+        `export const A = () => <div className={css({ color: 'red', padding: '4', '& > *': { margin: '1' } })} />`,
+        { prefix: 'pf' },
+      )
+      const [[name, atoms]] = [...compounds]
+      const [child] = atomsOf(fixture, { '& > *': { margin: '1' } })
+      expect(child).toMatch(/^pf-_/)
+      expect(atoms).toEqual(atomsOf(fixture, { color: 'red', padding: '4' }))
+      expect(literals(code)[0]!.split(' ').sort()).toEqual([name, child].sort())
+    })
+
+    test('the compound a runtime join of an imported style is handed, as the module declaring it writes it', () => {
+      const source = `export const card = css({ color: 'red', padding: '4', '& > *': { margin: '1' } })\n`
+      const { compounds, fixture } = foldCompound(source)
+      const [[declared, atoms]] = [...compounds]
+      expect(atoms).toHaveLength(2)
+      fixture.addFiles({ 'app/src/styles.ts': head + source })
+      const result = fixture.foldCompound(`import { cx } from 'styled-system/css'
+import { card } from './styles'
+export const B = ({ className }) => <div className={cx(card, className)} />`)
+      expect(result.joinedClassNames).toContain(declared)
+      expect(result.joinedClassNames).toEqual(
+        expect.arrayContaining([...atoms!, ...atomsOf(fixture, { '& > *': { margin: '1' } })]),
+      )
+    })
+  })
+
   describe('a module-scope binding', () => {
     test('an unread local needs no registration, but a separate export or direct eval can read it', () => {
       const style = "const card = css({ color: 'red', padding: '4' })\n"
@@ -651,6 +740,51 @@ describe('which class strings are written as compounds', () => {
   })
 })
 
+describe('a condition styling another element than the one carrying the class', () => {
+  test.each([
+    ['&:hover', true],
+    ['.dark &', true],
+    ['&::before', true],
+    ['& + &', true],
+    ['&:not(& + &)', true],
+    ['&:has(> img)', true],
+    ['&:is(:hover, [data-hover])', true],
+    [':where([dir=rtl], :dir(rtl)) &', true],
+    ['.peer:is(:checked) ~ &', true],
+    ['&::placeholder, &[data-placeholder]', true],
+    ['[data-label="a > b"] &', true],
+    ['&:nth-child(2n+1)', true],
+    ['&:hover ', true],
+    ['& > *', false],
+    ['& :where(svg)', false],
+    ['& + *', false],
+    ['&:hover > span', false],
+    ['& ~ :not(&)', false],
+    [':is(&) > *', false],
+    ['&:hover, & > span', false],
+    ['.a\\&b', false],
+  ])('%s matches the element & stands for: %s', (selector, expected) => {
+    expect(matchesNestingElement(selector)).toBe(expected)
+  })
+
+  test('of several parts, styles another element where any part does, and an at-rule styles none', () => {
+    const { ctx } = createFoldFixture()
+    const another = (condition: Parameters<typeof ctx.conditions.getRaw>[0]) =>
+      conditionStylesAnotherElement(ctx.conditions.getRaw(condition)!)
+    expect(another('@media print')).toBe(false)
+    expect(another('_hover')).toBe(false)
+    expect(another('_icon')).toBe(true)
+    expect(another(['@media print', '&:hover'])).toBe(false)
+    expect(another(['@media print', '& > *'])).toBe(true)
+    expect(
+      another({ '@media (hover: hover)': { '&:hover': '@slot' }, '@media (hover: none)': { '&:active': '@slot' } }),
+    ).toBe(false)
+    expect(
+      another({ '@media (hover: hover)': { '&:hover': '@slot' }, '@media (hover: none)': { '& > *': '@slot' } }),
+    ).toBe(true)
+  })
+})
+
 describe('a compound class name', () => {
   test('is the same for the same atoms in any order, and differs for others', () => {
     expect(compoundClassName(['_a:1', '_b:2'])).toBe(compoundClassName(['_b:2', '_a:1']))
@@ -718,6 +852,28 @@ describe('the stylesheet a compound is used with', () => {
       const atoms = new Set([...names].flatMap((name) => compounds.get(name) ?? [name]).map(bare))
       expect(matched(aliased, names), string).toEqual(matched(sheet, atoms))
     }
+  })
+
+  test('names a compound only on the element it matches, beside an atom styling another element', () => {
+    const { compounds, fixture, folded } = foldCompound(
+      `export const A = () => <ul className={css({ display: 'flex', gap: '2', _hover: { gap: '3' },
+         '& > *': { flex: '1' }, '& + *': { marginTop: '1' }, _icon: { color: 'red' } })} />`,
+    )
+    const sheet = fixture.getStyleSetCss() + SENTINEL
+    const session = createStaticCompilationSession()
+    for (const [name, atoms] of compounds) session.compoundAtoms.set(name, atoms)
+    const [written] = folded.flatMap((entry) => entry.classNames)
+    for (const name of written!.split(' ')) session.usedClasses.add(name)
+    const aliased = pruneStaticCss(sheet, session, { prune: false })
+
+    const [name] = [...compounds.keys()]
+    expect(written!.split(' ')).toHaveLength(4)
+    expect(aliased).toContain(`.${name}:`)
+    // Never before a combinator, where Chrome would check the selector against every element.
+    expect(aliased).not.toMatch(new RegExp(`\\.${name}(?:\\s*[>+~]|\\s+[^\\s{,])`))
+    const names = new Set(written!.split(' '))
+    const atoms = new Set([...names].flatMap((each) => compounds.get(each) ?? [each]).map(bare))
+    expect(matched(aliased, names)).toEqual(matched(sheet, atoms))
   })
 
   test('names a compound in each rule of its atoms, beside them', () => {

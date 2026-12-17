@@ -68,11 +68,12 @@ pub(crate) struct Refusal {
     /// `recursion`: a helper call it does not follow — see `FileEvaluator::enter_call`.
     /// `compiled`: a call the compiler replaces, `css()` or a recipe, which only that knows the
     /// value of — see `FileEvaluator::evaluate_call`.
+    /// `raw`: a pattern's or a recipe's `.raw()`, whose styles the evaluator does not make.
     pub kind: &'static str,
     /// For `statement`, its keyword — `switch`, `for…of`, `throw` — or `expression` for one run
     /// for its effect. For `write`, the binding's name. For `recursion`, why: `loop`, `depth` or
     /// `calls` — see `FileEvaluator::enter_call` — or `module`, see `ProjectEvaluator::call_export`.
-    /// For `compiled`, the name the call imports.
+    /// For `compiled` and `raw`, the name the call imports.
     pub subject: String,
     /// For `statement`, the helper whose body it is in, when it has a name. For `recursion`, the
     /// recursive helper, which is also where the refusal points.
@@ -3718,10 +3719,34 @@ impl<'a, 'project, 'sources> FileEvaluator<'a, 'project, 'sources> {
                         {
                             return EvalResult::unknown();
                         }
-                        return match styles.len() {
+                        let merged = match styles.len() {
                             0 => EvalResult::known(serde_json::Map::new()),
                             1 => styles.remove(0),
                             _ => merged_styles(styles),
+                        };
+                        if entrypoint.kind == "css" {
+                            return merged;
+                        }
+                        // A pattern's `.raw()` gives what its transform makes of the props —
+                        // `flex.raw({ direction: 'column' })` is `display: flex` and
+                        // `flex-direction: column` — which is not run here, and the recipe bamboo
+                        // generates has no `.raw()` at all. The props are kept
+                        // for extraction, which also extracts the call as the pattern's own and so
+                        // writes its rules. The fold needs the styles themselves: incomplete, and
+                        // refused, so a `css()` reading the value from a module the bundle never
+                        // loads, where its own `raw-call` would have failed the build, fails it
+                        // here, rather than compiling the props as though they were the styles.
+                        return EvalResult {
+                            complete: false,
+                            partial: None,
+                            refusal: Some(Arc::new(self.refusal(
+                                "raw",
+                                path[0].clone(),
+                                None,
+                                call.span,
+                                call.span,
+                            ))),
+                            ..merged
                         };
                     }
                     // Not run: what bamboo generates for a call it compiles. `css`, `cva`, `sva`,

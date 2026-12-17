@@ -277,6 +277,25 @@ describe('a refusal, as the error says it', () => {
     )
   })
 
+  test("a pattern's `.raw()`, with what to write instead", () => {
+    expect(
+      describeRefusal(
+        {
+          kind: 'raw',
+          subject: 'flex',
+          excerpt: "flex.raw({ direction: 'column' })",
+          filePath: '/project/src/layout.ts',
+          line: 2,
+          column: 23,
+        },
+        root,
+      ),
+    ).toBe(
+      "`flex.raw({ direction: 'column' })` at src/layout.ts:2:23 asks for the styles `flex` writes, which the " +
+        'compiler does not make of a `.raw()` call: call `flex()` for its class and compose that with `cx()`',
+    )
+  })
+
   test('a statement in a function with no name', () => {
     expect(describeRefusal(statement('for…of'), root)).toBe(
       'a function it calls uses a `for…of` statement at src/theme.ts:4:3, which the compiler does not run',

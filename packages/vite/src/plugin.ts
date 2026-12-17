@@ -510,6 +510,12 @@ export const describeRefusal = (refusal: FoldRefusal, root: string) => {
   if (refusal.kind === 'compiled') {
     return `\`${refusal.excerpt}\` at ${at} is a call the compiler replaces, so what it returns is not known at build time`
   }
+  if (refusal.kind === 'raw') {
+    return (
+      `\`${refusal.excerpt}\` at ${at} asks for the styles \`${refusal.subject}\` writes, which the compiler does ` +
+      `not make of a \`.raw()\` call: call \`${refusal.subject}()\` for its class and compose that with \`cx()\``
+    )
+  }
   const helper = refusal.helper ? `\`${refusal.helper}\`` : 'a function it calls'
   if (refusal.subject === 'expression') {
     return `${helper} runs \`${refusal.excerpt}\` for its effect at ${at}, which the compiler does not run`

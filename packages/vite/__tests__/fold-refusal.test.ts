@@ -272,6 +272,44 @@ describe('a refused call says why', () => {
     expect(refusal?.filePath).toMatch(/app\/theme\.ts$/)
   })
 
+  /**
+   * A pattern's `.raw()` gives what its transform makes of the props, which the evaluator does not
+   * run. Read from a module the bundle then never loaded, where the call's own `raw-call` would have
+   * failed the build, the props compiled as though they were the styles: `flex.raw({ direction:
+   * 'column' })` shipped `direction: column`, and no `display: flex`.
+   */
+  test("a pattern's `.raw()` in another module, naming the call", () => {
+    const refusal = refusalOf(
+      `import { css } from 'styled-system/css'\nimport { layout } from './layout'\nexport const A = css(layout, { color: 'red.300' })\n`,
+      'app/use.tsx',
+      {
+        'app/layout.ts': `import { flex } from 'styled-system/patterns'\nexport const layout = flex.raw({ direction: 'column' })\n`,
+      },
+    )
+
+    expect(refusal).toMatchObject({
+      kind: 'raw',
+      subject: 'flex',
+      excerpt: "flex.raw({ direction: 'column' })",
+      line: 2,
+    })
+    expect(refusal?.filePath).toMatch(/app\/layout\.ts$/)
+  })
+
+  test('`css.raw()` in another module still composes', () => {
+    const { fold, addFiles } = createFoldFixture()
+    addFiles({
+      'app/shared.ts': `import { css } from 'styled-system/css'\nexport const shared = css.raw({ display: 'flex' })\n`,
+    })
+    const result = fold(
+      `import { css } from 'styled-system/css'\nimport { shared } from './shared'\nexport const A = css(shared, { gap: '4' })\n`,
+      'app/use.tsx',
+    )
+
+    expect(result.skipped).toHaveLength(0)
+    expect(result.folded).toHaveLength(1)
+  })
+
   test('a call that is dynamic for any other reason carries none', () => {
     const result = createFoldFixture().fold(withImport(`export const f = (t) => css({ color: t })`))
 

@@ -2927,18 +2927,32 @@ const runMixedOutputEpochWatchRebuild = async (
 
   type FailureMode = 'none' | 'before-write' | 'after-first-write' | 'first-before-second-writes' | 'memory-second'
   let failureMode: FailureMode = 'none'
-  let firstOutputWritten = Promise.resolve()
-  let markFirstOutputWritten = () => {}
+  // Output one's write while it is under way, which output two waits out before rejecting after
+  // it. Rollup writes a cycle's outputs concurrently, so output two can reach `generateBundle`
+  // first. Rolldown builds each output as a task of its own, one after the other, and one edit can
+  // start a cycle holding output two's task alone: each task hears file events on a watcher of its
+  // own, and with no `buildDelay` a cycle can start before the other task's is heard, as it did on
+  // loaded CI runners. A write armed before the edit was then one only a later cycle could make,
+  // which cannot start until this one ends, so the watcher hung. Armed as output one starts
+  // rendering, the wait is only ever for a write under way.
+  let firstOutputWriting: Promise<void> | undefined
+  let finishFirstOutput = () => {}
   let rejectedSecondJs = ''
   // What an output rejected before writing held, which says which cycle it was.
   let rejectedEarlyJs = ''
-  const armFirstOutput = () => {
-    firstOutputWritten = new Promise<void>((resolve) => {
-      markFirstOutputWritten = resolve
-    })
-  }
   const outputPlugin = (output: 1 | 2): VitePlugin => ({
     name: `bamboocss:test-multi-output-${label}-${output}`,
+    renderStart() {
+      if (output !== 1) return
+      // Releases any waiter on an earlier render that ended none of the ways below.
+      finishFirstOutput()
+      firstOutputWriting = new Promise<void>((resolve) => {
+        finishFirstOutput = () => {
+          firstOutputWriting = undefined
+          resolve()
+        }
+      })
+    },
     async generateBundle(_, bundle) {
       const code = () =>
         Object.values(bundle)
@@ -2946,23 +2960,29 @@ const runMixedOutputEpochWatchRebuild = async (
           .join('\n')
       if (failureMode === 'before-write') {
         rejectedEarlyJs = code()
+        // Rollup calls no `renderError` for what `generateBundle` throws.
+        if (output === 1) finishFirstOutput()
         throw new Error(`test rejected every output before write (${label})`)
       }
       if (failureMode === 'first-before-second-writes' && output === 1) {
         rejectedEarlyJs = code()
+        finishFirstOutput()
         throw new Error(`test rejected first output before second wrote (${label})`)
       }
       if (output !== 2) return
       if (failureMode === 'after-first-write' || failureMode === 'memory-second') {
-        if (failureMode === 'after-first-write') await firstOutputWritten
+        if (failureMode === 'after-first-write') await firstOutputWriting
         rejectedSecondJs = Object.values(bundle)
           .map((entry) => (entry.type === 'chunk' ? entry.code : ''))
           .join('\n')
         throw new Error(`test rejected second configured output (${label})`)
       }
     },
+    renderError() {
+      if (output === 1) finishFirstOutput()
+    },
     writeBundle() {
-      if (output === 1) markFirstOutputWritten()
+      if (output === 1) finishFirstOutput()
     },
   })
 
@@ -3097,22 +3117,25 @@ const runMixedOutputEpochWatchRebuild = async (
     expect(afterPreWriteFailure).toContain(widths.sibling)
     expect(afterPreWriteFailure).not.toContain(widths.candidate)
 
-    // Output one reaches disk, then output two rejects. Both generations now name classes in
-    // live JavaScript and a sibling stylesheet must conservatively back both.
+    // Output one reaches disk, and output two rejects. Both generations now name classes in live
+    // JavaScript and a sibling stylesheet must conservatively back both. Rolldown can build the two
+    // in cycles of their own, output two's first, so the cycle waited for is the one rejecting what
+    // the edit wrote, and output one's write is waited for after it, whichever cycle makes it.
+    rejectedSecondJs = ''
     failureMode = 'after-first-write'
     const mixedBuild = watchCycleUntil(
       clientWatcher,
-      () => readOutputFiles(firstOutDir, '.js').includes(`w_[${widths.candidate}]`),
-      'rejecting the second output once the first wrote the candidate',
+      () => rejectedSecondJs.includes(`w_[${widths.candidate}]`),
+      'rejecting the second output with the candidate',
       `test rejected second configured output (${label})`,
     )
     await new Promise((settle) => setTimeout(settle, 800))
-    // Armed as the edit is written, so no late cycle before it can have written the first output.
-    armFirstOutput()
     writeWatchTrigger(clientTrigger, 'mixed')
     expect((await mixedBuild)?.message).toContain(`test rejected second configured output (${label})`)
-    expect(rejectedSecondJs).toContain(`w_[${widths.candidate}]`)
-    expect(readOutputFiles(firstOutDir, '.js')).toContain(`w_[${widths.candidate}]`)
+    await until(
+      () => readOutputFiles(firstOutDir, '.js').includes(`w_[${widths.candidate}]`),
+      'the first output written with the candidate',
+    )
     expect(readOutputFiles(firstOutDir, '.js')).not.toContain(`w_[${widths.old}]`)
     expect(readOutputFiles(secondOutDir, '.js')).toBe(initialSecondJs)
 
@@ -3124,18 +3147,21 @@ const runMixedOutputEpochWatchRebuild = async (
 
     // A second partial failure replaces the already-written slot. The first candidate no
     // longer exists in either client output and must not accumulate as an immortal epoch.
+    rejectedSecondJs = ''
     failureMode = 'after-first-write'
     const replacementMixedBuild = watchCycleUntil(
       clientWatcher,
-      () => readOutputFiles(firstOutDir, '.js').includes(`w_[${widths.replacement}]`),
-      'rejecting the second output once the first wrote the replacement',
+      () => rejectedSecondJs.includes(`w_[${widths.replacement}]`),
+      'rejecting the second output with the replacement',
       `test rejected second configured output (${label})`,
     )
     await new Promise((settle) => setTimeout(settle, 800))
-    armFirstOutput()
     writeWatchTrigger(clientTrigger, 'replacement-mixed')
     expect((await replacementMixedBuild)?.message).toContain(`test rejected second configured output (${label})`)
-    expect(readOutputFiles(firstOutDir, '.js')).toContain(`w_[${widths.replacement}]`)
+    await until(
+      () => readOutputFiles(firstOutDir, '.js').includes(`w_[${widths.replacement}]`),
+      'the first output written with the replacement',
+    )
     expect(readOutputFiles(firstOutDir, '.js')).not.toContain(`w_[${widths.candidate}]`)
     expect(readOutputFiles(secondOutDir, '.js')).toBe(initialSecondJs)
     const replacementMixedCss = await rebuildSibling()
@@ -3272,7 +3298,7 @@ const runMixedOutputEpochWatchRebuild = async (
     expect(memoryCss).not.toContain(widths.candidate)
   } finally {
     failureMode = 'none'
-    markFirstOutputWritten()
+    finishFirstOutput()
     await Promise.all([clientWatcher?.close(), siblingWatcher?.close()])
     rmSync(clientEntry, { force: true })
     rmSync(siblingEntry, { force: true })

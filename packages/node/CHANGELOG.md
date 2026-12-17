@@ -1,5 +1,37 @@
 # @bamboocss/node
 
+## 1.67.12
+
+### Patch Changes
+
+- dbf7a65: A pattern's `.raw()` read from another module fails the build instead of compiling to the wrong styles. The
+  compiler read `flex.raw({ direction: 'column' })` as its props rather than what the pattern makes of them, so
+  `css(layout, { color: 'red' })` with `layout` exported from another module shipped `direction: column` and no
+  `display: flex`, without an error: the module holding the call was never loaded, so its own `raw-call` never ran. The
+  call is now refused where it is read, and the error names it and says what to write instead: call the pattern for its
+  class and compose that with `cx()`.
+- 2758744: Recipes kept together in an object of their module,
+  `const styles = { button: cva({ … }), card: sva({ … }) }`, compile: `styles.button({ size })`,
+  `styles['button']({ size })` and `styles.button.splitVariantProps(props)` become what the same recipe bound by itself
+  compiles to, and each recipe in the object is erased. The build used to fail with `runtime-binding` on every such
+  call.
+
+  This holds where nothing else can read a recipe once it is erased: the object is a module-scope `const` that is not
+  exported, aliased, spread, written to, passed along or read by a key known only at runtime, holds no spread, method or
+  accessor, and has no other property called as a method. Anything else leaves the object as written and fails as
+  before.
+
+- Updated dependencies [66b04d3]
+  - @bamboocss/core@1.67.12
+  - @bamboocss/generator@1.67.12
+  - @bamboocss/reporter@1.67.12
+  - @bamboocss/config@1.67.12
+  - @bamboocss/logger@1.67.12
+  - @bamboocss/plugin-svelte@1.67.12
+  - @bamboocss/plugin-vue@1.67.12
+  - @bamboocss/shared@1.67.12
+  - @bamboocss/types@1.67.12
+
 ## 1.67.11
 
 ### Patch Changes

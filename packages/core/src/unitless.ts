@@ -36,6 +36,7 @@ const keys: Record<string, true> = {
   opacity: true,
   order: true,
   orphans: true,
+  readingOrder: true,
   scale: true,
   tabSize: true,
   widows: true,

@@ -1344,6 +1344,14 @@ describe('js to css', () => {
     expect(css({ flexLineCount: 2 }).css).toContain('flex-line-count: 2;')
   })
 
+  /**
+   * `reading-order: <integer>`, which pairs with `reading-flow`. Suffixed, `2px` is dropped by the
+   * browser; the grammar knows this one, so it was at least reported as an invalid declaration.
+   */
+  test('unitless, for reading-order', () => {
+    expect(css({ readingOrder: 2 }).css).toContain('reading-order: 2;')
+  })
+
   test('preserves casing for css variable', () => {
     const result = css({
       '--testVariable0': '0',

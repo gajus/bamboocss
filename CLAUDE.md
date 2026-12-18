@@ -150,16 +150,19 @@ per class off the selectors with each atom or compound written `&`: `.dark &` an
 atom are one condition, `.light &` another. The prune keeps `.dark ._atom` whole, so a rule with a class beside its atom
 names an atom. A rule that stays is untouched, and a second pass writes no selector for a compound the sheet names
 already (`given`), which may have left its atoms' rules, so a sheet pruned twice comes out as once; the cascade oracle
-in `compound-classes.test.ts` checks a tied sublayer, and elements carrying the atoms too. The runtime `cx` merges by
-reading atoms, so a compound it may meet is registered with it: the module writing it calls `cxCompound` (served from
-`virtual:bamboo/compiled`, written by `generateCxRuntime`) before anything else runs, `cx` merges it as its atoms and
-writes it back whole where none was overridden, and its atoms keep rules of their own (`FoldResult.mergeable`). The
-native analysis tracks styles read only by intrinsic elements and unread local constants (`FoldAnalysis.sinks`,
-`packages/native-extractor/src/fold/sink.rs`). It also identifies local component bodies whose callers would all
-disappear (`FoldAnalysis.inlinedRoots`). The fold ignores those bodies' joins only after applying every proposed inline.
-A surviving join elsewhere can still require the same compound. The dev server, and a build with `pruneCss: false`,
-write atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each compounded string against its atoms with the
-cascade oracle, and the runtime merge against merging the atoms.
+in `compound-classes.test.ts` checks a tied sublayer, and elements carrying the atoms too. A rule then holding more than
+4,096 simple selectors is written as several in a row, each naming the atoms the one did (`splitLongRule`, in
+`mergeCompoundRules`): Chromium skips every selector of a rule from its 8,192nd simple selector on, without a word, and
+WebKit splits only a rule at a sheet's top level, where no utility is. A sheet holding more than the 262,144 selectors
+Chromium files is warned of. The runtime `cx` merges by reading atoms, so a compound it may meet is registered with it:
+the module writing it calls `cxCompound` (served from `virtual:bamboo/compiled`, written by `generateCxRuntime`) before
+anything else runs, `cx` merges it as its atoms and writes it back whole where none was overridden, and its atoms keep
+rules of their own (`FoldResult.mergeable`). The native analysis tracks styles read only by intrinsic elements and
+unread local constants (`FoldAnalysis.sinks`, `packages/native-extractor/src/fold/sink.rs`). It also identifies local
+component bodies whose callers would all disappear (`FoldAnalysis.inlinedRoots`). The fold ignores those bodies' joins
+only after applying every proposed inline. A surviving join elsewhere can still require the same compound. The dev
+server, and a build with `pruneCss: false`, write atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each
+compounded string against its atoms with the cascade oracle, and the runtime merge against merging the atoms.
 
 **A local style object can be read one property at a time.** For `const styles = { card: css(…), row: stack(…) }`, the
 native fold follows `styles.card` and `styles['row']` like separate bindings in a production build, naming a numeric key

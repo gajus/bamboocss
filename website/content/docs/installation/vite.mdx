@@ -312,6 +312,11 @@ the compound leaves it only where that makes the sheet smaller: its declaration 
 and once in the compound's own rule, which pays off for a selector that repeats a condition such as `_dark`, or a rule
 several compounds share. A rule setting a property that its sublayer also sets under another condition is left as it is.
 
+A rule listing a compound beside each of its atoms can grow long in a large app. Chromium ignores every selector of a
+rule past its 8,192nd simple selector, `.dark ._x` being two, so a rule holding more than half that is written as
+several in a row with the same declarations. Chromium also ignores every rule of a stylesheet past its 262,144th
+selector, which the build warns of.
+
 `cx()` merges classes by reading atoms, so a compound it may meet is registered with it: one handed to a component,
 exported, or joined with a class passed in. `cx()` merges it as its atoms, then writes it back whole where nothing
 overrode any of them, and as the remaining atoms where something did, so its atoms keep rules of their own beside it. A

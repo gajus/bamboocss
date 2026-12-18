@@ -1,4 +1,6 @@
-import { describe, expect, test } from 'vitest'
+import { logger } from '@bamboocss/logger'
+import postcss from 'postcss'
+import { describe, expect, test, vi } from 'vitest'
 import { cascadeOrder } from '../../core/__tests__/cascade-oracle'
 import { bare } from '../src/class-name'
 import {
@@ -1392,6 +1394,85 @@ describe("a compound's rules in a sublayer", () => {
       }
     },
   )
+})
+
+describe('a rule holding more simple selectors than Chromium files', () => {
+  /** `count` compounds of the same atoms, which no element carries but `alone`. */
+  const sessionWith = (count: number, alone: string[] = []) => {
+    const session = createStaticCompilationSession()
+    const names = Array.from({ length: count }, (_, index) => `_k${index.toString(36).padStart(6, '0')}`)
+    for (const name of names) {
+      session.compoundAtoms.set(name, ['_aaaaaa:1', '_bbbbbb:2'])
+      session.usedClasses.add(name)
+    }
+    session.prunableClasses.add('_aaaaaa\\:1')
+    session.prunableClasses.add('_bbbbbb\\:2')
+    for (const atom of alone) session.usedClasses.add(atom.replace(':', '\\:'))
+    return { names, session }
+  }
+  /** The selectors of each rule setting `property`. */
+  const rulesSetting = (css: string, property: string) => {
+    const rules: string[][] = []
+    postcss.parse(css).walkRules((rule) => {
+      if (rule.nodes.some((node) => node.type === 'decl' && node.prop === property)) rules.push(rule.selectors)
+    })
+    return rules
+  }
+
+  test('is written as several in a row, each naming the atom an element carries', () => {
+    const { names, session } = sessionWith(5000, ['_aaaaaa:1'])
+    const css = `@layer utilities{@layer s1{._aaaaaa\\:1{display:flex}}@layer s2{._bbbbbb\\:2{order:1}}}${SENTINEL}`
+    const once = pruneStaticCss(css, session)
+
+    // The atom is written in each, and its compounds shared out between them, 4,096 simple selectors
+    // at most to a rule. Each compound is its only rule in a sublayer, so none is merged.
+    const beside = rulesSetting(once, 'display')
+    expect(beside.map((selectors) => selectors.length)).toEqual([4096, 906])
+    for (const selectors of beside) expect(selectors[0]).toBe('._aaaaaa\\:1')
+    expect(beside.flatMap((selectors) => selectors.slice(1)).sort()).toEqual(names.map((name) => `.${name}`).sort())
+    // Where no element carries the atom, every selector is shared out.
+    const alone = rulesSetting(once, 'order')
+    expect(alone.map((selectors) => selectors.length)).toEqual([4096, 904])
+    expect(alone.flat().sort()).toEqual(names.map((name) => `.${name}`).sort())
+    expect(once).toContain('{display:flex}._aaaaaa\\:1,')
+
+    // An element carrying a compound is given what it was, and one carrying the atom alone matches
+    // each of the rules, which set the same.
+    for (const name of [names[0]!, names[4095]!, names[4999]!]) {
+      expect(matched(once, new Set([name]))).toEqual(matched(css, new Set(['_aaaaaa:1', '_bbbbbb:2'])))
+    }
+    expect(matched(once, new Set(['_aaaaaa:1']))).toEqual({ display: ['&', '&'] })
+    // A second pass reads each as naming the atom, and leaves them.
+    expect(pruneStaticCss(once, session)).toBe(once)
+  })
+
+  test('counts each simple selector of a condition, as Chromium does', () => {
+    // `.dark ._k…` is two simple selectors: 2,100 of them hold 4,202 with the atom's.
+    const { session } = sessionWith(2100, ['_aaaaaa:1'])
+    const css = (selector: string) =>
+      `@layer utilities{@layer s1{${selector}{color:#fff}}@layer s2{._bbbbbb\\:2{order:1}}}${SENTINEL}`
+    expect(rulesSetting(pruneStaticCss(css('.dark ._aaaaaa\\:1'), session), 'color')).toHaveLength(2)
+    expect(rulesSetting(pruneStaticCss(css('._aaaaaa\\:1'), session), 'color')).toHaveLength(1)
+  })
+
+  test('is warned of in a sheet holding more selectors than Chromium files', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+    try {
+      // With the marker's `:root`, one more than each list.
+      const sheet = (count: number) =>
+        `@layer base{${Array.from({ length: count }, (_, index) => `.g${index}`).join(',')}{color:red}}${SENTINEL}`
+      pruneStaticCss(sheet(262_144), createStaticCompilationSession(), { environment: 'client' })
+      expect(warn).toHaveBeenCalledOnce()
+      expect(warn.mock.calls[0]![1]).toMatch(
+        /^The stylesheet for the "client" environment holds 262,145 selectors\. Chromium files 262,144 /,
+      )
+      warn.mockClear()
+      pruneStaticCss(sheet(262_143), createStaticCompilationSession())
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
 })
 
 describe('the per-chunk split, with a compound', () => {

@@ -1,3 +1,4 @@
+import { logger } from '@bamboocss/logger'
 import { truncateList } from '@bamboocss/shared'
 import postcss from 'postcss'
 import selectorParser from 'postcss-selector-parser'
@@ -410,6 +411,10 @@ const aliasCompoundClasses = (
  * A rule that stays is left as it was, and a merged rule is the only one its selectors have in the
  * run, so pruning the sheet again, as a framework copying it into another output does, merges
  * nothing more.
+ *
+ * Last, a rule of the utilities holding more simple selectors than Chromium files is written as
+ * several (`splitLongRule`). Only a compound written beside its atoms makes a rule longer, and only
+ * here, so no other rule is read for it.
  */
 const mergeCompoundRules = (root: postcss.Root, layer: string, compounds: ReadonlySet<string>) => {
   const sublayers: postcss.AtRule[] = []
@@ -422,6 +427,8 @@ const mergeCompoundRules = (root: postcss.Root, layer: string, compounds: Readon
   const visit = (container: postcss.Container) => {
     const edits: RunEdits = { before: new Map(), removed: new Set() }
     let run: postcss.Rule[] = []
+    /** Rules that may hold more simple selectors than Chromium files: one takes a character at least. */
+    const long: postcss.Rule[] = []
     const merge = () => {
       if (run.length > 1) mergeRun(run, compounds, edits)
       run = []
@@ -429,22 +436,29 @@ const mergeCompoundRules = (root: postcss.Root, layer: string, compounds: Readon
     for (const node of container.nodes ?? []) {
       if (node.type === 'rule') {
         run.push(node)
+        if (node.selector.length > MAX_RULE_SIMPLE_SELECTORS) long.push(node)
         continue
       }
       merge()
       if (node.type === 'atrule' && node.nodes) visit(node)
     }
     merge()
-    if (!edits.before.size) return
-    // Written once: inserting and removing a rule at a time shifts every rule after it.
-    const nodes: postcss.ChildNode[] = []
-    for (const node of container.nodes!) {
-      const merged = edits.before.get(node)
-      if (merged) nodes.push(...merged)
-      if (!edits.removed.has(node)) nodes.push(node)
+    if (edits.before.size) {
+      // Written once: inserting and removing a rule at a time shifts every rule after it.
+      const nodes: postcss.ChildNode[] = []
+      for (const node of container.nodes!) {
+        const merged = edits.before.get(node)
+        if (merged) {
+          nodes.push(...merged)
+          for (const rule of merged) if (rule.selector.length > MAX_RULE_SIMPLE_SELECTORS) long.push(rule)
+        }
+        if (!edits.removed.has(node)) nodes.push(node)
+      }
+      container.removeAll()
+      container.append(nodes)
     }
-    container.removeAll()
-    container.append(nodes)
+    for (const rule of long)
+      if (rule.parent && rule.selector.length > MAX_RULE_SIMPLE_SELECTORS) splitLongRule(rule, compounds)
   }
   for (const sublayer of sublayers) visit(sublayer)
 }
@@ -581,6 +595,173 @@ const mergeRun = (rules: readonly postcss.Rule[], compounds: ReadonlySet<string>
     if (kept.length) rule.selectors = kept.map(({ selector }) => selector)
     else edits.removed.add(rule)
   }
+}
+
+/**
+ * The simple selectors one rule is written with at most, `.dark ._atom:hover` being three. Chromium
+ * files each selector of a rule under the index of its first simple selector, in 13 bits, and skips
+ * every selector from the 8,192nd simple selector on without a word (`kSelectorIndexBits`,
+ * crbug.com/804179). WebKit splits such a rule itself, but only at the top level of a sheet, and
+ * every utility is inside a layer. Half that, as Chromium stores a few selectors with entries they are
+ * not written with: an `&` before a nested relative selector, a universal selector under `@namespace`.
+ */
+const MAX_RULE_SIMPLE_SELECTORS = 4096
+
+/** The selectors of one sheet Chromium files, after which it skips every rule (`kPositionBits`). */
+const MAX_SHEET_SELECTORS = 262_144
+
+const isHexDigit = (code: number) =>
+  (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102)
+
+/**
+ * The simple selectors Chromium stores for one complex selector: each outside the parentheses of a
+ * pseudo-class, whose argument it keeps as a list of its own.
+ */
+const simpleSelectorCount = (selector: string) => {
+  let count = 0
+  let depth = 0
+  // Where a compound selector starts, as a type or universal selector can stand there.
+  let start = true
+  for (let index = 0; index < selector.length; index++) {
+    const char = selector[index]!
+    if (char === '"' || char === "'") {
+      while (++index < selector.length && selector[index] !== char) if (selector[index] === '\\') index++
+      continue
+    }
+    if (char === '(' || char === '[') {
+      if (!depth && char === '[') {
+        count++
+        start = false
+      }
+      depth++
+      continue
+    }
+    if (char === ')' || char === ']') {
+      depth--
+      continue
+    }
+    if (char === '\\') {
+      // Up to six hex digits and the white space ending them, or the one character escaped.
+      let end = index + 1
+      while (end < selector.length && end - index <= 6 && isHexDigit(selector.charCodeAt(end))) end++
+      if (end > index + 1 && /\s/.test(selector[end] ?? '')) end++
+      index = Math.max(end, index + 2) - 1
+    } else if (depth) {
+      continue
+    } else if (char === ' ' || char === '>' || char === '+' || char === '~' || char === '\n' || char === '\t') {
+      start = true
+      continue
+    } else if (char === '.' || char === '#' || char === ':' || char === '&') {
+      if (char === ':' && selector[index + 1] === ':') index++
+      count++
+      start = false
+      continue
+    }
+    if (!depth && start) {
+      count++
+      start = false
+    }
+  }
+  return count
+}
+
+/** Whether a selector names one compound and no atom, as `.dark ._cmp` does. */
+const namesCompoundAlone = (selector: string, compounds: ReadonlySet<string>) => {
+  let named = false
+  for (const match of selector.matchAll(CLASS_TOKEN)) {
+    const name = bare(match[1]!)
+    if (compounds.has(name)) {
+      if (named) return false
+      named = true
+    } else if (name.includes(':')) return false
+  }
+  return named
+}
+
+/**
+ * Writes a rule holding more simple selectors than Chromium files as several in a row, each with its
+ * declarations, which give an element what the one gave it, in the same place in the cascade.
+ * @see MAX_RULE_SIMPLE_SELECTORS
+ *
+ * Compound classes written beside each of their atoms made a rule of 7,023 selectors in one
+ * production app's sheet. The selectors naming a compound alone are shared out between the rules and
+ * the others written in each, so each of them names an atom where the one did: a second pass reading
+ * one naming none would take compounds out of it. @see mergeCompoundRules
+ */
+const splitLongRule = (rule: postcss.Rule, compounds: ReadonlySet<string>) => {
+  // A rule nested in it reads its selectors as one list, as specific as the most specific of them.
+  if (rule.nodes.some((node) => node.type === 'rule' || node.type === 'atrule')) return
+  const selectors = rule.selectors
+  const counts = selectors.map(simpleSelectorCount)
+  if (counts.reduce((sum, count) => sum + count, 0) <= MAX_RULE_SIMPLE_SELECTORS) return
+
+  let repeated: string[] = []
+  let shared: number[] = []
+  let room = MAX_RULE_SIMPLE_SELECTORS
+  selectors.forEach((selector, index) => {
+    if (namesCompoundAlone(selector, compounds)) shared.push(index)
+    else {
+      repeated.push(selector)
+      room -= counts[index]!
+    }
+  })
+  // Where the others would leave little room in each, or there is nothing to share, all are shared.
+  if (!shared.length || room < MAX_RULE_SIMPLE_SELECTORS / 2) {
+    repeated = []
+    shared = [...selectors.keys()]
+    room = MAX_RULE_SIMPLE_SELECTORS
+  }
+  const parts: string[][] = [[]]
+  let size = 0
+  for (const index of shared) {
+    if (size + counts[index]! > room && parts.at(-1)!.length) {
+      parts.push([])
+      size = 0
+    }
+    parts.at(-1)!.push(selectors[index]!)
+    size += counts[index]!
+  }
+  const separator = separatorOf(rule, selectors)
+  rule.selector = [...repeated, ...parts[0]!].join(separator)
+  let last = rule
+  for (const part of parts.slice(1)) {
+    const next = rule.clone({ selector: [...repeated, ...part].join(separator) })
+    last.after(next)
+    last = next
+  }
+}
+
+/**
+ * Warns of a sheet holding more selectors than Chromium files. Read off the text first: a selector
+ * takes two characters at least, its own and a comma or brace after it, and a sheet holds no more
+ * than it has commas and opening braces. @see MAX_SHEET_SELECTORS
+ */
+const warnPastSheetLimit = (
+  root: postcss.Root,
+  written: string,
+  environment: string | undefined,
+  compounds: boolean,
+) => {
+  if (written.length <= 2 * MAX_SHEET_SELECTORS) return
+  let bound = 0
+  for (const mark of [',', '{'])
+    for (let at = written.indexOf(mark); at !== -1; at = written.indexOf(mark, at + 1)) bound++
+  if (bound <= MAX_SHEET_SELECTORS) return
+  let selectors = 0
+  root.walkRules((rule) => {
+    selectors += rule.selectors.length
+  })
+  if (selectors <= MAX_SHEET_SELECTORS) return
+  logger.warn(
+    'vite',
+    `The stylesheet${environment ? ` for the ${JSON.stringify(environment)} environment` : ''} holds ` +
+      `${selectors.toLocaleString('en-US')} selectors. Chromium files ${MAX_SHEET_SELECTORS.toLocaleString('en-US')} ` +
+      `of one stylesheet at most and skips every rule after them, so rules toward the end of this one may not apply ` +
+      `in Chrome, Edge or any other Chromium browser.` +
+      (compounds
+        ? ` A build with \`pruneCss: false\` writes each class string as its atoms, which take far fewer selectors.`
+        : ''),
+  )
 }
 
 /**
@@ -893,5 +1074,7 @@ export const pruneStaticCss = (
   if (prune && session.compoundAtoms.size) {
     mergeCompoundRules(root, session.utilityLayer, new Set([...session.compoundAtoms.keys()].map(bare)))
   }
-  return root.toString()
+  const written = root.toString()
+  warnPastSheetLimit(root, written, environment, session.compoundAtoms.size > 0)
+  return written
 }

@@ -2400,6 +2400,8 @@ pub(super) struct Inliner<'i, 'a, 'p> {
     pub style_names: HashMap<usize, (Arc<ModuleStyle>, String)>,
     /// Imported styles an element's own `cx()` names, composed into its component's class.
     pub named: HashSet<String>,
+    /// The element each of `inlines` is written out from, in its order.
+    pub elements: Vec<NodeId>,
     /// The recipes those compositions call, as imported recipes.
     pub recipes: Vec<FoldImportedRecipe>,
     /// The name each recipe is given among `recipes`, by the recipe, as `style_names` has styles.
@@ -2553,6 +2555,7 @@ impl<'a> Inliner<'_, 'a, '_> {
                     opened.insert((element.span.start, element.span.end));
                 }
                 inlines.push(inline);
+                self.elements.push(node.id());
             }
         }
         inlines
@@ -3563,6 +3566,7 @@ impl<'a> Inliner<'_, 'a, '_> {
             value: None,
             guarded: false,
             statement_start: false,
+            once: None,
         })
     }
 
@@ -3586,6 +3590,7 @@ impl<'a> Inliner<'_, 'a, '_> {
                         self.styles.push(FoldImportedStyle {
                             local: local.clone(),
                             element_reads: None,
+                            once: None,
                             file_path: String::new(),
                             name: String::new(),
                             kind: style.kind.clone(),
@@ -3765,6 +3770,7 @@ impl<'a> Inliner<'_, 'a, '_> {
             value: None,
             guarded: false,
             statement_start: false,
+            once: None,
         }
     }
 

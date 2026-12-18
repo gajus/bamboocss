@@ -22,6 +22,7 @@ mod evaluator;
 mod fold;
 mod names;
 mod offsets;
+mod render;
 mod token_accounting;
 
 pub use token_accounting::{NativeTokenAccounting, NativeTokenDecline};
@@ -1053,12 +1054,13 @@ pub fn panic_next() {
 pub fn poison_caches() {
     evaluator::poison_caches();
     fold::poison_caches();
+    render::poison_caches();
 }
 
 /// For the tests: how many lookups the caches native calls share have answered.
 #[napi(catch_unwind, js_name = "__cacheHits")]
 pub fn cache_hits() -> i64 {
-    (evaluator::cache_hits() + fold::cache_hits()) as i64
+    (evaluator::cache_hits() + fold::cache_hits() + render::cache_hits()) as i64
 }
 
 #[napi(catch_unwind)]
@@ -1176,6 +1178,52 @@ fn resolve_path_pattern(pattern: &str, templates: &[String], specifier: &str) ->
         .map(|template| template.replace('*', captured))
 }
 
+/// What `renderGraph` resolves the project's specifiers with, and how the build reads its exports.
+#[napi(object)]
+pub struct NativeRenderGraphOptions {
+    pub cwd: Option<String>,
+    pub base_url: Option<String>,
+    pub paths: Vec<NativePathMapping>,
+    /// The packages the files are of, by name: a bare specifier naming another is not looked up.
+    pub packages: Vec<String>,
+    /// A library's build, whose every export its consumers render as many times as they do.
+    pub library: Option<bool>,
+}
+
+/// How many times a page runs each function of a project. See `renderGraph`.
+#[napi]
+pub struct NativeRenderGraph {
+    graph: Arc<render::RenderGraph>,
+}
+
+/// How many times a page runs each function of `files`, for `compileModules` to write a class
+/// string one element of a page carries as its atoms rather than as a compound. Built once for a
+/// build, before its modules are compiled; a module whose text is not what the graph read keeps
+/// its compounds. See `render.rs`.
+#[napi(catch_unwind)]
+pub fn render_graph(files: Vec<String>, options: NativeRenderGraphOptions) -> NativeRenderGraph {
+    panic_if_asked();
+    let cwd = options
+        .cwd
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default();
+    let graph_options = render::GraphOptions {
+        base_url: options.base_url.as_deref().map(|base| cwd.join(base)),
+        cwd,
+        paths: options
+            .paths
+            .into_iter()
+            .map(|mapping| (mapping.pattern, mapping.paths))
+            .collect(),
+        packages: options.packages.into_iter().collect(),
+        library: options.library.unwrap_or(false),
+    };
+    NativeRenderGraph {
+        graph: Arc::new(render::RenderGraph::build(&files, &graph_options)),
+    }
+}
+
 /// Options for `compileModules`.
 #[napi(object)]
 pub struct NativeFoldOptions {
@@ -1214,7 +1262,8 @@ pub struct NativeFoldOptions {
 /// `sources` are the modules to analyze; `auxiliary` are modules whose bytes differ from disk
 /// (a `parser:before` output, an unsaved buffer) and which a cross-module read must see as-is.
 /// `tokens` is the project's table from `tokenTable`, which answers in place of `options.tokens`,
-/// and `variants` its recipes' variant keys from `recipeVariants`.
+/// `variants` its recipes' variant keys from `recipeVariants`, and `renders` how many times a page
+/// runs each of its functions, from `renderGraph`.
 #[napi(catch_unwind)]
 pub fn compile_modules(
     sources: Vec<NativeSource>,
@@ -1222,6 +1271,7 @@ pub fn compile_modules(
     mut options: NativeFoldOptions,
     tokens: Option<&NativeTokenTable>,
     variants: Option<&NativeRecipeVariants>,
+    renders: Option<&NativeRenderGraph>,
 ) -> Result<Vec<fold::model::FoldAnalysis>> {
     panic_if_asked();
     let tokens = call_tokens(tokens, options.tokens.take());
@@ -1304,6 +1354,9 @@ pub fn compile_modules(
                 &source.filename,
                 &source.source,
                 &fold_entrypoints,
+                renders
+                    .filter(|_| fold_entrypoints.compound_classes)
+                    .and_then(|renders| renders.graph.module(&source.filename, &source.source)),
                 options.references,
                 options
                     .inline

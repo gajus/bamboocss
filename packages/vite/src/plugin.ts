@@ -2651,6 +2651,13 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
    */
   let libraryBuild = false
   /**
+   * How many times a page runs each function of the project, read once for each build, at its
+   * first compile, by when the inventory has been scanned, for a production build to write a class
+   * string one element of a page carries as its atoms rather than as a compound class.
+   * @see FoldCall.once
+   */
+  let renders: ReturnType<CompilationGeneration['context']['renderGraph']> | undefined
+  /**
    * The build writes an SSR manifest: what a client build does whose server bundle another
    * `vite build --ssr` makes, apart from it, rendering what this one cannot see.
    */
@@ -2748,8 +2755,13 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     // A build writes components out where they are used; the dev server keeps them, as it keeps atoms.
     // @see BambooVitePluginOptions.inlineComponents
     const writeCompounds = compoundClasses && pruneCss && command === 'build'
+    if (writeCompounds && !renders) {
+      const { files, packages } = host.sources()
+      renders = ctx.renderGraph(files, { packages, library: libraryBuild })
+    }
     const [analysis] = ctx.compileModules([{ filename: parsePath, source: code }], {
       compoundClasses: writeCompounds,
+      renders: writeCompounds ? renders : undefined,
       references: reportSurvivors,
       inline: inlineComponents && command === 'build' && !vueJsx,
       exportBindings: inlineComponents && command === 'build' && !vueJsx && !libraryBuild,
@@ -3070,6 +3082,8 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       const environment = environmentName(this)
       consumerByEnvironment.set(environment, consumerOf(this))
       const state = beginEnvironmentGeneration(environment)
+      // Read again: a rebuild may follow an edit to any module.
+      renders = undefined
 
       // Normalized here too. `ensureContext` loads and evaluates the user's config file and
       // its hooks, so what it throws is entirely outside this plugin's control — and in dev

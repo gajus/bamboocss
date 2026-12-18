@@ -916,6 +916,7 @@ pub(crate) fn analyze_module(
     filename: &str,
     source: &str,
     entrypoints: &FoldEntrypoints<'_>,
+    runs: Option<&crate::render::ModuleRuns>,
     capture_references: bool,
     inline: Option<Jsx>,
 ) -> FoldAnalysis {
@@ -941,6 +942,7 @@ pub(crate) fn analyze_module(
         filename,
         &facts,
         entrypoints,
+        runs,
         capture_references,
         inline,
         errors,
@@ -976,11 +978,13 @@ fn empty_analysis(errors: Vec<String>) -> FoldAnalysis {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn analyze_facts<'a>(
     project: &ProjectEvaluator<'_>,
     filename: &'a str,
     facts: &ModuleFacts<'a>,
     entrypoints: &FoldEntrypoints<'_>,
+    runs: Option<&crate::render::ModuleRuns>,
     capture_references: bool,
     inline: Option<Jsx>,
     errors: Vec<String>,
@@ -1204,8 +1208,11 @@ fn analyze_facts<'a>(
     // Of `imported_styles`, those a `cx()` argument names or an element reads directly.
     let mut cx_imported_styles: HashSet<String> = HashSet::new();
     let mut element_reads: HashMap<&str, Vec<FoldSpan>> = HashMap::new();
+    // Each local's reads together reach one element of a page at most. See `render.rs`.
+    let mut once_read: HashSet<&str> = HashSet::new();
     if entrypoints.compound_classes {
         for (&symbol, local) in &imported_style_symbols {
+            let mut sites = Vec::new();
             for reference in scoping.get_resolved_references(symbol) {
                 let node = reference.node_id();
                 if sink::element_read(semantic, node) {
@@ -1213,7 +1220,14 @@ fn analyze_facts<'a>(
                         .entry(local)
                         .or_default()
                         .push(utf16.span(semantic.nodes().kind(node).span()));
+                    sites.push(semantic.nodes().parent_id(node));
                 }
+            }
+            if let Some(runs) = runs
+                && !sites.is_empty()
+                && crate::render::sites_count(semantic.nodes(), runs, &sites).at_most_once()
+            {
+                once_read.insert(local);
             }
         }
     }
@@ -1425,6 +1439,7 @@ fn analyze_facts<'a>(
                     value: None,
                     guarded: false,
                     statement_start: false,
+                    once: None,
                 });
             }
             continue;
@@ -1463,6 +1478,7 @@ fn analyze_facts<'a>(
                 value: None,
                 guarded: false,
                 statement_start: false,
+                once: None,
             });
             continue;
         }
@@ -1519,6 +1535,7 @@ fn analyze_facts<'a>(
                 value: None,
                 guarded: false,
                 statement_start: is_statement_start(semantic, node.id()),
+                once: None,
             });
             continue;
         }
@@ -1671,6 +1688,7 @@ fn analyze_facts<'a>(
             value,
             guarded,
             statement_start,
+            once: None,
         });
     }
 
@@ -1774,10 +1792,26 @@ fn analyze_facts<'a>(
             copied: Vec::new(),
             binding_locals: HashMap::new(),
             binding_imports: Vec::new(),
+            elements: Vec::new(),
         };
         // What the walk reads to find a component is a probe; each element reports the modules it
         // was written out from.
-        let (inlines, _) = project.capture(|| inliner.inlines());
+        let (mut inlines, _) = project.capture(|| inliner.inlines());
+        // An element written out renders its classes as many times as a page renders it.
+        if let Some(runs) = runs {
+            for (inline, &element) in inlines.iter_mut().zip(&inliner.elements) {
+                if crate::render::sites_count(semantic.nodes(), runs, &[element]).at_most_once() {
+                    for class in inline.class.iter_mut().chain(
+                        inline
+                            .template
+                            .iter_mut()
+                            .flat_map(|template| &mut template.classes),
+                    ) {
+                        class.once = Some(true);
+                    }
+                }
+            }
+        }
         let roots = inliner.inlined_roots(&inlines);
         if !roots.is_empty() {
             inlined_roots = Some(roots);
@@ -1962,13 +1996,41 @@ fn analyze_facts<'a>(
         let is_cx = |outer: &oxc_ast::ast::CallExpression<'_>| {
             is_cx_join(outer, scoping, &bindings, entrypoints)
         };
-        for (span, node) in call_nodes {
+        for &(span, node) in &call_nodes {
             if !written.contains(&(span.start, span.end)) {
                 continue;
             }
             if let Some(sink) = sink::class_sink(semantic, node, span, &utf16, &properties, &is_cx)
             {
                 sinks.push(sink);
+            }
+        }
+        // A class string one element of a page carries at most is written as its atoms.
+        if let Some(runs) = runs {
+            let property_reads = |node: oxc_semantic::NodeId| {
+                properties
+                    .reads_of(semantic.nodes().kind(node).span())
+                    .map(<[_]>::to_vec)
+            };
+            let once: HashSet<(u32, u32)> = call_nodes
+                .iter()
+                .filter(|(span, node)| {
+                    written.contains(&(span.start, span.end))
+                        && crate::render::class_count(
+                            semantic,
+                            runs,
+                            *node,
+                            &is_cx,
+                            &property_reads,
+                        )
+                        .at_most_once()
+                })
+                .map(|(span, _)| (span.start, span.end))
+                .collect();
+            for call in &mut calls {
+                if once.contains(&(call.span.start, call.span.end)) {
+                    call.once = Some(true);
+                }
             }
         }
     }
@@ -2012,6 +2074,8 @@ fn analyze_facts<'a>(
                     return None;
                 }
                 Some(FoldImportedStyle {
+                    once: (reads.is_some() && once_read.contains(style.local.as_str()))
+                        .then_some(true),
                     element_reads: reads,
                     local: style.local,
                     file_path: style.file_path,
@@ -2323,6 +2387,7 @@ fn recipe_invocation<'a>(
         value: None,
         guarded: false,
         statement_start: false,
+        once: None,
     }
 }
 

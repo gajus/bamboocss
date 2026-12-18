@@ -60,6 +60,7 @@ describe('a panic in the native extractor', () => {
     ['compileModules', () => native.compileModules([{ filename: '/a.tsx', source: SOURCE }], [], fold('/'))],
     ['tokenTable', () => native.tokenTable([{ path: 'colors.brand', variable: 'var(--colors-brand)' }])],
     ['recipeVariants', () => native.recipeVariants({ button: ['size', 'tone'] })],
+    ['renderGraph', () => native.renderGraph([], { paths: [], packages: [] })],
   ])('is thrown from %s as an error, and the next call runs', (_, call) => {
     native.__panicNext()
 

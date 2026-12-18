@@ -85,6 +85,11 @@ pub struct FoldCall {
     /// `token.value('zIndex.hide').toFixed()` standing as one. What replaces it there cannot open
     /// with `(` or `-`, which would continue the line before it where that line has no semicolon.
     pub statement_start: bool,
+    /// The class string the call writes reaches one element of a page at most, which a production
+    /// build writes as its atoms rather than as a compound class: the stylesheet would pay for a
+    /// compound more than the one element saves. Absent where it may reach more, or the build
+    /// cannot tell. See `render.rs`.
+    pub once: Option<bool>,
 }
 
 #[napi(object)]
@@ -383,6 +388,8 @@ pub struct FoldImportedStyle {
     pub local: String,
     /// Direct reads in the class attribute of an intrinsic JSX element.
     pub element_reads: Option<Vec<FoldSpan>>,
+    /// Those reads reach one element of a page at most, together. See `FoldCall::once`.
+    pub once: Option<bool>,
     pub file_path: String,
     pub name: String,
     /// `css` or `pattern`.

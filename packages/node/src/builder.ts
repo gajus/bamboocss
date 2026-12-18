@@ -272,9 +272,18 @@ export class Builder {
    * by the nearest `package.json` above each file that has a name.
    */
   isSourcePackage = (name: string): boolean => {
+    const names = this.sourcePackageNames()
+    return names === undefined || names.has(name)
+  }
+
+  /** @internal The packages the inventory holds files of, by name. @see isSourcePackage */
+  getSourcePackages = (): readonly string[] => [...(this.sourcePackageNames() ?? [])]
+
+  /** The packages the inventory holds files of, by name; `undefined` before an inventory exists. */
+  private sourcePackageNames = (): ReadonlySet<string> | undefined => {
     const ctx = this.getContextOrThrow()
     const inventory = this.sourceInventory
-    if (!inventory) return true
+    if (!inventory) return undefined
     if (this.sourcePackages?.inventory !== inventory) {
       const nameByDirectory = new Map<string, string | undefined>()
       const packageNameOf = (directory: string): string | undefined => {
@@ -301,7 +310,7 @@ export class Builder {
       }
       this.sourcePackages = { inventory, names }
     }
-    return this.sourcePackages.names.has(name)
+    return this.sourcePackages.names
   }
 
   /** The folders each context's `include` is globbed from. @see isPotentialSourceFile */

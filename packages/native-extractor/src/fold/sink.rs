@@ -240,6 +240,14 @@ pub(super) struct StyleProperties {
     by_call: HashMap<Span, Vec<NodeId>>,
 }
 
+impl StyleProperties {
+    /// Where the property whose value is the call at `span` is read: each read of it, and each
+    /// lookup that may read it.
+    pub(super) fn reads_of(&self, span: Span) -> Option<&[NodeId]> {
+        self.by_call.get(&span).map(Vec::as_slice)
+    }
+}
+
 pub(super) fn style_properties(
     facts: &super::ModuleFacts<'_>,
     utf16: &Utf16,

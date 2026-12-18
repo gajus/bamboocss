@@ -164,6 +164,24 @@ only after applying every proposed inline. A surviving join elsewhere can still 
 server, and a build with `pruneCss: false`, write atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each
 compounded string against its atoms with the cascade oracle, and the runtime merge against merging the atoms.
 
+**A class string one element of a page carries at most is written as its atoms, in a build.** Before its first compile,
+a build with compounds reads every module of the inventory into a render graph
+(`packages/native-extractor/src/render.rs`, `renderGraph`): how many times a page runs each function. An element or call
+runs what it names once for each run of its code, a list's callback many times, and sites a condition chooses between as
+often as the most of them. A function handed over as a value, a namespace used whole, every export of a module a bare
+`import()` loads, a library's exports and what a file the graph cannot read (Vue, Svelte, Astro, MDX) imports run an
+unknown number of times. A page is what nothing in the inventory runs: a module's top level, a function a framework
+renders, what `lazy()`, `loadable()` or `dynamic()` loads. A page writing more than 3% of the project's element classes
+(`WIDE_PAGE_SHARE`) is taken to be one most visits render, a layout or one of a site's few pages, and counts as
+rendering many: its classes are in every view's HTML, where atoms cost more than the compound costs the sheet. Without
+that bound a documentation site's pages gained 6% under brotli to save 1% of its sheet. The fold follows each written
+string (`class_count`) through conditions, joins and local `const`s to the `className` it reaches, and writes it as its
+atoms where that is at most once a page (`FoldCall.once`, `FoldImportedStyle.once`, an element written out); a string
+reaching anything else (another prop, a `return`, an export) keeps the compound. A module whose text is not what the
+graph read keeps its compounds, as do the dev server and `pruneCss: false`. Only bytes ride on a count: the atoms and
+the compound have rules in the same sublayers. `packages/vite/__tests__/fold-renders.test.ts` checks both sides of each
+rule.
+
 **A local style object can be read one property at a time.** For `const styles = { card: css(…), row: stack(…) }`, the
 native fold follows `styles.card` and `styles['row']` like separate bindings in a production build, naming a numeric key
 as JavaScript does (`1e21` is `'1e+21'`). Each property keeps its own registration if a runtime join or component can
@@ -431,6 +449,7 @@ Perf-sensitive code has Vitest benchmarks in `{packages,sandbox}/*/__tests__/**/
 | `generator/unresolved-tokens`                   | the unresolved-token check, per transform and per emitted sheet |
 | `generator/cx`                                  | the runtime `cx` against a plain join, cached and missing       |
 | `native-extractor/analyze`                      | batched Rust parsing, analysis and transfer; a 1,000-call file  |
+| `native-extractor/render-graph`                 | the render graph a build reads once, cold and warm              |
 | `node/source-glob`                              | the source glob every inventory scan runs                       |
 | `node/extractable-files`                        | which files a cold extraction pass parses (`selectExtractable`) |
 | `node/parse-file`                               | decoding one file's native analysis (`parseNativeFile`)         |

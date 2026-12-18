@@ -7,6 +7,8 @@ import type {
   NativePathMapping,
   NativeProjectOptions,
   NativeRecipeVariants,
+  NativeRenderGraph,
+  NativeRenderGraphOptions,
   NativeSource,
   NativeToken,
   NativeTokenAccounting,
@@ -38,9 +40,11 @@ export type NativeExtractor = {
     options: NativeFoldOptions,
     tokens?: NativeTokenTable,
     variants?: NativeRecipeVariants,
+    renders?: NativeRenderGraph,
   ): FoldAnalysis[]
   tokenTable(tokens: NativeToken[]): NativeTokenTable
   recipeVariants(variants: Record<string, string[]>): NativeRecipeVariants
+  renderGraph(files: string[], options: NativeRenderGraphOptions): NativeRenderGraph
 }
 
 /**

@@ -5,6 +5,7 @@ import type {
   NativeFileAnalysis,
   NativeProjectOptions,
   NativeRecipeVariants,
+  NativeRenderGraph,
   NativeSource,
   NativeTokenAccounting,
   NativeTokenTable,
@@ -479,6 +480,8 @@ export class BambooContext extends Generator {
       solid?: boolean
       compoundClasses?: boolean
       exportBindings?: boolean
+      /** How many times a page runs each function, for compounds to be written only where they pay. */
+      renders?: NativeRenderGraph
     },
   ): FoldAnalysis[] => {
     const { baseUrl, paths = {} } = this.project.resolutionOptions
@@ -516,6 +519,30 @@ export class BambooContext extends Generator {
       },
       this.nativeTokens,
       this.nativeRecipeVariants,
+      options.renders,
+    )
+  }
+
+  /**
+   * How many times a page runs each function of `files`, read off them, for `compileModules` to
+   * write a class string one element of a page carries as its atoms rather than as a compound
+   * class. Specifiers resolve as `compileModules` resolves them; a bare one only where it names one
+   * of `packages`. See `native-extractor/src/render.rs`.
+   */
+  renderGraph = (
+    files: readonly string[],
+    options: { packages: readonly string[]; library?: boolean },
+  ): NativeRenderGraph => {
+    const { baseUrl, paths = {} } = this.project.resolutionOptions
+    return this.loadNativeExtractor().renderGraph(
+      files.map((file) => this.runtime.path.abs(this.config.cwd, file)),
+      {
+        cwd: this.config.cwd,
+        baseUrl,
+        paths: Object.entries(paths).map(([pattern, values]) => ({ pattern, paths: values })),
+        packages: [...options.packages],
+        library: options.library,
+      },
     )
   }
 

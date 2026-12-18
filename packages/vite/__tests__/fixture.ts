@@ -1,4 +1,5 @@
 import { createContext } from '@bamboocss/fixture'
+import type { NativeRenderGraph } from '@bamboocss/native-extractor'
 import { generateCxRuntime } from '@bamboocss/node'
 import { esc } from '@bamboocss/shared'
 import type { Config } from '@bamboocss/types'
@@ -75,6 +76,7 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
     solid?: boolean,
     keepsSideEffects?: (file: string) => boolean,
     exportBindings?: boolean,
+    renders?: NativeRenderGraph,
   ) => {
     const path = pathOf(filePath)
     extract(path, code)
@@ -84,6 +86,7 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
       inline,
       exportBindings,
       solid,
+      renders,
     })
     return foldSource({
       ctx,
@@ -106,13 +109,15 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
 
   /**
    * Fold as a production build does, writing a compound class where only an element reads a string.
-   * `keepsSideEffects` is what the plugin reads off each module's package. @see FoldOptions.keepsSideEffects
+   * `keepsSideEffects` is what the plugin reads off each module's package, and `renders` how many
+   * times a page runs each function, which it reads off the project. @see FoldOptions.keepsSideEffects
    */
   const foldCompound = (
     code: string,
     filePath = FILE_PATH,
-    { keepsSideEffects }: { keepsSideEffects?: (file: string) => boolean } = {},
-  ): FoldResult => compile(code, filePath, false, undefined, true, undefined, undefined, keepsSideEffects)
+    { keepsSideEffects, renders }: { keepsSideEffects?: (file: string) => boolean; renders?: NativeRenderGraph } = {},
+  ): FoldResult =>
+    compile(code, filePath, false, undefined, true, undefined, undefined, keepsSideEffects, undefined, renders)
 
   /**
    * Fold as a production build does, writing out the components that only style an element where
@@ -127,8 +132,27 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
       reportSurvivors = false,
       solid,
       exportBindings = true,
-    }: { compoundClasses?: boolean; reportSurvivors?: boolean; solid?: boolean; exportBindings?: boolean } = {},
-  ) => compile(code, filePath, reportSurvivors, undefined, compoundClasses, true, solid, undefined, exportBindings)
+      renders,
+    }: {
+      compoundClasses?: boolean
+      reportSurvivors?: boolean
+      solid?: boolean
+      exportBindings?: boolean
+      renders?: NativeRenderGraph
+    } = {},
+  ) =>
+    compile(
+      code,
+      filePath,
+      reportSurvivors,
+      undefined,
+      compoundClasses,
+      true,
+      solid,
+      undefined,
+      exportBindings,
+      renders,
+    )
 
   /** Fold recipes to globally shared utility atoms, as the strict production compiler does. */
   const foldStyleSets = (code: string, filePath = FILE_PATH, maxRecipeStates?: number): FoldResult =>

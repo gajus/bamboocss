@@ -582,7 +582,7 @@ pub(crate) fn cache_hits() -> u64 {
     EXPORT_CACHE.hits() + FILE_HASHES.hits()
 }
 
-fn content_hash(text: &str) -> u64 {
+pub(crate) fn content_hash(text: &str) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()
@@ -5942,7 +5942,7 @@ pub(crate) fn parse_source<'a>(
     }
 }
 
-fn collect_package_targets(value: &serde_json::Value, output: &mut Vec<String>) {
+pub(crate) fn collect_package_targets(value: &serde_json::Value, output: &mut Vec<String>) {
     match value {
         serde_json::Value::String(value) => output.push(value.clone()),
         serde_json::Value::Array(values) => {
@@ -5967,14 +5967,14 @@ fn collect_package_targets(value: &serde_json::Value, output: &mut Vec<String>) 
     }
 }
 
-fn path_mapping_priority(pattern: &str) -> (bool, usize, usize) {
+pub(crate) fn path_mapping_priority(pattern: &str) -> (bool, usize, usize) {
     let Some(star) = pattern.find('*') else {
         return (true, pattern.len(), 0);
     };
     (false, star, pattern.len() - star - 1)
 }
 
-fn package_mapping<'map, 'specifier>(
+pub(crate) fn package_mapping<'map, 'specifier>(
     mappings: &'map serde_json::Map<String, serde_json::Value>,
     specifier: &'specifier str,
 ) -> Option<(&'map serde_json::Value, &'specifier str)> {
@@ -5990,7 +5990,7 @@ fn package_mapping<'map, 'specifier>(
         .map(|(_, value, capture)| (value, capture))
 }
 
-fn wildcard_match<'a>(pattern: &str, specifier: &'a str) -> Option<&'a str> {
+pub(crate) fn wildcard_match<'a>(pattern: &str, specifier: &'a str) -> Option<&'a str> {
     let Some(star) = pattern.find('*') else {
         return (pattern == specifier).then_some("");
     };
@@ -5999,7 +5999,7 @@ fn wildcard_match<'a>(pattern: &str, specifier: &'a str) -> Option<&'a str> {
     specifier.strip_prefix(head)?.strip_suffix(tail)
 }
 
-fn path_candidates(base: &Path) -> Vec<PathBuf> {
+pub(crate) fn path_candidates(base: &Path) -> Vec<PathBuf> {
     // A declaration file after the code it describes: it holds no value, and read in place of the
     // `.js` beside it, `export const tone: string` was `undefined`, and its `export declare
     // function` gave the name to an `export *` the `.js` overrides. After a directory's index too:

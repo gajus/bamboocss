@@ -713,6 +713,12 @@ export const foldSource = (options: FoldOptions): FoldResult => {
    */
   const compounded = new Map<string, string>()
   /**
+   * Whether the `cx()` being compiled writes its class where one element of a page carries it at
+   * most, so as its atoms: a compound would cost the stylesheet a selector beside each of them, in a
+   * sheet every page loads, for the few bytes one element saves. @see FoldCall.once
+   */
+  let atomsOnly = false
+  /**
    * Whether a compound stands for `token`: an atom the compiler wrote, not passed through as written,
    * whose rules style the element carrying it. One styling another element, `& > *`, stays beside the
    * compound as it is. @see conditionStylesAnotherElement
@@ -727,7 +733,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
    * runtime `cx` above all.
    */
   const compound = (className: string, passedThrough?: ReadonlySet<string>, register = false) => {
-    if (!options.compoundClasses) return className
+    if (!options.compoundClasses || atomsOnly) return className
     const key = passedThrough?.size ? undefined : `${register ? 1 : 0}${className}`
     const known = key === undefined ? undefined : compounded.get(key)
     if (known !== undefined) return known
@@ -762,7 +768,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
    * repeat the shared atoms' rules in each.
    */
   const compoundLeaves = (leaves: readonly string[], passedThrough?: ReadonlySet<string>, register = false) => {
-    if (!options.compoundClasses) return [...leaves]
+    if (!options.compoundClasses || atomsOnly) return [...leaves]
     const atomsOf = (leaf: string) => leaf.split(' ').filter((token) => token && compoundable(token, passedThrough))
     const sets = leaves.map((leaf) => new Set(atomsOf(leaf)))
     const shared = leaves.length > 1 ? [...sets[0]!].filter((atom) => sets.every((set) => set.has(atom))) : []
@@ -1386,9 +1392,10 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     if (lowered.kind === 'class') {
       // As a compound, registered with `cx` unless only an element reads it. One an element written
       // out composes is never written as it is.
-      const className = report
-        ? compound(lowered.className, undefined, !(slot === undefined && finalCall(call.span)))
-        : lowered.className
+      const className =
+        report && !call.once
+          ? compound(lowered.className, undefined, !(slot === undefined && finalCall(call.span)))
+          : lowered.className
       return {
         call,
         name,
@@ -1699,6 +1706,19 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     inline?: { callee: string; tests: ReadonlyMap<string, string> },
     /** Whether a style object's lookup composes, as a product; off, it is an argument it cannot read. */
     lookups = true,
+  ): Candidate | undefined => {
+    const outer = atomsOnly
+    atomsOnly = call.once === true
+    try {
+      return compileCxWith(call, inline, lookups)
+    } finally {
+      atomsOnly = outer
+    }
+  }
+  const compileCxWith = (
+    call: FoldCall,
+    inline: { callee: string; tests: ReadonlyMap<string, string> } | undefined,
+    lookups: boolean,
   ): Candidate | undefined => {
     const emitted: Candidate[] = []
 
@@ -2208,7 +2228,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       // Written with compounds, registered with `cx` unless the lookup is the whole of what the call
       // writes and only an element reads it.
       const alone =
-        options.compoundClasses && compiled.outputKind === 'class'
+        options.compoundClasses && !atomsOnly && compiled.outputKind === 'class'
           ? compoundedLookup(
               compiled,
               helper.name,
@@ -2444,7 +2464,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     // Written with compounds, registered with `cx` unless only an element reads it. A slot recipe's
     // whole object keeps its atoms.
     const alone =
-      options.compoundClasses && compiled.outputKind === 'class'
+      options.compoundClasses && !candidate.call.once && compiled.outputKind === 'class'
         ? compoundedLookup(
             compiled,
             helper.name,
@@ -2723,9 +2743,10 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         // each answer the class string of the styles that path gives.
         const { tests } = candidate.styleChoice
         // Compounded, as a `cx()` writing its combinations out is. @see compoundLeaves
-        const compounded = options.compoundClasses
-          ? compoundLeaves(choiceClassNames(candidate.styleChoice.tree), undefined, register)
-          : undefined
+        const compounded =
+          options.compoundClasses && !candidate.call.once
+            ? compoundLeaves(choiceClassNames(candidate.styleChoice.tree), undefined, register)
+            : undefined
         let leaves = 0
         const write = (tree: ChoiceTree): string => {
           if ('styles' in tree) {
@@ -2743,7 +2764,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         replacement = `${candidate.call.statementStart ? 'void 0, ' : ''}(${write(candidate.styleChoice.tree)})`
       } else {
         const atoms = styleCompiler.className(candidate.styleSet ?? {})
-        className = compound(atoms, undefined, register)
+        className = candidate.call.once ? atoms : compound(atoms, undefined, register)
         if (className) classNames.add(className)
         replacement = JSON.stringify(className)
       }
@@ -2761,7 +2782,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   // other read (including a component prop) to the actual binding. The bundler
   // can then prove when no consumers of that binding remain across modules.
   if (options.compoundClasses) {
-    for (const { local, elementReads } of analysis.importedStyles) {
+    for (const { local, elementReads, once } of analysis.importedStyles) {
       if (!elementReads?.length) continue
       const reads = elementReads.filter(({ start, end }) => !collides(start, end) && !withinDefinition(start, end))
       if (!reads.length) continue
@@ -2769,12 +2790,14 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       if (!imported) continue
       let className: string
       try {
-        className = compound(styleCompiler.className(imported.styleSet))
+        // Its atoms where the reads reach one element of a page at most. @see FoldCall.once
+        const atoms = styleCompiler.className(imported.styleSet)
+        className = once ? atoms : compound(atoms)
       } catch (error) {
         if (error instanceof UnwritableStyleError) continue
         throw error
       }
-      if (!compounds.has(className)) continue
+      if (!once && !compounds.has(className)) continue
       // Where a module the style was read through has no side effects to the bundler, the bare import
       // left would be dropped, and the module with whatever it imports. The binding read keeps it.
       if (options.keepsSideEffects && !imported.dependencies.every(options.keepsSideEffects)) continue

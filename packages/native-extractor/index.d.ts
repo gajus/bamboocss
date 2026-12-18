@@ -91,6 +91,27 @@ export declare class NativeRecipeVariants {
 
 export function recipeVariants(variants: Record<string, string[]>): NativeRecipeVariants
 
+/**
+ * How many times a page runs each function of a project, read off its modules. Made by
+ * `renderGraph` once for a production build and handed to `compileModules`, which writes a class
+ * string one element of a page carries as its atoms rather than as a compound class.
+ */
+export declare class NativeRenderGraph {
+  private constructor()
+}
+
+export interface NativeRenderGraphOptions {
+  cwd?: string
+  baseUrl?: string
+  paths: NativePathMapping[]
+  /** The packages the files are of, by name: a bare specifier naming another is not looked up. */
+  packages: string[]
+  /** A library's build, whose every export its consumers render as many times as they do. */
+  library?: boolean
+}
+
+export function renderGraph(files: string[], options: NativeRenderGraphOptions): NativeRenderGraph
+
 export interface NativeProjectOptions {
   cwd?: string
   baseUrl?: string
@@ -411,6 +432,12 @@ export interface FoldCall {
    * semicolon.
    */
   statementStart: boolean
+  /**
+   * The class string the call writes reaches one element of a page at most, which a production
+   * build writes as its atoms rather than as a compound class. Absent where it may reach more, or
+   * the build cannot tell. Only from a `compileModules` handed a `NativeRenderGraph`.
+   */
+  once?: boolean
 }
 
 /**
@@ -551,6 +578,8 @@ export interface FoldAnalysis {
   importedStyles: Array<{
     local: string
     elementReads?: FoldSpan[]
+    /** `elementReads` reach one element of a page at most, together. See `FoldCall.once`. */
+    once?: boolean
     filePath: string
     name: string
     kind: 'css' | 'pattern'
@@ -632,4 +661,5 @@ export function compileModules(
   options: NativeFoldOptions,
   tokens?: NativeTokenTable,
   variants?: NativeRecipeVariants,
+  renders?: NativeRenderGraph,
 ): FoldAnalysis[]

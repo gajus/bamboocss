@@ -73,6 +73,8 @@ export interface CompilationHost {
   isSourceFile(filePath: string): boolean
   /** Whether the inventory holds files of a package, by name. `true` before a Builder exists. */
   isSourcePackage(name: string): boolean
+  /** The inventory the last extraction pass reconciled, and the packages it holds files of. */
+  sources(): { files: readonly string[]; packages: readonly string[] }
   /** The current generation, without loading anything. `undefined` before the first setup. */
   current(): CompilationGeneration | undefined
   /**
@@ -253,6 +255,12 @@ export const createCompilationHost = (options: CompilationHostOptions = {}): Com
 
     isSourcePackage(name) {
       return builder?.context ? builder.isSourcePackage(name) : true
+    },
+
+    sources() {
+      return builder?.context
+        ? { files: builder.getSourceFiles(), packages: builder.getSourcePackages() }
+        : { files: [], packages: [] }
     },
 
     current: () => generation,

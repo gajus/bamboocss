@@ -1,5 +1,23 @@
 # @bamboocss/dev
 
+## 1.68.0
+
+### Minor Changes
+
+- ff81019: `@bamboocss/dev` ships Bamboo's agent skills under `skills/`, as they stand at the release installed, so pnpm
+  12.11 and later links them into the agent's skills folder once `pnpm approve @bamboocss/dev` approves them, and
+  updates them with each upgrade. The package's `files` also drops `bin`, `app` and `*.d.ts`, which matched nothing.
+
+### Patch Changes
+
+- Updated dependencies [3b36bff]
+  - @bamboocss/shared@1.68.0
+  - @bamboocss/node@1.68.0
+  - @bamboocss/logger@1.68.0
+  - @bamboocss/preset-bamboo@1.68.0
+  - @bamboocss/preset-base@1.68.0
+  - @bamboocss/types@1.68.0
+
 ## 1.67.13
 
 ### Patch Changes

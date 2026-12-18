@@ -1,5 +1,16 @@
 # @bamboocss/reporter
 
+## 1.68.0
+
+### Patch Changes
+
+- Updated dependencies [3b36bff]
+  - @bamboocss/shared@1.68.0
+  - @bamboocss/core@1.68.0
+  - @bamboocss/generator@1.68.0
+  - @bamboocss/logger@1.68.0
+  - @bamboocss/types@1.68.0
+
 ## 1.67.13
 
 ### Patch Changes

@@ -1,5 +1,38 @@
 # @bamboocss/token-dictionary
 
+## 1.68.0
+
+### Patch Changes
+
+- 48d8125: `no-invalid-token-paths` reports more of what fails the build, in the editor:
+  - The retired spellings `{colors.red.300}` and `token(spacing.4, 4px)`, in the sentence the build fails with. Tests
+    had pinned both as valid.
+  - A `token()` reference in a pattern's own prop, `grid({ gap: 'calc(token(sizes.nope) + 2px)' })`, which the rule
+    skipped. The value is still not judged against the CSS property the prop shares a name with.
+  - A string a style reads from a `const` declared in the same file, `boxShadow: ring`, reported where the style reads
+    it.
+
+  `no-physical-properties`, `no-margin-properties`, `prefer-composite-properties` and `prefer-unified-property-style` no
+  longer treat a prop a custom pattern declares as a style: `left` in a pattern that reads `left`, whose suggested
+  rename would stop it reaching the pattern, or its `ml` beside a `margin`. `prefer-token` no longer suggests a
+  deprecated token: where an alias kept for compatibility holds its successor's value, it suggests the successor, and a
+  value only a deprecated token holds is not reported.
+
+- 3b36bff: The build fails when two token paths declare one CSS variable with different values. A variable's readable
+  name is the path dash-cased, so `colors.text.neutralMain`, `colors.text.neutral-main` and `colors.text.neutral.main`
+  all declare `--colors-text-neutral-main`. Only one declaration survived, and every reference to the other token
+  silently rendered its value. The error names the variable, both paths and both values, and the condition they disagree
+  under.
+  - Equal values still pass, which is how an alias kept for compatibility is written.
+  - A condition only one of the two declares still applies to both.
+  - An alias written as a `token()` reference to the other path is refused: it expands to the variable the two share, so
+    where its declaration survived, the variable referred to itself and both tokens broke.
+
+- Updated dependencies [3b36bff]
+  - @bamboocss/shared@1.68.0
+  - @bamboocss/logger@1.68.0
+  - @bamboocss/types@1.68.0
+
 ## 1.67.13
 
 ### Patch Changes

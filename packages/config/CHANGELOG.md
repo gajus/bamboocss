@@ -1,5 +1,20 @@
 # @bamboocss/config
 
+## 1.68.0
+
+### Patch Changes
+
+- f1dce44: A config that fails to load with `(0 , import_x.default) is not a function` in a `"type": "module"` project
+  says why. A default import of a CommonJS package is its whole `module.exports` there, as Node reads it, so the default
+  export of a package compiled from ES modules is `.default` on the import: `createPreset.default()`. The load still
+  fails, as it does in Node.
+- Updated dependencies [3b36bff]
+  - @bamboocss/shared@1.68.0
+  - @bamboocss/logger@1.68.0
+  - @bamboocss/preset-bamboo@1.68.0
+  - @bamboocss/preset-base@1.68.0
+  - @bamboocss/types@1.68.0
+
 ## 1.67.13
 
 ### Patch Changes

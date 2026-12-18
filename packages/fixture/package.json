@@ -1,6 +1,6 @@
 {
   "name": "@bamboocss/fixture",
-  "version": "1.67.13",
+  "version": "1.68.0",
   "private": true,
   "description": "Test fixtures for Bamboo CSS",
   "license": "MIT",

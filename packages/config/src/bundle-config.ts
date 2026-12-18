@@ -112,8 +112,9 @@ export async function bundle<T extends Config = Config>(filepath: string, cwd: s
       cwd,
     ).catch(() => [])
     const at = where.map((place) => `\n    at ${place}`).join('')
+    const note = esm ? interopNote(reason) : ''
     throw withFilesRead(
-      new BambooError('CONFIG_ERROR', `💥 Failed to load ${file}: ${reason}${at}`, { cause: error }),
+      new BambooError('CONFIG_ERROR', `💥 Failed to load ${file}: ${reason}${at}${note}`, { cause: error }),
       [file, ...dependencies],
     )
   }
@@ -122,6 +123,31 @@ export async function bundle<T extends Config = Config>(filepath: string, cwd: s
     config,
     dependencies,
   }
+}
+
+/**
+ * A default import called, and not a function: what esbuild writes for `createPreset()` reads
+ * `(0, import_my_preset.default)()`, and V8 names the callee as it reads it.
+ */
+const DEFAULT_IMPORT_CALL = /\(0\s*,\s*import_[\w$]+\.default\) is not a function/
+
+/**
+ * Why a default import of a CommonJS package is not the function it compiled as its default, said
+ * where the load fails. Under `"type": "module"` the import is the whole `module.exports`, as Node
+ * reads it, and esbuild reads it as Node does; a package tsc compiled from ES modules holds its
+ * default export as `exports.default` beside `__esModule`, so it is `.default` on the import. The
+ * load is left to fail, as it would in Node: reading `exports.default` instead, as Babel's interop
+ * does, would run the config's code differently from how Node runs the same code. Said in the
+ * message rather than a hint, so the dev server's overlay says it as well.
+ */
+function interopNote(reason: string): string {
+  if (!DEFAULT_IMPORT_CALL.test(reason)) return ''
+  return (
+    '\n\nIn a "type": "module" project, a default import of a CommonJS package is its whole `module.exports`, ' +
+    'as Node reads it. A package compiled to CommonJS from ES modules holds its default export as ' +
+    '`exports.default`, so call `.default` on the import, `createPreset.default()` for ' +
+    "`import createPreset from '…'`, or import the package's ES module build if it ships one."
+  )
 }
 
 /**

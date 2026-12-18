@@ -524,6 +524,48 @@ describe('load config', () => {
     expect(readdirSync(join(root, 'node_modules', '.bamboo'))).toEqual([])
   })
 
+  /**
+   * A package compiled to CommonJS from ES modules, as tsc writes one, `__esModule` beside
+   * `exports.default`. Under `"type": "module"`, Node reads its default import as the whole
+   * `module.exports`, and so does esbuild, so the factory it compiled as `default` is not what the
+   * config calls. The load fails as it would in Node; the error says why, which
+   * `(0 , import_my_preset.default) is not a function` does not.
+   */
+  describe('a CommonJS package exporting a factory as its default', () => {
+    const files = (manifest: object) => ({
+      'package.json': JSON.stringify(manifest),
+      'node_modules/my-preset/package.json': JSON.stringify({ name: 'my-preset', main: 'index.js' }),
+      'node_modules/my-preset/index.js': [
+        `"use strict";`,
+        `Object.defineProperty(exports, "__esModule", { value: true });`,
+        `exports.default = function createPreset() { return { theme: { tokens: {} } } };`,
+      ].join('\n'),
+      'bamboo.config.ts': [`import createPreset from 'my-preset'`, `export default { presets: [createPreset()] }`].join(
+        '\n',
+      ),
+    })
+
+    test('says why it is not a function in an ES module config', async () => {
+      const root = project(files({ type: 'module' }))
+
+      const error = await bundle(join(root, 'bamboo.config.ts'), root).then(
+        () => undefined,
+        (error: Error) => error,
+      )
+
+      expect(error?.message).toMatch(/\(0 ?, ?import_my_preset\.default\) is not a function/)
+      expect(error?.message).toContain('`createPreset.default()`')
+    })
+
+    test('loads it in a CommonJS one, where the default import is that factory', async () => {
+      const root = project(files({}))
+
+      const { config } = await bundle<any>(join(root, 'bamboo.config.ts'), root)
+
+      expect(config.presets).toEqual([{ theme: { tokens: {} } }])
+    })
+  })
+
   test('inlines a CommonJS package requiring a built-in, in an ES module config', async () => {
     // Inlined into an ESM bundle, that `require` became a call that throws `Dynamic require of
     // "node:path" is not supported` until the bundle was given a real one.

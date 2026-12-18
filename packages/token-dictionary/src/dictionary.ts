@@ -583,9 +583,64 @@ export class TokenDictionary {
     this.expandTokenReferences()
     this.applyMiddlewares('post')
     this.transformTokens('post')
+    this.assertDistinctVars()
     this.setComputedView()
 
     return this
+  }
+
+  /**
+   * Refuses two token paths that declare one custom property with different values.
+   *
+   * A readable name is the path dash-cased, so `colors.text.neutralMain`, `colors.text.neutral-main`
+   * and `colors.text.neutral.main` all declare `--colors-text-neutral-main`. The view keeps one
+   * value per variable and condition, the last one registered, and every reference to the other
+   * token renders it: a `neutralMain` declared `#654321` rendering as `neutral.main`'s `#123456`,
+   * with nothing reported. It is the accident `formatCssVar` refuses under `hash.cssVar`, reached
+   * through readable names, and it follows the token everywhere it is referenced the same way.
+   *
+   * Equal values pass, since that is how an alias kept for compatibility is written: whichever
+   * declaration survives, both tokens render what they declared. So does a condition only one of
+   * them declares, which the other then follows into a theme or a colour scheme, as an alias
+   * should. A `token()` reference to the other token is not equal. It expands to the variable they
+   * share, and where its declaration is the one that survives, the variable refers to itself, which
+   * breaks both.
+   *
+   * Read off what `processVars` declares, after every transform, so the values compared are the
+   * ones the stylesheet would write.
+   */
+  private assertDistinctVars() {
+    const declared = new Map<string, { name: string; value: string }>()
+
+    for (const token of this.allTokens) {
+      const { condition, isNegative, isVirtual, theme, var: name } = token.extensions
+      if (isNegative || (!theme && isVirtual) || !condition || !name) continue
+
+      const value = typeof token.value === 'string' ? token.value : JSON.stringify(token.value)
+      const key = `${condition}\u0000${name}`
+      const first = declared.get(key)
+
+      if (first === undefined) {
+        declared.set(key, { name: token.name, value })
+        continue
+      }
+
+      if (first.name === token.name || first.value === value) continue
+
+      const under = condition === 'base' ? '' : ` under \`${condition}\``
+      throw new BambooError(
+        'TOKEN_COLLISION',
+        `Two tokens declare the css variable \`${name}\`${under} with different values:\n` +
+          `  ${first.name}: ${first.value}\n  ${token.name}: ${value}\n` +
+          `Only one declaration survives, and every reference to the other token would silently take its value.`,
+        {
+          hint:
+            'A token path is dash-cased into its variable, so `neutralMain`, `neutral-main` and `neutral.main` ' +
+            'all declare the same one. Rename one of the two; or, for an alias kept for compatibility, give it ' +
+            'the same value, written out: a `token()` reference to the other expands to the variable they share.',
+        },
+      )
+    }
   }
 
   get isEmpty() {

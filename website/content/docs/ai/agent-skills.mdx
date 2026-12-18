@@ -24,6 +24,19 @@ directory. You never have to name one: an agent reads every skill's description 
 The skills use the open [Agent Skills](https://skills.sh) format — a directory holding a `SKILL.md` with a name, a
 description of when to use it, and the instructions — so any agent that reads the format can use them.
 
+### From `@bamboocss/dev`
+
+The same skills ship inside `@bamboocss/dev`, as they stand at the release you installed, so what they tell an agent
+matches the compiler it is writing for. The repository's copy follows the latest release instead. With pnpm 12.11 or
+later, approve them once:
+
+```bash
+pnpm approve @bamboocss/dev
+```
+
+pnpm then links them into your agent's skills folder, such as `.claude/skills`, and updates them with each Bamboo
+upgrade.
+
 ## Available skills
 
 ### `bamboo-css`

@@ -12,6 +12,10 @@ npx skills add gajus/bamboocss
 The command reads the skills in this directory. Each loads on its own triggers, so you never have to name one. The
 documentation page is [Agent Skills](https://bamboocss.com/docs/ai/agent-skills).
 
+`@bamboocss/dev` ships a copy of each, made when the package is packed (`packages/cli/scripts/copy-skills.mjs`), so a
+project gets the skills of the release it installed: with pnpm 12.11 or later, `pnpm approve @bamboocss/dev` links them
+into the agent's skills folder. This directory stays the one they are written in.
+
 ## Skills
 
 ### `bamboo-css`

@@ -42,7 +42,8 @@ with workspace support.
 
 /website/          # Documentation site
 
-/skills/           # Official agent skills, one <name>/SKILL.md each; installed with npx skills add gajus/bamboocss
+/skills/           # Official agent skills, one <name>/SKILL.md each; installed with npx skills add gajus/bamboocss,
+                   # and copied into @bamboocss/dev when it is packed, where pnpm 12.11+ links them from
 ```
 
 Keep this list honest when packages come and go. A stale entry here is not cosmetic — it sends agents looking for files

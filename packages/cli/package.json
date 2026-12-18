@@ -16,10 +16,8 @@
   },
   "files": [
     "dist",
-    "bin",
-    "app",
     "bin.js",
-    "*.d.ts"
+    "skills"
   ],
   "sideEffects": false,
   "main": "dist/index.cjs",
@@ -52,7 +50,8 @@
   "scripts": {
     "build": "tsdown --dts",
     "build-fast": "tsdown --dts=false",
-    "dev": "pnpm build-fast --watch src"
+    "dev": "pnpm build-fast --watch src",
+    "prepack": "node scripts/copy-skills.mjs"
   },
   "dependencies": {
     "@bamboocss/logger": "workspace:*",

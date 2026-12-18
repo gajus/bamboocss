@@ -156,3 +156,21 @@ test('expand references in value - duplicate ref with special characters', () =>
     dictionary.expandReferenceInValue('0 token(sizes.0.5) token(sizes.0.5) rgba(92, 225, 113, 0.25)'),
   ).toMatchInlineSnapshot(`"0 var(--sizes-0\\.5) var(--sizes-0\\.5) rgba(92, 225, 113, 0.25)"`)
 })
+
+/** The lint rule reports a retired spelling in this sentence, so it has to be the build's. */
+test('retiredReferenceMessage is the sentence expandReferenceInValue fails with', () => {
+  const dictionary = new TokenDictionary({
+    tokens: { colors: { shadow: { value: '#000' } }, spacing: { 4: { value: '1rem' } } },
+  })
+  dictionary.init()
+
+  for (const value of ['0 0 0 1px {colors.shadow}', 'calc(token(spacing.4, 4px) + 2px)']) {
+    const message = dictionary.retiredReferenceMessage(value)
+    expect(message).toBeDefined()
+    expect(() => dictionary.expandReferenceInValue(value)).toThrowError(message)
+  }
+
+  for (const value of ['0 0 0 1px token(colors.shadow)', "'{ json: true }'", 'token(colors.nope)']) {
+    expect(dictionary.retiredReferenceMessage(value)).toBeUndefined()
+  }
+})

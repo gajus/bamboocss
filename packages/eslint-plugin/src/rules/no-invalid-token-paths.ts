@@ -1,6 +1,7 @@
 import { createRule } from '../utils'
 import {
   getInvalidTokens,
+  getRetiredReferenceMessage,
   getStyleProperty,
   getUnresolvedValueMessage,
   getTaggedTemplateCaller,
@@ -8,11 +9,13 @@ import {
   isBambooAttribute,
   isBambooProp as isBambooProperty,
   isInBambooStyle,
+  isPatternProperty,
   isRecipeVariant,
   isStyledTaggedTemplate,
   isVariantOrPatternProperty,
+  resolveConstantString,
 } from '../utils/helpers'
-import { isJSXExpressionContainer, isJSXIdentifier, isLiteral, isTemplateLiteral } from '../utils/nodes'
+import { isIdentifier, isJSXExpressionContainer, isJSXIdentifier, isLiteral, isTemplateLiteral } from '../utils/nodes'
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils'
 import { isNodeOfTypes } from '@typescript-eslint/utils/ast-utils'
 import type { SourceCode } from '@typescript-eslint/utils/ts-eslint'
@@ -76,8 +79,14 @@ const rule = createRule({
       if (message) context.report({ data: { message }, messageId: 'unresolvedValue', node })
     }
 
-    const handleValue = (node: TSESTree.Node | undefined, property?: string) => {
-      if (!node) {
+    const checkValue = (node: TSESTree.Node, value: string | undefined, property?: string) => {
+      if (!value) return
+
+      // A retired spelling first, and alone: the build fails on it before reading anything else in
+      // the value, in this sentence.
+      const retired = getRetiredReferenceMessage(value, context)
+      if (retired) {
+        context.report({ data: { message: retired }, messageId: 'retiredReference', node })
         return
       }
 
@@ -85,14 +94,23 @@ const rule = createRule({
       // out of a composite value — `token(sizes.4000) 20px` — where the value as a whole is
       // ordinary CSS. `reportUnresolved` judges the value as a whole against the property, which
       // is the only way `color: 'mutedd'` is decidable. Neither subsumes the other.
+      sendReport(node, value)
+      if (property) reportUnresolved(node, property, value)
+    }
+
+    const handleValue = (node: TSESTree.Node | undefined, property?: string) => {
+      if (!node) {
+        return
+      }
+
       if (isLiteral(node)) {
-        const value = node.value?.toString()
-        sendReport(node, value)
-        if (property) reportUnresolved(node, property, value)
+        checkValue(node, node.value?.toString(), property)
       } else if (isTemplateLiteral(node) && node.expressions.length === 0) {
-        const value = node.quasis[0].value.raw
-        sendReport(node.quasis[0], value)
-        if (property) reportUnresolved(node.quasis[0], property, value)
+        checkValue(node.quasis[0], node.quasis[0].value.raw, property)
+      } else if (isIdentifier(node)) {
+        // `boxShadow: ring`, with `const ring = '…'`: the string the build reads there, reported
+        // where the style reads it, since the same `const` read by anything else is no style.
+        checkValue(node, resolveConstantString(node, context), property)
       }
     }
 
@@ -127,10 +145,15 @@ const rule = createRule({
       },
 
       Property(node: TSESTree.Property) {
-        // The tree first: this runs for every key in every file, and most are nothing of bamboo's.
+        // The tree first: this runs for every key in every file, and most are nothing of bamboo's. A
+        // name is read for the string a `const` holds (`handleValue`), and any other is no value to
+        // judge, decided from the file's scopes before anything costs a worker call.
         if (
-          !isNodeOfTypes([AST_NODE_TYPES.Literal, AST_NODE_TYPES.TemplateLiteral])(node.value) ||
-          !isInBambooStyle(node, context)
+          !isNodeOfTypes([AST_NODE_TYPES.Literal, AST_NODE_TYPES.TemplateLiteral, AST_NODE_TYPES.Identifier])(
+            node.value,
+          ) ||
+          !isInBambooStyle(node, context) ||
+          (isIdentifier(node.value) && resolveConstantString(node.value, context) === undefined)
         ) {
           return
         }
@@ -144,8 +167,12 @@ const rule = createRule({
 
         // Not a variant being selected, nor a pattern's own prop, whose value is no style's: `color:
         // 'shark'` in `link({ color: 'shark' })` names a variant, and `direction: 'column'` in `flex()`
-        // is the pattern's, which it writes as `flexDirection`, not CSS `direction`.
+        // is the pattern's, which it writes as `flexDirection`, not CSS `direction`. A pattern's prop
+        // still reaches the stylesheet through its transform, with every reference in it expanded as
+        // any value's is, so `grid({ gap: 'calc(token(sizes.nope) + 2px)' })` fails the build the same
+        // way: that much of it is judged, and not against the style the prop shares a name with.
         if (isVariantOrPatternProperty(property.node, context)) {
+          if (isPatternProperty(property.node, context)) handleValue(node.value)
           return
         }
 
@@ -211,6 +238,8 @@ const rule = createRule({
     },
     messages: {
       noInvalidTokenPaths: '`{{token}}` is an invalid token path.',
+      // The sentence the build fails with, passed through like `unresolvedValue`.
+      retiredReference: '{{message}}',
       // The sentence the build fails with, passed through like `unresolvedValue`.
       unresolvedTokenCall: '{{message}}',
       // The build's own sentence, passed through rather than restated, so the editor and the

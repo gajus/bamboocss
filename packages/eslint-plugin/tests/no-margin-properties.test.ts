@@ -4,6 +4,15 @@ import multiline from 'multiline-ts'
 
 eslintTester.run(RULE_NAME, rule, {
   invalid: [
+    // A margin handed to a pattern beside the pattern's own `ml` is still a style's.
+    {
+      code: multiline`
+  import { scrollFade } from './bamboo/patterns';
+
+  const styles = scrollFade({ ml: '2', marginTop: '2' })`,
+      errors: [{ messageId: 'noMargin' }],
+    },
+
     {
       code: multiline`
   import { css } from './bamboo/css';
@@ -33,6 +42,14 @@ eslintTester.run(RULE_NAME, rule, {
     },
   ],
   valid: [
+    // A prop the pattern declares is the pattern's, whatever it makes of it.
+    {
+      code: multiline`
+  import { scrollFade } from './bamboo/patterns';
+
+  const styles = scrollFade({ ml: '2' })`,
+    },
+
     {
       code: multiline`
   import { css } from './bamboo/css';

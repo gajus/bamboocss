@@ -35,6 +35,19 @@ const sandboxConfig = defineConfig({
           return { borderRadius: rounded ? 'md' : undefined, padding, ...rest }
         },
       },
+      // One declaring props named as a physical style (`left`), a margin's shorthand (`ml`) and a
+      // composite's member (`borderColor`) are: the rules judging those names stand aside for them.
+      scrollFade: {
+        properties: {
+          borderColor: { type: 'token', value: 'colors' },
+          left: { type: 'token', value: 'spacing' },
+          ml: { type: 'token', value: 'spacing' },
+        },
+        transform(props) {
+          const { borderColor, left, ml, ...rest } = props
+          return { borderInlineStartColor: borderColor, insetInlineStart: left, marginInlineStart: ml, ...rest }
+        },
+      },
     },
   },
   preflight: true,
@@ -123,6 +136,11 @@ const sandboxConfig = defineConfig({
       },
       tokens: {
         colors: {
+          // An alias kept for compatibility, holding its successor's value: both declare
+          // `--colors-brand-main`, and the successor is the one to write. Declared first, as the
+          // token being replaced usually was.
+          brandMain: { deprecated: true, value: '#123456' },
+          brand: { main: { value: '#123456' } },
           red: {
             '400': {
               deprecated: true,

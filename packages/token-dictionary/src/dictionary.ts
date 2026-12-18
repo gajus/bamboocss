@@ -514,6 +514,21 @@ export class TokenDictionary {
   }
 
   /**
+   * The sentence `expandReferenceInValue` fails the build with for a retired spelling in `value`
+   * — `{colors.red.300}`, or `token(spacing.4, 4px)` — or `undefined`. For a lint rule, so the
+   * editor reports it in the build's words, from wherever the build would reach the value.
+   */
+  retiredReferenceMessage(value: string): string | undefined {
+    const stale = findCurlyReference(value)
+    if (stale) return curlyReferenceMessage(stale, `the value \`${value}\``)
+
+    const withFallback = findFallbackReference(value)
+    if (withFallback) return fallbackReferenceMessage(withFallback, `the value \`${value}\``)
+
+    return undefined
+  }
+
+  /**
    * Whether `expandReferenceInValue` resolves a `token()` path to a variable.
    *
    * A `path/opacity` resolves when its colour does. `colorMix` fails loudly on an opacity it

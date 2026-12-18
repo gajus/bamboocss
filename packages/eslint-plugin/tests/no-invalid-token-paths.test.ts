@@ -9,6 +9,12 @@ const invalidLiteral = 'const className = css`\n  font-size: token(fontSizes.emd
 const noSuchToken = (call: string, fix = 'Check the path, or add the token to your theme.') =>
   `${call} names no token. It returns \`undefined\`, so whatever reads it gets nothing: in a style, the property is dropped. ${fix}`
 
+/** The build's sentence for the retired curly spelling, which the rule passes through. */
+const retiredCurly = (found: string, value: string) =>
+  `\`${found}\` in the value \`${value}\` is the retired token reference syntax. Write \`token(${found.slice(1, -1)})\` instead.\n\n` +
+  'Curly references were removed so a token is referenced one way. They are not ignored quietly: in a style value ' +
+  'the declaration is dropped, and in a token value the text is emitted into the stylesheet as-is.'
+
 eslintTester.run(RULE_NAME, rule, {
   invalid: [
     // A style handed to a pattern beside the pattern's own prop is still judged as one.
@@ -163,8 +169,94 @@ eslintTester.run(RULE_NAME, rule, {
   export const styles = css({ color: token(shade) })`,
       errors: [{ data: { message: noSuchToken("`token('colors.ghost')`") }, messageId: 'unresolvedTokenCall' }],
     },
+
+    /**
+     * The retired curly spelling fails the build, which names it and says what to write instead,
+     * and so does the rule, in the same sentence. It is not read as a path to validate: the lint
+     * plugin carries its own copy of the reference syntax, in `utils/helpers.ts` and in
+     * `no-unsafe-token-fn-usage`, and a half-removal that kept `{…}` alive there would report
+     * `sizes.4000` as a token path, which is the two-ways-to-say-one-thing the removal was for.
+     */
+    {
+      code: multiline`
+  import { css } from './bamboo/css';
+
+  const styles = css({ marginX: '{sizes.4000} 20px' })`,
+      errors: [{ data: { message: retiredCurly('{sizes.4000}', '{sizes.4000} 20px') }, messageId: 'retiredReference' }],
+    },
+
+    // The retired fallback form, likewise, under a condition as anywhere.
+    {
+      code: multiline`
+  import { css } from './bamboo/css';
+
+  function App(){
+    return <div className={css({ _hover: {  border: 'solid 1px token(colors.gray.100, #F3F4F6)' } })} />;
+  }`,
+      errors: [{ messageId: 'retiredReference' }],
+    },
+
+    /**
+     * A pattern's own prop is not judged against the style it shares a name with, but its value
+     * reaches the stylesheet through the pattern's transform with every reference expanded, and a
+     * path naming no token fails the build there as anywhere.
+     */
+    {
+      code: multiline`
+  import { bleed, grid } from './bamboo/patterns';
+
+  export const tiles = grid({ gap: 'calc(token(sizes.ghost) + 2px)' })
+  export const edge = bleed({ inline: 'token(spacing.ghost)' })
+  export const pill = grid({ gap: '0 0 0 1px {colors.ghost}' })`,
+      errors: [
+        { messageId: 'noInvalidTokenPaths' },
+        { messageId: 'noInvalidTokenPaths' },
+        { messageId: 'retiredReference' },
+      ],
+    },
+
+    /**
+     * A string held in a `const` is the string the build reads where a style names it, so it is
+     * judged there, and reported there.
+     */
+    {
+      code: multiline`
+  import { css } from './bamboo/css';
+
+  const ring = '0 0 0 1px token(colors.ghost)';
+  const color = 'mutedd';
+  const outline = \`{colors.ghost} solid 1px\` as const;
+  export const styles = css({ boxShadow: ring, color, outline })`,
+      errors: [
+        { column: 40, line: 6, messageId: 'noInvalidTokenPaths' },
+        { column: 46, line: 6, messageId: 'unresolvedValue' },
+        { column: 53, line: 6, messageId: 'retiredReference' },
+      ],
+    },
   ],
   valid: [
+    /**
+     * Only a `const` this file declares is followed: a `let` may hold something else by the time
+     * the style reads it, and a `const` read by no style is nothing of bamboo's.
+     */
+    {
+      code: multiline`
+  import { css } from './bamboo/css';
+
+  let ring = '0 0 0 1px token(colors.ghost)';
+  const shadow = 'token(colors.ghost)';
+  export const theme = { boxShadow: shadow };
+  export const styles = css({ boxShadow: ring })`,
+    },
+
+    // A reference in a pattern's own prop that names a token.
+    {
+      code: multiline`
+  import { grid } from './bamboo/patterns';
+
+  export const tiles = grid({ gap: 'calc(token(sizes.4) + 2px)' })`,
+    },
+
     // A keyword the property enumerates, a `<custom-ident>` the grammar asks for, and a raw
     // value. The type layer needed a hand-written list of 29 property names to get the middle
     // one right, and still rejected `transitionProperty: 'color'`.
@@ -188,37 +280,12 @@ eslintTester.run(RULE_NAME, rule, {
   const styles = css({ color: { base: 'token(colors.red.300/50)', _hover: 'red.300' }, '--accent': 'token(colors.red.300)' })`,
     },
 
-    /**
-     * The retired curly spelling is no longer a token reference, so a path that would be invalid
-     * inside `token(…)` is not reported here — there is nothing to validate.
-     *
-     * Pinned because the lint plugin carries its own copy of the reference syntax, in
-     * `utils/helpers.ts` and in `no-unsafe-token-fn-usage`. Restoring the curly branch in both
-     * left the entire suite green, so a half-removal that kept `{…}` alive in four rules could
-     * have shipped unnoticed — which is exactly the two-ways-to-say-one-thing this removed.
-     */
-    {
-      code: multiline`
-  import { css } from './bamboo/css';
-
-  const styles = css({ marginX: '{sizes.4000} 20px' })`,
-    },
-
     {
       code: multiline`
   import { css } from './bamboo/css';
   
   function App(){
     return <div className={css({ marginX: 'token(sizes.4) 20px' })} />;
-  }`,
-    },
-
-    {
-      code: multiline`
-  import { css } from './bamboo/css';
-  
-  function App(){
-    return <div className={css({ _hover: {  border: 'solid 1px token(colors.gray.100, #F3F4F6)' } })} />;
   }`,
     },
 

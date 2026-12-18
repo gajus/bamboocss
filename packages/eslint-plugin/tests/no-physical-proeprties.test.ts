@@ -4,6 +4,28 @@ import multiline from 'multiline-ts'
 
 eslintTester.run(RULE_NAME, rule, {
   invalid: [
+    // A style handed to a pattern beside the pattern's own `left` is still judged as one.
+    {
+      code: multiline`
+  import { scrollFade } from './bamboo/patterns';
+
+  const styles = scrollFade({ left: '4', marginLeft: '2' })`,
+      errors: [
+        {
+          messageId: 'physical',
+          suggestions: [
+            {
+              messageId: 'replace',
+              output: multiline`
+  import { scrollFade } from './bamboo/patterns';
+
+  const styles = scrollFade({ left: '4', marginInlineStart: '2' })`,
+            },
+          ],
+        },
+      ],
+    },
+
     {
       code: multiline`
   import { css } from './bamboo/css';
@@ -174,6 +196,14 @@ eslintTester.run(RULE_NAME, rule, {
     },
   ],
   valid: [
+    // Props the pattern declares, read by those names: renamed, they would no longer reach it.
+    {
+      code: multiline`
+  import { scrollFade } from './bamboo/patterns';
+
+  const styles = scrollFade({ left: '4', ml: '2' })`,
+    },
+
     {
       code: multiline`
   import { css } from './bamboo/css';

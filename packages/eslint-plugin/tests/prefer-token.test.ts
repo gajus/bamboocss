@@ -10,6 +10,28 @@ const styles = (style: string) => `import { css } from './bamboo/css';\n\nexport
 
 eslintTester.run(RULE_NAME, rule, {
   invalid: [
+    /**
+     * Two tokens holding the value, one of them a deprecated alias of the other: the successor is
+     * the one written, and the alias is not offered at all, since `no-deprecated-tokens` would
+     * report it as soon as it was. Read in declaration order, the alias came first.
+     */
+    {
+      code: styles("color: '#123456'"),
+      errors: [
+        {
+          data: { category: 'colors', token: 'brand.main', value: '#123456' },
+          messageId: 'preferToken',
+          suggestions: [
+            {
+              data: { token: 'brand.main' },
+              messageId: 'replace',
+              output: styles("color: 'brand.main'"),
+            },
+          ],
+        },
+      ],
+    },
+
     {
       code: multiline`
   import { css } from './bamboo/css';
@@ -184,6 +206,9 @@ eslintTester.run(RULE_NAME, rule, {
     })(),
   ],
   valid: [
+    // A value only a deprecated token holds: suggesting it would only trade one report for another.
+    styles("color: '#ff0000'"),
+
     // A recipe's call selects variants: its argument is no style, whatever its keys are called.
     {
       code: multiline`

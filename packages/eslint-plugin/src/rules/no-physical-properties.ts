@@ -1,5 +1,11 @@
 import { createRule } from '../utils'
-import { isBambooAttribute, isBambooProp as isBambooProperty, isRecipeVariant, resolveLonghand } from '../utils/helpers'
+import {
+  isBambooAttribute,
+  isBambooProp as isBambooProperty,
+  isRecipeVariant,
+  isVariantOrPatternProperty,
+  resolveLonghand,
+} from '../utils/helpers'
 import { isIdentifier, isJSXExpressionContainer, isJSXIdentifier, isLiteral } from '../utils/nodes'
 import { physicalProperties, physicalPropertyValues } from '../utils/physical-properties'
 import { type TSESLint, type TSESTree } from '@typescript-eslint/utils'
@@ -140,7 +146,16 @@ const rule = createRule({
     const whitelist: string[] = context.options[0]?.whitelist ?? []
     const cache = new PropertyCache()
 
-    const checkPropertyName = (node: IdentifierNode) => {
+    /**
+     * Whether a key about to be reported is a recipe's or a pattern's name for something rather than
+     * a style: a variant being selected, or a prop the pattern declares, read by that name. `left` in
+     * a pattern declaring it is no style's, and renamed to `insetInlineStart` it would no longer
+     * reach the pattern. Asked last, since it can cost a worker call.
+     */
+    const isCallOwned = (property: TSESTree.Property | undefined) =>
+      property !== undefined && isVariantOrPatternProperty(property, context)
+
+    const checkPropertyName = (node: IdentifierNode, property?: TSESTree.Property) => {
       if (whitelist.includes(node.name)) {
         return
       }
@@ -150,11 +165,19 @@ const rule = createRule({
         return
       }
 
+      if (isCallOwned(property)) {
+        return
+      }
+
       const logical = physicalProperties[longhandName]
       createPropertyReport(node, longhandName, logical, context)
     }
 
-    const checkPropertyValue = (keyNode: IdentifierNode, valueNode: NonNullable<ValueNode>): boolean => {
+    const checkPropertyValue = (
+      keyNode: IdentifierNode,
+      valueNode: NonNullable<ValueNode>,
+      property?: TSESTree.Property,
+    ): boolean => {
       const propertyName = keyNode.name
       if (!(propertyName in physicalPropertyValues)) {
         return false
@@ -167,6 +190,10 @@ const rule = createRule({
 
       const valueMap = physicalPropertyValues[propertyName]
       if (!valueMap[valueText]) {
+        return false
+      }
+
+      if (isCallOwned(property)) {
         return false
       }
 
@@ -203,9 +230,9 @@ const rule = createRule({
           return
         }
 
-        checkPropertyName(node.key)
+        checkPropertyName(node.key, node)
         if (node.value) {
-          checkPropertyValue(node.key, node.value)
+          checkPropertyValue(node.key, node.value, node)
         }
       },
     }

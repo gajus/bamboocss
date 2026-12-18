@@ -1,5 +1,11 @@
 import { createRule } from '../utils'
-import { isBambooAttribute, isBambooProp as isBambooProperty, isRecipeVariant, resolveLonghand } from '../utils/helpers'
+import {
+  isBambooAttribute,
+  isBambooProp as isBambooProperty,
+  isRecipeVariant,
+  isVariantOrPatternProperty,
+  resolveLonghand,
+} from '../utils/helpers'
 import { isIdentifier, isJSXIdentifier } from '../utils/nodes'
 import { type TSESTree } from '@typescript-eslint/utils'
 
@@ -29,12 +35,19 @@ const rule = createRule({
       return marginRegex.test(longhand)
     }
 
-    const sendReport = (node: TSESTree.Identifier | TSESTree.JSXIdentifier) => {
+    const sendReport = (node: TSESTree.Identifier | TSESTree.JSXIdentifier, property?: TSESTree.Property) => {
       if (whitelist.includes(node.name)) {
         return
       }
 
       if (!isMarginProperty(node.name)) {
+        return
+      }
+
+      // A variant being selected, or a prop the pattern declares, is the recipe's or the pattern's
+      // name for something: `ml` in a pattern declaring it is the pattern's, whatever it makes of it.
+      // Asked only of a key about to be reported, since it can cost a worker call.
+      if (property && isVariantOrPatternProperty(property, context)) {
         return
       }
 
@@ -104,7 +117,7 @@ const rule = createRule({
           return
         }
 
-        sendReport(node.key)
+        sendReport(node.key, node)
       },
     }
   },

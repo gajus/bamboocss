@@ -590,6 +590,45 @@ export const getInvalidTokens = (value: string, context: RuleContext<any, any>) 
   return invalidTokens
 }
 
+const retiredReferenceCache = new Map<string, string | undefined>()
+
+/**
+ * The sentence the build fails with for a retired reference spelling in a style value —
+ * `'0 0 0 1px {colors.shadow}'`, `token(spacing.4, 4px)` — or nothing. The dictionary's own, so
+ * the editor and the build say the same thing; asked only of a value that can hold one.
+ */
+export const getRetiredReferenceMessage = (value: string, context: RuleContext<any, any>) => {
+  if (!value.includes('{') && !value.includes('token(')) return undefined
+  if (retiredReferenceCache.has(value)) return retiredReferenceCache.get(value)
+
+  const message = syncAction('explainRetiredReference', getSyncOptions(context), value)
+  retiredReferenceCache.set(value, message)
+  return message
+}
+
+/**
+ * The string a `const` declared in this file holds, for a style reading it by name:
+ * `const ring = '0 0 0 1px token(colors.ghost)'`, then `boxShadow: ring`. The build evaluates the
+ * binding and expands what it holds, so a value written there fails the build as it would written
+ * in place. Only a literal, or a template with nothing in it, under `as const` or `satisfies` at
+ * most; only a `const`, which holds nothing else by the time the style reads it; and only one this
+ * file declares — an import is the build's to follow.
+ */
+export const resolveConstantString = (identifier: TSESTree.Identifier, context: RuleContext<any, any>) => {
+  const definition = resolveReference(identifier, context)?.defs[0]
+  if (definition?.type !== 'Variable' || definition.parent?.kind !== 'const') return undefined
+
+  const declarator = definition.node
+  if (declarator.id.type !== 'Identifier') return undefined
+
+  let init: TSESTree.Expression | null = declarator.init
+  while (init?.type === 'TSAsExpression' || init?.type === 'TSSatisfiesExpression') init = init.expression
+
+  if (init?.type === 'Literal') return typeof init.value === 'string' ? init.value : undefined
+  if (init?.type === 'TemplateLiteral' && init.expressions.length === 0) return init.quasis[0]!.value.raw
+  return undefined
+}
+
 const unresolvedValueCache = new Map<string, string | undefined>()
 
 /**

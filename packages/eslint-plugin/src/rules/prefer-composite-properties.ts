@@ -5,6 +5,7 @@ import {
   isBambooProp as isBambooProperty,
   isRecipeVariant,
   isValidProperty,
+  isVariantOrPatternProperty,
   resolveLonghand,
 } from '../utils/helpers'
 import { isIdentifier, isJSXIdentifier } from '../utils/nodes'
@@ -132,6 +133,13 @@ const rule = createRule({
 
         const composite = resolveCompositeProperty(node.key.name)
         if (!composite) {
+          return
+        }
+
+        // A variant being selected, or a prop the pattern declares, is the recipe's or the pattern's
+        // name for something: folded into `border`, the pattern's `borderColor` would no longer reach
+        // it. Asked only of a key about to be reported, since it can cost a worker call.
+        if (isVariantOrPatternProperty(node, context)) {
           return
         }
 

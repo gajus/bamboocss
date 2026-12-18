@@ -4,7 +4,9 @@ import {
   isBambooAttribute,
   isBambooProp as isBambooProperty,
   isRecipeVariant,
+  isPatternProperty,
   isValidProperty,
+  isVariantOrPatternProperty,
   resolveLonghand,
 } from '../utils/helpers'
 import { isIdentifier, isJSXIdentifier, isJSXOpeningElement, isObjectExpression } from '../utils/nodes'
@@ -156,9 +158,28 @@ const rule = createRule({
           return
         }
 
-        const siblings = node.parent.properties
-          .filter((property): property is TSESTree.Property => property.type === 'Property')
-          .map((property) => (isIdentifier(property.key) ? property.key.name : ''))
+        // The longhands of `composite` written beside it: what a report would name.
+        const longhands = node.parent.properties.filter(
+          (property): property is TSESTree.Property & { key: TSESTree.Identifier } =>
+            property.type === 'Property' &&
+            isIdentifier(property.key) &&
+            compositeProperties[composite].includes(getLonghand(property.key.name)),
+        )
+        if (longhands.length === 0) {
+          return
+        }
+
+        // A variant being selected, or a prop the pattern declares, is the recipe's or the pattern's
+        // name for something, and neither side of a mix: the pattern's `padding` beside a
+        // `paddingTop`, which removing it would take from the pattern, nor its `ml` beside a `margin`.
+        // Asked only once a report would be made, since each can cost a worker call.
+        if (isVariantOrPatternProperty(node, context)) {
+          return
+        }
+
+        const siblings = longhands
+          .filter((property) => !isPatternProperty(property, context))
+          .map((property) => property.key.name)
 
         sendReport(node.key, composite, siblings)
       },

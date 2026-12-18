@@ -4,6 +4,15 @@ import multiline from 'multiline-ts'
 
 eslintTester.run(RULE_NAME, rule, {
   invalid: [
+    // A style handed to a pattern beside the pattern's own `borderColor` is still judged as one.
+    {
+      code: multiline`
+  import { scrollFade } from './bamboo/patterns';
+
+  const styles = scrollFade({ borderColor: 'red.300', borderWidth: '1px' })`,
+      errors: [{ messageId: 'composite' }],
+    },
+
     {
       code: multiline`
   import { css } from './bamboo/css';
@@ -33,6 +42,14 @@ eslintTester.run(RULE_NAME, rule, {
     },
   ],
   valid: [
+    // A prop the pattern declares, read by that name: folded into `border`, it would not reach it.
+    {
+      code: multiline`
+  import { scrollFade } from './bamboo/patterns';
+
+  const styles = scrollFade({ borderColor: 'red.300' })`,
+    },
+
     {
       code: multiline`
   import { css } from './bamboo/css';

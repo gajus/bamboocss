@@ -167,6 +167,15 @@ const filterInvalidTokens = (context: Generator, paths: string[]): string[] => {
   return paths.filter((path) => !context.utility.tokens.isValidReference(path.trim()))
 }
 
+/**
+ * What the build fails with for a retired reference spelling in a style value, `{colors.red.300}`
+ * or `token(spacing.4, 4px)`: the dictionary's own sentence, so the editor and the build say the
+ * same thing.
+ */
+const explainRetiredReference = (context: Generator, value: string): string | undefined => {
+  return context.utility.tokens.retiredReferenceMessage(value)
+}
+
 /** Whether a key is a condition, `base` included, rather than a property. */
 const isCondition = (context: Generator, name: string): boolean => {
   return name === 'base' || context.conditions.isCondition(name)
@@ -226,7 +235,7 @@ const valuesOf = (context: Generator, category: string) => {
   byValue = new Map()
   for (const [name, token] of context.utility.tokens.view.categoryMap.get(category as keyof TokenDataTypes) ?? []) {
     const { condition, isNegative, isVirtual } = token.extensions
-    if (isNegative || isVirtual || token.isConditional || token.isReference) continue
+    if (isNegative || isVirtual || token.isConditional || token.isReference || token.deprecated) continue
     if (condition !== undefined && condition !== 'base') continue
     if (typeof token.value !== 'string' && typeof token.value !== 'number') continue
     const value = normalizeValue(String(token.value))
@@ -241,7 +250,9 @@ const valuesOf = (context: Generator, category: string) => {
  * `properties` that has one, innermost first: `padding: { base: '1rem' }` asks about `base`, then
  * `padding`. By the name a style writes them, and none for a value that already is one's name,
  * which reads as the token however it is spelled, or for a keyword. Not a token whose value no
- * literal is: a reference, a condition's, a negative, or a color palette's stand-in.
+ * literal is: a reference, a condition's, a negative, or a color palette's stand-in. Nor a deprecated
+ * one, which `no-deprecated-tokens` reports as soon as it is written: where an alias kept for
+ * compatibility holds the same value as its successor, the successor is the one to write.
  */
 const tokensWithValue = (context: Generator, properties: string[], value: string) => {
   for (const property of properties) {
@@ -300,6 +311,8 @@ export function run(
   value: string,
 ): string | undefined
 
+export function run(action: 'explainRetiredReference', options: Options, value: string): string | undefined
+
 export function run(action: 'isColorToken', options: Options, value: string): boolean
 
 export function run(action: 'isColorAttribute', options: Options, attribute: string): boolean
@@ -344,6 +357,11 @@ export function runAsync(
   property: string,
   value: string,
 ): Promise<string | undefined>
+export function runAsync(
+  action: 'explainRetiredReference',
+  options: Options,
+  value: string,
+): Promise<string | undefined>
 export function runAsync(action: 'isColorToken', options: Options, value: string): Promise<boolean>
 export function runAsync(action: 'isColorAttribute', options: Options, attribute: string): Promise<boolean>
 export function runAsync(action: 'isCondition', options: Options, name: string): Promise<boolean>
@@ -385,6 +403,9 @@ export async function runAsync(action: string, options: Options, ...args: any): 
     case 'explainUnresolvedValue':
       // @ts-expect-error cast
       return explainUnresolvedValue(context, ...args)
+    case 'explainRetiredReference':
+      // @ts-expect-error cast
+      return explainRetiredReference(context, ...args)
     case 'filterInvalidTokens':
       // @ts-expect-error cast
       return filterInvalidTokens(context, ...args)

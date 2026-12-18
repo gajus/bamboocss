@@ -320,11 +320,16 @@ describe('a lookup no product composes', () => {
       )
       return { ...result, classNames: result.folded.flatMap((entry) => entry.classNames) }
     })()
-    const entries = [...code.matchAll(/(quiet|loud): "([^"]+)"/g)].map(([, , name]) => name!)
-    expect(entries).toHaveLength(2)
+    const entries = [...code.matchAll(/(?:base = |quiet: |loud: )"([^"]+)"/g)].map(([, name]) => name!)
+    expect(entries).toHaveLength(3)
+    // Its class is reported only where a combination writes it, as a tone's compound, which the
+    // strings holding that tone share; the base's is written by none.
+    const strings = [...code.matchAll(/const __bambooLookup\d+ = (\[.*\]);/g)].map(([, table]) => JSON.parse(table!))
+    const written = new Set(strings.at(-1)!.flatMap((leaf: string) => leaf.split(' ')))
+    expect(written.has(entries[0]!)).toBe(false)
     for (const name of entries) {
-      expect(classNames).not.toContain(name)
-      expect(compounds?.map((entry) => parseCompoundEntry(entry).name)).not.toContain(name)
+      expect(classNames.includes(name), name).toBe(written.has(name))
+      expect(compounds?.map((entry) => parseCompoundEntry(entry).name).includes(name), name).toBe(written.has(name))
     }
   })
 })

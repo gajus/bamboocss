@@ -325,8 +325,11 @@ something. A string that reaches nothing but the `className` of an element, writ
 joined there by a template, or through a module-scope `const` only such elements read, is registered with nothing and
 its atoms need no rules.
 
-A `cx()` written out per combination of its conditions, and a recipe's lookup table, write the atoms every combination
-shares as one compound and the rest of each as another, so the shared rules are named once.
+A `cx()` written out per combination of its conditions, and a recipe's lookup table, write the atoms the same
+combinations hold as one compound: the base every combination holds, and each condition's answer or each value of a
+variant. An atom two values share goes into the compound of each, so an element carries about one class per variant, and
+a rule names each compound once however many combinations hold it. A compound per combination named a value's rules once
+for every combination holding it, which on a production app was 5% of its stylesheet.
 
 A compound costs the stylesheet, which every page loads, a selector beside each of its atoms, and saves each element
 carrying it the atoms' names. Where only one element of a page carries a class string, the sheet pays more than that

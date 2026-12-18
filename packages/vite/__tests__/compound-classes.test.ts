@@ -565,7 +565,7 @@ export const B = ({ className }) => <div className={cx(card, className)} />`)
       expect(literals(code)).toEqual([`external ${name}`])
     })
 
-    test('written out whole, as the atoms every combination holds and the rest of each', () => {
+    test('written out whole, as the atoms every combination holds and a compound for each answer', () => {
       const { code, compounds } = foldCompound(
         `export const A = ({ on, big }) => <div className={cx(
            css({ display: 'flex', gap: '2', padding: '4', color: 'black' }),
@@ -584,10 +584,18 @@ export const B = ({ className }) => <div className={cx(card, className)} />`)
       expect(compounds.get(base!)!.map(bare).sort()).toEqual(
         expect.arrayContaining([expect.stringContaining('d_flex'), expect.stringContaining('gap_2')]),
       )
-      // The shared atoms are written into the stylesheet once, not once per combination.
+      // Each atom is written into the stylesheet once, not once per combination: the base, and a
+      // compound for each condition's answer, which both strings where it holds carry.
       const counts = new Map<string, number>()
       for (const atoms of compounds.values()) for (const atom of atoms) counts.set(atom, (counts.get(atom) ?? 0) + 1)
-      for (const atom of compounds.get(base!)!) expect(counts.get(atom)).toBe(1)
+      expect([...counts.values()].every((count) => count === 1)).toBe(true)
+      expect(compounds.size).toBe(3)
+      for (const name of compounds.keys()) {
+        if (name === base) continue
+        expect(written.filter((string) => string.split(' ').includes(name))).toHaveLength(2)
+      }
+      // The base's color, which an answer overrides, stands as an atom where none does.
+      expect(written.filter((string) => string.split(' ').some((name) => name.includes('c_black')))).toHaveLength(2)
     })
 
     test('in segments, as a compound per answer', () => {
@@ -654,14 +662,18 @@ export const B = ({ className }) => <div className={cx(card, className)} />`)
             }
           }
         }
-        // Nothing passed in, or nothing it overrides: compounds, one or two.
+        // Nothing passed in, or nothing it overrides: a compound, and the one atom every combination
+        // shares, which stands on its own rather than in a compound per combination.
         for (const passed of [undefined, 'external']) {
           const classes = compounded
             .evaluate(passed, true, true)
             .split(' ')
             .filter((name) => name !== 'external')
           expect(classes.length, String(passed)).toBeLessThanOrEqual(2)
-          for (const name of classes) expect(name).toMatch(COMPOUND)
+          expect(
+            classes.filter((name) => COMPOUND.test(name)),
+            String(passed),
+          ).toHaveLength(1)
         }
       })
     }
@@ -716,6 +728,65 @@ export const B = ({ className }) => <div className={cx(card, className)} />`)
       expect(compounds.get(base!)).toHaveLength(2)
       // A selection the build knows is one compound.
       expect(code).toMatch(/className=\{"_[\w-]{7}"\}/)
+    })
+
+    test('of two variants, as the base and a compound for each value', () => {
+      const { code, compounds } = foldCompound(
+        `import { cva } from 'styled-system/css'
+         const button = cva({
+           base: { display: 'flex', gap: '2' },
+           variants: {
+             size: { sm: { padding: '1', fontSize: 'sm' }, lg: { padding: '4', fontSize: 'lg' } },
+             tone: { quiet: { color: 'gray.500', borderWidth: '0' }, loud: { color: 'red.500', borderWidth: '2' } },
+           },
+         })
+         export const A = ({ size, tone }) => <button className={button({ size, tone })} />`,
+      )
+      const table = /const __bambooLookup\d+ = (.*);/.exec(code)![1]!
+      const leaves = (JSON.parse(table) as [number, unknown[], string[]])[2]
+      expect(leaves).toHaveLength(9)
+      // Five compounds, not one per combination: each atom is named beside one.
+      expect(compounds.size).toBe(5)
+      const counts = new Map<string, number>()
+      for (const atoms of compounds.values()) for (const atom of atoms) counts.set(atom, (counts.get(atom) ?? 0) + 1)
+      expect([...counts.values()].every((count) => count === 1)).toBe(true)
+      for (const leaf of leaves) {
+        const classes = leaf.split(' ')
+        expect(classes.length).toBeLessThanOrEqual(3)
+        for (const name of classes) expect(name).toMatch(COMPOUND)
+      }
+    })
+
+    test("with an atom two values share in each value's compound", () => {
+      const { code, compounds } = foldCompound(
+        `import { cva } from 'styled-system/css'
+         const badge = cva({
+           base: { display: 'flex', gap: '2', color: 'black' },
+           variants: {
+             tone: {
+               quiet: { color: 'gray.500', fontWeight: 'bold' },
+               loud: { color: 'red.500', fontWeight: 'bold' },
+               plain: { fontStyle: 'italic', textTransform: 'uppercase' },
+             },
+             size: { sm: { padding: '1', fontSize: 'sm' }, lg: { padding: '4', fontSize: 'lg' } },
+           },
+         })
+         export const A = ({ size, tone }) => <span className={badge({ size, tone })} />`,
+      )
+      const table = /const __bambooLookup\d+ = (.*);/.exec(code)![1]!
+      const leaves = (JSON.parse(table) as [number, unknown[], string[]])[2]
+      const bold = [...compounds].filter(([, atoms]) => atoms.some((atom) => atom.includes('fw_bold')))
+      // In the compound of each value setting it, and in no string on its own.
+      expect(bold).toHaveLength(2)
+      expect(leaves.some((leaf) => leaf.split(' ').some((name) => name.includes('fw_bold')))).toBe(false)
+      // The base's color, which two values override, is in the compound of the one that keeps it,
+      // and stands as an atom only where no value is chosen.
+      const black = [...compounds].filter(([, atoms]) => atoms.some((atom) => atom.includes('c_black')))
+      expect(black).toHaveLength(1)
+      expect(black[0]![1].some((atom) => atom.endsWith('_italic'))).toBe(true)
+      const alone = leaves.filter((leaf) => leaf.split(' ').some((name) => name.includes('c_black')))
+      expect(alone).toHaveLength(3)
+      for (const leaf of leaves) expect(leaf.split(' ').length).toBeLessThanOrEqual(3)
     })
 
     test('registered, one handed to a component', () => {

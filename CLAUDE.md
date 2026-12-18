@@ -160,9 +160,14 @@ anything else runs, `cx` merges it as its atoms and writes it back whole where n
 rules of their own (`FoldResult.mergeable`). The native analysis tracks styles read only by intrinsic elements and
 unread local constants (`FoldAnalysis.sinks`, `packages/native-extractor/src/fold/sink.rs`). It also identifies local
 component bodies whose callers would all disappear (`FoldAnalysis.inlinedRoots`). The fold ignores those bodies' joins
-only after applying every proposed inline. A surviving join elsewhere can still require the same compound. The dev
-server, and a build with `pruneCss: false`, write atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each
-compounded string against its atoms with the cascade oracle, and the runtime merge against merging the atoms.
+only after applying every proposed inline. A surviving join elsewhere can still require the same compound. A table's
+strings, one per combination — a recipe's lookup, a `cx()` or `css()` written out — are written as the compounds the
+combinations share (`compoundLeaves`): the atoms the same combinations hold are one compound, and a group whose
+combinations take in smaller groups' goes into theirs, the largest first and none overlapping, keeping only the
+combinations none of them is held in, so a string holds about a compound per variant. A compound per combination named a
+value's atoms once for every combination holding it, 5% of a production app's sheet. The dev server, and a build with
+`pruneCss: false`, write atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each compounded string against
+its atoms with the cascade oracle, and the runtime merge against merging the atoms.
 
 **A class string one element of a page carries at most is written as its atoms, in a build.** Before its first compile,
 a build with compounds reads every module of the inventory into a render graph

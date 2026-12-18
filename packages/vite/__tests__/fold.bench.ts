@@ -205,6 +205,38 @@ export const Component${index} = (props) => {
 `
 
 /**
+ * The design system's components, their values sharing styles as a design system's do: two tones
+ * one color, two sizes one font size. A production build writes each recipe's table as a compound
+ * per value, a style two values share in the compound of each, which no other module here makes the
+ * fold work out.
+ */
+const SHARED_VALUES_MODULE = `
+import { cva, cx } from 'styled-system/css'
+${Array.from(
+  { length: 30 },
+  (_, index) => `
+export const recipe${index} = cva({
+  base: { display: 'inline-flex', px: '${index % 4}', borderRadius: 'md' },
+  variants: {
+    tone: {
+      neutral: { color: 'gray.800', bg: 'gray.100' },
+      danger: { color: 'red.800', bg: 'red.100' },
+      brand: { color: 'white', bg: 'blue.500' },
+      ghost: { color: 'gray.800', bg: 'transparent' },
+    },
+    size: { sm: { fontSize: 'xs', h: '6' }, md: { fontSize: 'sm', h: '8' }, lg: { fontSize: 'sm', h: '10' } },
+  },
+  defaultVariants: { tone: 'neutral', size: 'sm' },
+})
+export const Component${index} = (props) => {
+  const [variantProps, rest] = recipe${index}.splitVariantProps(props)
+  return <span {...rest} className={cx(recipe${index}(variantProps), props.className)} />
+}
+`,
+).join('')}
+`
+
+/**
  * A module whose styles come from helpers the evaluator has to call, which nothing else here
  * does — the others call only `css` and patterns, which are not run — and the same styles
  * written out, as its control.
@@ -944,6 +976,15 @@ describe('per-module transform cost', () => {
 
   bench('analyze + fold (design system module)', () => {
     parseAndFold(DESIGN_SYSTEM_MODULE)
+  })
+
+  // The control for the one below.
+  bench('analyze only, compound classes (design system module, values sharing styles)', () => {
+    analyzeCompound(SHARED_VALUES_MODULE)
+  })
+
+  bench('analyze + fold, compound classes (design system module, values sharing styles)', () => {
+    parseAndFoldCompound(SHARED_VALUES_MODULE)
   })
 
   // The control for the two below.

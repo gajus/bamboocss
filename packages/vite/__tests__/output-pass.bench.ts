@@ -41,6 +41,17 @@ for (let index = 0; index < 400; index++) {
 const compoundedRequired = new Set(compounded.usedClasses)
 
 /**
+ * The same, with elements carrying each of those atoms by itself too: every rule names an atom, and
+ * whether each compound leaves its atoms' rules is decided by the bytes that writes.
+ */
+const carried = createStaticCompilationSession()
+for (const atom of atoms) carried.prunableClasses.add(esc(atom))
+for (const [name, compoundAtoms] of compounded.compoundAtoms) carried.compoundAtoms.set(name, compoundAtoms)
+for (const name of compounded.usedClasses) carried.usedClasses.add(name)
+for (const atom of atoms.slice(0, 2000)) carried.markClassUsed(atom)
+const carriedRequired = new Set(carried.usedClasses)
+
+/**
  * The same sheet with every selector naming its atom twice, as `&&` writes one to raise its
  * specificity: giving a compound such a selector parses it, where one naming the atom once is spliced.
  */
@@ -248,6 +259,14 @@ describe('early output pass, 3,000 atoms', () => {
     'prune, the same in sublayers, where they merge',
     () => {
       pruneStaticCss(LAYERED, compounded, { requiredClasses: compoundedRequired })
+    },
+    benchOptions,
+  )
+
+  bench(
+    'prune, the same with elements carrying each atom too',
+    () => {
+      pruneStaticCss(LAYERED, carried, { requiredClasses: carriedRequired })
     },
     benchOptions,
   )

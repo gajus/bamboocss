@@ -307,8 +307,10 @@ renders the same. Every class string the compiler writes from `css()`, patterns,
 way.
 
 Then, in each sublayer, a compound's rules are merged into one, so an element matches a rule for each sublayer and
-condition rather than one for each declaration. A rule that also names an atom is left as it is, and so is one setting a
-property that its sublayer also sets under another condition.
+condition rather than one for each declaration. A rule that also names an atom some element carries keeps the atom, and
+the compound leaves it only where that makes the sheet smaller: its declaration is then written twice, once for the atom
+and once in the compound's own rule, which pays off for a selector that repeats a condition such as `_dark`, or a rule
+several compounds share. A rule setting a property that its sublayer also sets under another condition is left as it is.
 
 `cx()` merges classes by reading atoms, so a compound it may meet is registered with it: one handed to a component,
 exported, or joined with a class passed in. `cx()` merges it as its atoms, then writes it back whole where nothing

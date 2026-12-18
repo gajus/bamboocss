@@ -1181,10 +1181,36 @@ describe("a compound's rules in a sublayer", () => {
   const sublayer = (rules: string) => `@layer utilities{@layer s1{${rules}}}${SENTINEL}`
 
   test('are merged into one, where no atom an element carries shares them', () => {
-    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2', '_cccccc:3'] }, ['_bbbbbb:2'])
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2', '_cccccc:3'] })
     const css = sublayer('._aaaaaa\\:1{color:red}._bbbbbb\\:2{margin:0}._cccccc\\:3{padding:0}')
+    expect(pruneStaticCss(css, session)).toContain('@layer s1{._cmpnd01{color:red;margin:0;padding:0}}')
+  })
+
+  test("leave a rule an element carrying the atom keeps where that writes fewer bytes than the atom's declarations", () => {
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2', '_cccccc:3'] }, ['_bbbbbb:2'])
+    const rules = (declaration: string) =>
+      sublayer(`._aaaaaa\\:1{color:red}._bbbbbb\\:2{${declaration}}._cccccc\\:3{padding:0}`)
+    // `,._cmpnd01` is ten bytes, and `;margin:0` nine.
+    const once = pruneStaticCss(rules('margin:0'), session)
+    expect(once).toContain('@layer s1{._cmpnd01{color:red;margin:0;padding:0}._bbbbbb\\:2{margin:0}}')
+    // Merged out of the atom's rule, it is not named there again by a second pass.
+    expect(pruneStaticCss(once, session)).toBe(once)
+    expect(pruneStaticCss(rules('margin-top:12px'), session)).toContain(
+      '@layer s1{._cmpnd01{color:red;padding:0}._bbbbbb\\:2,._cmpnd01{margin-top:12px}}',
+    )
+  })
+
+  test('leave a rule naming an atom together where they share the rule they merge into', () => {
+    // `margin-top:12px` is written once for both, where it frees twenty bytes.
+    const session = sessionFor(
+      { _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2', '_dddddd:4'], _cmpnd02: ['_aaaaaa:1', '_bbbbbb:2', '_eeeeee:5'] },
+      ['_bbbbbb:2'],
+    )
+    const css =
+      `@layer utilities{@layer s1{._aaaaaa\\:1{color:red}._bbbbbb\\:2{margin-top:12px}}` +
+      `@layer s2{._dddddd\\:4{order:1}._eeeeee\\:5{order:2}}}${SENTINEL}`
     expect(pruneStaticCss(css, session)).toContain(
-      '@layer s1{._cmpnd01{color:red;padding:0}._bbbbbb\\:2,._cmpnd01{margin:0}}',
+      '@layer s1{._cmpnd01,._cmpnd02{color:red;margin-top:12px}._bbbbbb\\:2{margin-top:12px}}',
     )
   })
 
@@ -1313,11 +1339,15 @@ describe("a compound's rules in a sublayer", () => {
     expect(pruneStaticCss(once, session, { requiredClasses: required })).toBe(once)
   })
 
-  test('give an element carrying a compound what its atoms gave it, in the cascade', () => {
-    const { compounds, fixture, folded } = foldCompound(
-      // Two objects writing `[data-active]` and `[data-open]` in opposite orders share a sublayer
-      // between them, where each rule is placed to suit both.
-      `const card = css({
+  // Carried by elements too, every rule names an atom, and a compound leaves one where that writes
+  // fewer bytes: for a condition, whose selector repeats it for each compound, more than for none.
+  test.each([false, true])(
+    'give an element carrying a compound what its atoms gave it, in the cascade (atoms carried: %s)',
+    (carried) => {
+      const { compounds, fixture, folded } = foldCompound(
+        // Two objects writing `[data-active]` and `[data-open]` in opposite orders share a sublayer
+        // between them, where each rule is placed to suit both.
+        `const card = css({
          color: 'red', fontWeight: 'bold', textAlign: 'center',
          '&[data-active]': { color: 'blue', fontWeight: 'normal', textDecoration: 'underline' },
          '&[data-open]': { color: 'green', fontStyle: 'italic', letterSpacing: 'wide' },
@@ -1333,25 +1363,35 @@ describe("a compound's rules in a sublayer", () => {
            big && css({ fontSize: 'xl', lineHeight: '2', md: { fontSize: '2xl', lineHeight: '3' } }),
          )} />
        </>`,
-    )
-    const sheet = fixture.getStyleSetCss() + SENTINEL
-    const session = createStaticCompilationSession()
-    for (const [name, atoms] of compounds) {
-      session.compoundAtoms.set(name, atoms)
-      for (const atom of atoms) session.prunableClasses.add(atom)
-    }
-    const written = folded.flatMap((entry) => entry.classNames)
-    for (const string of written) for (const name of string.split(' ')) session.usedClasses.add(name)
-    const pruned = pruneStaticCss(sheet, session)
-    // Something merged: a rule for one compound alone sets two properties.
-    expect(pruned).toMatch(/\._[\w-]{7}[^{},]*\{[^{}]*;[^{}]*;[^{}]*\}/)
+      )
+      const sheet = fixture.getStyleSetCss() + SENTINEL
+      const session = createStaticCompilationSession()
+      for (const [name, atoms] of compounds) {
+        session.compoundAtoms.set(name, atoms)
+        for (const atom of atoms) session.prunableClasses.add(atom)
+      }
+      const written = folded.flatMap((entry) => entry.classNames)
+      for (const string of written) for (const name of string.split(' ')) session.usedClasses.add(name)
+      if (carried) for (const atoms of compounds.values()) for (const atom of atoms) session.usedClasses.add(atom)
+      const pruned = pruneStaticCss(sheet, session)
+      // Something merged: a rule for one compound alone sets two properties. Where every rule names an
+      // atom, out of rules naming one.
+      expect(pruned).toMatch(/\._[\w-]{7}[^{},]*\{[^{}]*;[^{}]*;[^{}]*\}/)
 
-    for (const string of written) {
-      const names = new Set(string.split(' ').filter(Boolean))
-      const atoms = new Set([...names].flatMap((name) => compounds.get(name) ?? [name]).map(bare))
-      expect(matched(pruned, names), string).toEqual(matched(sheet, atoms))
-    }
-  })
+      for (const string of written) {
+        const names = new Set(string.split(' ').filter(Boolean))
+        const atoms = new Set([...names].flatMap((name) => compounds.get(name) ?? [name]).map(bare))
+        expect(matched(pruned, names), string).toEqual(matched(sheet, atoms))
+      }
+      // An element carrying the atoms alone is given what it was.
+      if (carried) {
+        for (const atoms of compounds.values()) {
+          const alone = new Set(atoms.map(bare))
+          expect(matched(pruned, alone)).toEqual(matched(sheet, alone))
+        }
+      }
+    },
+  )
 })
 
 describe('the per-chunk split, with a compound', () => {

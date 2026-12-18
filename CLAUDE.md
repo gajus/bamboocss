@@ -142,20 +142,24 @@ several classes whole. No `:is()` of several classes stands at the element a sel
 Chrome checks a selector it cannot file under a class of that element against every element on each style recalculation,
 which made a production page's restyle 4x slower. Last, in each run of rules of a utilities sublayer, a compound's rules
 are merged into one at the first of them (`mergeCompoundRules`), so an element matches a rule per sublayer and condition
-rather than per declaration. A rule naming an atom stays, as does one holding `!important` or setting a property its run
-also sets under another condition, read per class off the selectors with each atom or compound written `&`: `.dark &`
-and `[data-theme=dark] &` written by one atom are one condition, `.light &` another. The prune keeps `.dark ._atom`
-whole, so a rule with a class beside its atom never merges today. A rule that stays is untouched, so a sheet pruned
-twice comes out as once; the cascade oracle in `compound-classes.test.ts` checks a tied sublayer. The runtime `cx`
-merges by reading atoms, so a compound it may meet is registered with it: the module writing it calls `cxCompound`
-(served from `virtual:bamboo/compiled`, written by `generateCxRuntime`) before anything else runs, `cx` merges it as its
-atoms and writes it back whole where none was overridden, and its atoms keep rules of their own
-(`FoldResult.mergeable`). The native analysis tracks styles read only by intrinsic elements and unread local constants
-(`FoldAnalysis.sinks`, `packages/native-extractor/src/fold/sink.rs`). It also identifies local component bodies whose
-callers would all disappear (`FoldAnalysis.inlinedRoots`). The fold ignores those bodies' joins only after applying
-every proposed inline. A surviving join elsewhere can still require the same compound. The dev server, and a build with
-`pruneCss: false`, write atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each compounded string against
-its atoms with the cascade oracle, and the runtime merge against merging the atoms.
+rather than per declaration. A rule naming an atom keeps the atom, and compounds leave it only where that writes fewer
+bytes than it frees, their selectors there against its declarations copied into their own rule: always leaving grew a
+documentation site's sheet 3.5% gzipped, and leaving by bytes took a production app's 2.3 MB sheet down 15% gzipped and
+7% under brotli. A rule holding `!important` or setting a property its run also sets under another condition stays, read
+per class off the selectors with each atom or compound written `&`: `.dark &` and `[data-theme=dark] &` written by one
+atom are one condition, `.light &` another. The prune keeps `.dark ._atom` whole, so a rule with a class beside its atom
+names an atom. A rule that stays is untouched, and a second pass writes no selector for a compound the sheet names
+already (`given`), which may have left its atoms' rules, so a sheet pruned twice comes out as once; the cascade oracle
+in `compound-classes.test.ts` checks a tied sublayer, and elements carrying the atoms too. The runtime `cx` merges by
+reading atoms, so a compound it may meet is registered with it: the module writing it calls `cxCompound` (served from
+`virtual:bamboo/compiled`, written by `generateCxRuntime`) before anything else runs, `cx` merges it as its atoms and
+writes it back whole where none was overridden, and its atoms keep rules of their own (`FoldResult.mergeable`). The
+native analysis tracks styles read only by intrinsic elements and unread local constants (`FoldAnalysis.sinks`,
+`packages/native-extractor/src/fold/sink.rs`). It also identifies local component bodies whose callers would all
+disappear (`FoldAnalysis.inlinedRoots`). The fold ignores those bodies' joins only after applying every proposed inline.
+A surviving join elsewhere can still require the same compound. The dev server, and a build with `pruneCss: false`,
+write atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each compounded string against its atoms with the
+cascade oracle, and the runtime merge against merging the atoms.
 
 **A local style object can be read one property at a time.** For `const styles = { card: css(…), row: stack(…) }`, the
 native fold follows `styles.card` and `styles['row']` like separate bindings in a production build, naming a numeric key

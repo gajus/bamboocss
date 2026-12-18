@@ -176,7 +176,8 @@ const holderOf = (
  * another, whose output pass prunes the copy again. The atoms the first pass dropped are gone from
  * the copy, and the compounds it gave rules have them still, so a selector already in a rule is not
  * added again, a list naming the atom with its compounds is added to rather than put inside another,
- * and a compound the sheet already names is told apart (`given`).
+ * and no selector is written for a compound the sheet already names (`given`): `mergeCompoundRules`
+ * may have moved it out of an atom's rule, where it would be named, and merged, a second time.
  *
  * Returns the atoms each compound found a rule for, and the compounds the sheet named already.
  */
@@ -205,6 +206,31 @@ const aliasCompoundClasses = (
   }
   if (!byAtom.size) return { found, given }
   const isAtom = (name: string) => byAtom.has(name)
+
+  // A compound the sheet names already was given every rule of its atoms by the pass that wrote it,
+  // beside the atom or in a rule of its own `mergeCompoundRules` moved it to, so no selector naming
+  // it is written again: one written beside the atom a second time would be merged a second time.
+  // The lists naming it with the atom are still rewritten, for an atom this pass finds no element
+  // carries. So which compounds those are is read off every rule before any is written.
+  const mentioning: postcss.Rule[] = []
+  root.walkRules((rule) => {
+    let mentions = false
+    for (const match of rule.selector.matchAll(CLASS_TOKEN)) {
+      const name = bare(match[1]!)
+      if (found.has(name)) given.add(name)
+      else if (byAtom.has(name)) mentions = true
+    }
+    if (mentions) mentioning.push(rule)
+  })
+  /** The compounds standing for each atom that a selector is written for. */
+  let toWrite = byAtom
+  if (given.size) {
+    toWrite = new Map()
+    for (const [atom, names] of byAtom) {
+      const writing = names.filter((name) => !given.has(name))
+      if (writing.length) toWrite.set(atom, writing)
+    }
+  }
 
   /**
    * What a selector the parser reads is written as: whether it stays, and what is written beside it.
@@ -269,10 +295,11 @@ const aliasCompoundClasses = (
       return known
     }
     const [{ atom }] = slots
+    const writing = toWrite.get(atom) ?? []
     if (spread.size === slots.length) {
       return {
         keep: slots.length === 1 || carries(atom),
-        selectors: byAtom.get(atom)!.map((name) => fillSlots(text, () => `.${name}`)),
+        selectors: writing.map((name) => fillSlots(text, () => `.${name}`)),
       }
     }
     // Every alternative at once, at a place not written once for each.
@@ -293,7 +320,7 @@ const aliasCompoundClasses = (
       }
       return alternatives.length === 1 ? alternatives[0]! : `:is(${alternatives.join(',')})`
     })
-    const choices = spread.size ? [...(carries(atom) ? [''] : []), ...byAtom.get(atom)!] : ['']
+    const choices = spread.size ? [...(carries(atom) ? [''] : []), ...writing] : ['']
     return {
       keep: false,
       selectors: choices.map((choice) =>
@@ -304,15 +331,7 @@ const aliasCompoundClasses = (
     }
   }
 
-  root.walkRules((rule) => {
-    let mentions = false
-    for (const match of rule.selector.matchAll(CLASS_TOKEN)) {
-      const name = bare(match[1]!)
-      if (found.has(name)) given.add(name)
-      else if (byAtom.has(name)) mentions = true
-    }
-    if (!mentions) return
-
+  for (const rule of mentioning) {
     const original = rule.selectors
     const written = new Set(original)
     const selectors: string[] = []
@@ -330,12 +349,11 @@ const aliasCompoundClasses = (
       if (tokens.length === 1) {
         const [token] = tokens
         const atom = bare(token![1]!)
-        const names = byAtom.get(atom)
-        if (!names) continue
+        if (!byAtom.has(atom)) continue
         const before = selector.slice(0, token!.index)
         if (!INVERTS.test(before)) {
           const after = selector.slice(token!.index! + token![0].length)
-          for (const name of names) {
+          for (const name of toWrite.get(atom) ?? []) {
             add(`${before}.${name}${after}`)
             found.get(name)!.add(atom)
           }
@@ -351,7 +369,7 @@ const aliasCompoundClasses = (
       for (const each of aliased.selectors) add(each)
     }
     rule.selector = selectors.join(separatorOf(rule, original))
-  })
+  }
   return { found, given }
 }
 
@@ -365,12 +383,17 @@ const aliasCompoundClasses = (
  * switch's style recalculation took 11% less in React and 8% less in Solid. A page styled mostly
  * by base and prose rules, such as a documentation site, gained nothing measurable.
  *
- * A rule naming an atom stays as it is: an element may carry the atom, which needs the rule, and
- * the compound's own copy would write the declaration twice. Merging those as well grew a
- * documentation site's sheet 9%. The prune keeps a selector naming a class beside an atom whole,
- * `.dark ._atom`, so a rule holding one stays too. Two compounds sharing a rule each take its
- * declarations into their own, unless they share every rule they merge, when they share the
- * merged one too.
+ * A rule naming an atom keeps the atom's selectors, as an element may carry the atom, and a compound
+ * leaving it writes the declaration a second time, in its own rule. So compounds leave one only where
+ * that writes fewer bytes than it frees: the selectors they take out of each rule naming an atom,
+ * against those rules' declarations, and their own selectors where no rule naming no atom would have
+ * been merged either. A selector repeating a condition, `.dark &,[data-theme=dark] &`, frees more,
+ * as does one rule several compounds share. Leaving every such rule grew a documentation site's
+ * sheet 3.5% gzipped. Leaving them by bytes took a production app's 2.3 MB sheet down 12%, 15%
+ * gzipped and 7% under brotli, with 23% fewer selectors, and the documentation site's down 0.3%
+ * gzipped. The prune keeps a selector naming a class beside an atom whole, `.dark ._atom`, so a rule
+ * holding one names an atom here too. Two compounds sharing a rule each take its declarations into
+ * their own, unless they share every rule they merge, when they share the merged one too.
  *
  * Two rules of one sublayer resolve against each other by source order only where an element
  * matches both and both set one property. The compiler and the runtime `cx` never write two classes
@@ -475,7 +498,8 @@ const mergeRun = (rules: readonly postcss.Rule[], compounds: ReadonlySet<string>
       selectors,
       properties: new Set(declarations.map((declaration) => declaration.prop.toLowerCase())),
       conditions,
-      movable: !atom && !declarations.some((declaration) => declaration.important),
+      atom,
+      movable: !declarations.some((declaration) => declaration.important),
     }
   })
 
@@ -498,9 +522,39 @@ const mergeRun = (rules: readonly postcss.Rule[], compounds: ReadonlySet<string>
     }
   })
 
+  // Selectors merged from the same rules share the rule they are merged into. Leaving the rules that
+  // name an atom is decided for all of them at once, as one rule's worth of declarations is written
+  // for all of them.
+  const sharing = new Map<string, string[]>()
+  for (const [selector, indices] of from) {
+    const key = indices.join(',')
+    const selectors = sharing.get(key) ?? sharing.set(key, []).get(key)!
+    selectors.push(selector)
+  }
+  /** The rules the selectors merged from each set of rules leave, by that set. */
+  const leaving = new Map<string, number[]>()
+  for (const [key, selectors] of sharing) {
+    const indices = from.get(selectors[0]!)!
+    const atoms = indices.filter((index) => read[index]!.atom)
+    if (!atoms.length) {
+      leaving.set(key, indices)
+      continue
+    }
+    // What leaving frees in each rule naming an atom, their selectors, against what it writes: that
+    // rule's declarations, copied into theirs, and where every rule they leave names an atom, a rule
+    // of their own to hold them.
+    const freed = selectors.reduce((sum, selector) => sum + selector.length + 1, 0)
+    let written = atoms.length === indices.length ? freed + 2 : 0
+    for (const index of atoms) {
+      for (const node of read[index]!.rule.nodes) if (node.type === 'decl') written += node.toString().length + 1
+    }
+    leaving.set(key, atoms.length * freed > written ? indices : indices.filter((index) => !read[index]!.atom))
+  }
+
   // One rule for the selectors merged from the same rules, before the first of them.
   const merged = new Map<string, { indices: number[]; selectors: string[] }>()
-  for (const [selector, indices] of from) {
+  for (const [selector, candidates] of from) {
+    const indices = leaving.get(candidates.join(','))!
     if (indices.length < 2) continue
     const key = indices.join(',')
     const group = merged.get(key) ?? merged.set(key, { indices, selectors: [] }).get(key)!

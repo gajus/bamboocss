@@ -77,6 +77,7 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
     keepsSideEffects?: (file: string) => boolean,
     exportBindings?: boolean,
     renders?: NativeRenderGraph,
+    compoundNames?: ReadonlyMap<string, string>,
   ) => {
     const path = pathOf(filePath)
     extract(path, code)
@@ -98,6 +99,7 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
       reportSurvivors,
       compoundClasses,
       keepsSideEffects,
+      compoundNames,
     })
   }
 
@@ -109,15 +111,36 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
 
   /**
    * Fold as a production build does, writing a compound class where only an element reads a string.
-   * `keepsSideEffects` is what the plugin reads off each module's package, and `renders` how many
-   * times a page runs each function, which it reads off the project. @see FoldOptions.keepsSideEffects
+   * `keepsSideEffects` is what the plugin reads off each module's package, `renders` how many times a
+   * page runs each function, which it reads off the project, and `compoundNames` the name each
+   * compound goes by, which it reads off every module of it. @see FoldOptions.keepsSideEffects
    */
   const foldCompound = (
     code: string,
     filePath = FILE_PATH,
-    { keepsSideEffects, renders }: { keepsSideEffects?: (file: string) => boolean; renders?: NativeRenderGraph } = {},
+    {
+      keepsSideEffects,
+      renders,
+      compoundNames,
+    }: {
+      keepsSideEffects?: (file: string) => boolean
+      renders?: NativeRenderGraph
+      compoundNames?: ReadonlyMap<string, string>
+    } = {},
   ): FoldResult =>
-    compile(code, filePath, false, undefined, true, undefined, undefined, keepsSideEffects, undefined, renders)
+    compile(
+      code,
+      filePath,
+      false,
+      undefined,
+      true,
+      undefined,
+      undefined,
+      keepsSideEffects,
+      undefined,
+      renders,
+      compoundNames,
+    )
 
   /**
    * Fold as a production build does, writing out the components that only style an element where

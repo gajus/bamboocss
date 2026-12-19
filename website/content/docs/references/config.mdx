@@ -166,6 +166,10 @@ Whether to only emit the `tokens` directory
 The namespace prefix for the generated css classes and css variables. A string prefixes both; the object form sets them
 separately.
 
+Two applications built separately and loaded into the same page need different prefixes. A production build names each
+compound class as briefly as it can while telling it apart from the build's other classes, so another build can give the
+same short name to different styles.
+
 The examples in this section all use the same call, referred to below as the shared example:
 
 ```tsx

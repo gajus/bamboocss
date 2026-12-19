@@ -189,6 +189,27 @@ keeps the compound. A module whose text is not what the graph read keeps its com
 `pruneCss: false`. Only bytes ride on a count: the atoms and the compound have rules in the same sublayers.
 `packages/vite/__tests__/fold-renders.test.ts` checks both sides of each rule.
 
+**An application's build names each compound as briefly as the project allows.** At its first compile, a build with
+compounds folds every script of the inventory as it is on disk, 500 to a native call (`nameCompounds` in `plugin.ts`),
+and names each compound `_` and the fewest characters of its hash no other's starts with (`shortCompoundNames`), three
+for most of a production app's 13,173. A library build keeps hashes, since its classes meet other builds' on a page, and
+a name is shorter than a hash, so it meets neither a library's nor that of a compound the pass did not see, which keeps
+its own. Nothing else keeps a name from another build's: two applications built apart and loaded into one document need
+distinct `prefix`es, as they do already unless their configs agree, since tokens are variables on `:root`. Two
+characters of the project's name in front of every name, to keep such apps apart without one, cost a production app's
+sheet 2% under brotli and failed for two apps of one name. The names hang on the whole set, so they are kept for the
+run, rebuilds included, and the pass reads only what every process building the app reads alike — the files, fixed
+options — so a server built apart by `vite build --ssr` names each compound as the client does. The merge pass weighs a
+compound by the bytes it frees going by its hash, at each place a selector names it (`hashedLength` in `mergeRun`):
+weighed by its name, it left more selectors in a production app's sheet to save nothing compressed. The output scan
+judges a short name only where the session holds it (`writtenClasses`' `shortNames`), and only where it stands whole, as
+the run of name characters from an underscore: names this short start other classes and words. Each module's first
+compile takes the analysis the pass made of the same text (`takePrepared`): a batch reads what its modules import once,
+5.3 s for a production app's 10,028 modules against 12.3 s one at a time, and the pass and the compiles together took
+10.2 s where the compiles alone took 15.7 s. The analyses are dropped at the first `buildEnd` and once an overlay moves:
+a rebuild compiles a module whose text stood still while an import of it changed, which the watch test in
+`sandbox/runtime-perf`'s `vite-plugin.test.ts` fails on.
+
 **A local style object can be read one property at a time.** For `const styles = { card: css(…), row: stack(…) }`, the
 native fold follows `styles.card` and `styles['row']` like separate bindings in a production build, naming a numeric key
 as JavaScript does (`1e21` is `'1e+21'`). Each property keeps its own registration if a runtime join or component can

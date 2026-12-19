@@ -416,7 +416,7 @@ const aliasCompoundClasses = (
  * several (`splitLongRule`). Only a compound written beside its atoms makes a rule longer, and only
  * here, so no other rule is read for it.
  */
-const mergeCompoundRules = (root: postcss.Root, layer: string, compounds: ReadonlySet<string>) => {
+const mergeCompoundRules = (root: postcss.Root, layer: string, compounds: ReadonlyMap<string, number>) => {
   const sublayers: postcss.AtRule[] = []
   root.walkAtRules('layer', (atRule) => {
     const parent = atRule.parent as postcss.AtRule | undefined
@@ -470,7 +470,7 @@ interface RunEdits {
 }
 
 /** One run of rules of a sublayer, merged where it can be. @see mergeCompoundRules */
-const mergeRun = (rules: readonly postcss.Rule[], compounds: ReadonlySet<string>, edits: RunEdits) => {
+const mergeRun = (rules: readonly postcss.Rule[], compounds: ReadonlyMap<string, number>, edits: RunEdits) => {
   // A rule holding rules reads its selector into theirs.
   if (rules.some((rule) => rule.nodes.some((node) => node.type !== 'decl' && node.type !== 'comment'))) return
 
@@ -482,17 +482,21 @@ const mergeRun = (rules: readonly postcss.Rule[], compounds: ReadonlySet<string>
     const selectors = [...new Set(rule.selector.includes(',') ? rule.selectors : [rule.selector.trim()])].map(
       (selector) => {
         const own: string[] = []
+        // How long the selector would be with each compound it names, as often as it does, by its hash.
+        let hashedLength = selector.length
         const template = selector.replace(CLASS_TOKEN, (token, name: string) => {
           const className = bare(name)
           // An atom's name holds a colon, which is how the runtime `cx` tells one from a class
           // written by hand. Any other class is part of the condition, as `.dark` is.
           if (!compounds.has(className) && !className.includes(':')) return token
-          if (!compounds.has(className)) atom = true
+          if (compounds.has(className)) hashedLength += compounds.get(className)!
+          else atom = true
           if (!own.includes(className)) own.push(className)
           return '&'
         })
         templates.add(template)
-        return { selector, own, template, compound: own.length === 1 && compounds.has(own[0]!) ? own[0] : undefined }
+        const compound = own.length === 1 && compounds.has(own[0]!) ? own[0] : undefined
+        return { selector, own, template, hashedLength, compound }
       },
     )
     /** For each class the rule is for, a compound's or an atom's, what its selectors ask of an element. */
@@ -527,12 +531,15 @@ const mergeRun = (rules: readonly postcss.Rule[], compounds: ReadonlySet<string>
   }
   /** The rules each selector naming one compound would be merged from, by index. */
   const from = new Map<string, number[]>()
+  /** How long each of those selectors would be with its compound going by its hash. */
+  const hashedLengths = new Map<string, number>()
   read.forEach(({ selectors, properties, movable }, index) => {
     if (!movable || [...properties].some((property) => setUnder.get(property)!.size > 1)) return
-    for (const { selector, compound } of selectors) {
+    for (const { selector, compound, hashedLength } of selectors) {
       if (!compound) continue
       const indices = from.get(selector) ?? from.set(selector, []).get(selector)!
       indices.push(index)
+      hashedLengths.set(selector, hashedLength)
     }
   })
 
@@ -557,7 +564,9 @@ const mergeRun = (rules: readonly postcss.Rule[], compounds: ReadonlySet<string>
     // What leaving frees in each rule naming an atom, their selectors, against what it writes: that
     // rule's declarations, copied into theirs, and where every rule they leave names an atom, a rule
     // of their own to hold them.
-    const freed = selectors.reduce((sum, selector) => sum + selector.length + 1, 0)
+    // Counted as though each compound went by its hash: a shorter name frees fewer bytes and writes
+    // as many, and left more selectors in a production app's sheet to save it nothing compressed.
+    const freed = selectors.reduce((sum, selector) => sum + hashedLengths.get(selector)! + 1, 0)
     let written = atoms.length === indices.length ? freed + 2 : 0
     for (const index of atoms) {
       for (const node of read[index]!.rule.nodes) if (node.type === 'decl') written += node.toString().length + 1
@@ -666,7 +675,7 @@ const simpleSelectorCount = (selector: string) => {
 }
 
 /** Whether a selector names one compound and no atom, as `.dark ._cmp` does. */
-const namesCompoundAlone = (selector: string, compounds: ReadonlySet<string>) => {
+const namesCompoundAlone = (selector: string, compounds: ReadonlyMap<string, number>) => {
   let named = false
   for (const match of selector.matchAll(CLASS_TOKEN)) {
     const name = bare(match[1]!)
@@ -688,7 +697,7 @@ const namesCompoundAlone = (selector: string, compounds: ReadonlySet<string>) =>
  * the others written in each, so each of them names an atom where the one did: a second pass reading
  * one naming none would take compounds out of it. @see mergeCompoundRules
  */
-const splitLongRule = (rule: postcss.Rule, compounds: ReadonlySet<string>) => {
+const splitLongRule = (rule: postcss.Rule, compounds: ReadonlyMap<string, number>) => {
   // A rule nested in it reads its selectors as one list, as specific as the most specific of them.
   if (rule.nodes.some((node) => node.type === 'rule' || node.type === 'atrule')) return
   const selectors = rule.selectors
@@ -1072,7 +1081,13 @@ export const pruneStaticCss = (
   // Last, as it moves rules: everything above reads which rules there are, not where they sit. A
   // pass that prunes nothing leaves the sheet as written, and one without compounds has none to merge.
   if (prune && session.compoundAtoms.size) {
-    mergeCompoundRules(root, session.utilityLayer, new Set([...session.compoundAtoms.keys()].map(bare)))
+    const shortBy = new Map<string, number>()
+    for (const [hashed, name] of session.compoundNames ?? []) shortBy.set(name, hashed.length - name.length)
+    mergeCompoundRules(
+      root,
+      session.utilityLayer,
+      new Map([...session.compoundAtoms.keys()].map((name) => [bare(name), shortBy.get(name) ?? 0])),
+    )
   }
   const written = root.toString()
   warnPastSheetLimit(root, written, environment, session.compoundAtoms.size > 0)

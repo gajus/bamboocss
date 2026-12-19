@@ -13,7 +13,7 @@ import { bare } from './class-name'
 import { createCompilationHost, type CompilationGeneration } from './compilation-host'
 import type { FoldRefusal, FoldUnknown } from '@bamboocss/native-extractor'
 import { MAX_CX_COMBINATIONS } from './combinations'
-import { compoundLostIn, parseCompoundEntry } from './compound-class'
+import { compoundLostIn, parseCompoundEntry, shortCompoundNames } from './compound-class'
 import type { FoldResult, SkipReason, SkippedCall } from './fold'
 import { loadCssOutputModule, loadFoldModule, loadNodeModule } from './lazy-modules'
 import { createSideEffectsCheck } from './side-effects'
@@ -672,6 +672,18 @@ const literalOnly = (folded: FoldResult['folded']) => {
 
 /** No module keeps its side effects: what a plugin nothing configured assumes. @see FoldOptions.keepsSideEffects */
 const keepsNone = () => false
+
+/** A module's text as the naming pre-pass read it, and what the native analysis made of it. */
+type PreparedAnalysis = {
+  source: string
+  analysis: ReturnType<CompilationGeneration['context']['compileModules']>[number]
+}
+
+/** A module the naming pre-pass folds as it is on disk: a script, not a single-file component. */
+const SCRIPT_MODULE = /\.[cm]?[jt]sx?$/
+
+/** How many modules one native call of the naming pre-pass reads, through one evaluator. */
+const NAMING_BATCH = 500
 
 const formatSkipped = (id: string, skipped: SkippedCall[], root: string) => {
   const counts = new Map<string, number>()
@@ -2083,7 +2095,12 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       output.type === 'chunk' && typeof output.code === 'string' ? [output.code] : [],
     )
     const written = generation
-      ? writtenClasses(codes, classesCounted(state), generation.context.utility.prefix)
+      ? writtenClasses(
+          codes,
+          classesCounted(state),
+          generation.context.utility.prefix,
+          new Set(staticSession.compoundNames?.values()),
+        )
       : () => true
     let projected: EnvironmentTransformState | undefined
     for (const [id, artifact] of state.transformArtifactsByModule) {
@@ -2658,6 +2675,21 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
    */
   let renders: ReturnType<CompilationGeneration['context']['renderGraph']> | undefined
   /**
+   * The name each compound of the build goes by where it is shorter than its hash, read at the run's
+   * first compile off the folds of every module of the inventory, and kept through every rebuild: an
+   * environment a rebuild leaves alone still writes the names it was given.
+   * @see shortCompoundNames
+   */
+  let compoundNames: ReadonlyMap<string, string> | undefined
+  /**
+   * The analyses `nameCompounds` read the inventory's modules to, which the first compile of each
+   * reuses where it reads the same text: a batch reads what its modules import once, where a compile
+   * each reads it again for each (5.3 s against 12.3 s for 10,028 modules of a production app). Kept
+   * while no overlay has moved and until the first `buildEnd`, before which nothing on disk changes:
+   * a rebuild compiles a module whose text stood still because what it imports did not.
+   */
+  let prepared: { revision: number; analyses: Map<string, PreparedAnalysis> } | undefined
+  /**
    * The build writes an SSR manifest: what a client build does whose server bundle another
    * `vite build --ssr` makes, apart from it, rendering what this one cannot see.
    */
@@ -2729,6 +2761,94 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
   }
 
   /**
+   * The name each compound the inventory's modules write goes by, from a fold of every one of them:
+   * the fewest characters of its hash no other's starts with, behind the project's tag.
+   *
+   * Every process building part of the app folds the same modules alike and names each compound
+   * alike, a server bundle built apart by `vite build --ssr` among them, so a fold here takes only
+   * what is the same in each: the modules as they are on disk, and no environment's options. A
+   * module this cannot read, or one its transform reads otherwise, writes what it names by their
+   * hashes, as does a library, whose compounds another build's pages carry beside their own.
+   */
+  const nameCompounds = (): ReadonlyMap<string, string> => {
+    if (libraryBuild || !ctx || !foldSourceImpl || !styleCompiler) return new Map()
+    const scripts = host.sources().files.filter((file) => SCRIPT_MODULE.test(file))
+    const compounds = new Set<string>()
+    const analyses = new Map<string, PreparedAnalysis>()
+    // What a build's compile asks for, so that it can take the analysis rather than read it again.
+    const options = compileOptions(true, true)
+    const fold = (sources: { filename: string; source: string }[]) => {
+      ctx!.compileModules(sources, options).forEach((analysis, index) => {
+        const { filename, source } = sources[index]!
+        analyses.set(filename, { source, analysis })
+        try {
+          const result = foldSourceImpl!({
+            ctx: ctx!,
+            code: source,
+            analysis,
+            filePath: filename,
+            styleCompiler: styleCompiler!,
+            maxRecipeStates,
+            reportSurvivors: false,
+            compoundClasses: true,
+            keepsSideEffects: keepsNone,
+          })
+          for (const entry of result.compounds ?? []) compounds.add(parseCompoundEntry(entry).name)
+        } catch {
+          // Its transform says why, and names by their hashes whatever it writes.
+        }
+      })
+    }
+    for (let start = 0; start < scripts.length; start += NAMING_BATCH) {
+      const sources: { filename: string; source: string }[] = []
+      for (const filename of scripts.slice(start, start + NAMING_BATCH)) {
+        try {
+          sources.push({ filename, source: readFileSync(filename, 'utf8') })
+        } catch {
+          // Gone since the inventory was scanned.
+        }
+      }
+      try {
+        fold(sources)
+      } catch {
+        // One module stopped the batch: each on its own, so the rest are named.
+        for (const source of sources) {
+          try {
+            fold([source])
+          } catch {
+            // Its transform says why.
+          }
+        }
+      }
+    }
+    prepared = { revision: ctx.project.overlayRevision, analyses }
+    return shortCompoundNames(compounds, ctx.utility.prefix)
+  }
+
+  /** What a compile asks the native analysis for. */
+  const compileOptions = (writeCompounds: boolean, references: boolean) => ({
+    compoundClasses: writeCompounds,
+    renders: writeCompounds ? renders : undefined,
+    references,
+    inline: inlineComponents && command === 'build' && !vueJsx,
+    exportBindings: inlineComponents && command === 'build' && !vueJsx && !libraryBuild,
+    solid: solidJsx,
+  })
+
+  /** The analysis `nameCompounds` made of a module, where a compile asking alike reads the same text. */
+  const takePrepared = (parsePath: string, code: string, writeCompounds: boolean, references: boolean) => {
+    if (!prepared || !writeCompounds || !references) return undefined
+    if (prepared.revision !== ctx!.project.overlayRevision) {
+      prepared = undefined
+      return undefined
+    }
+    const held = prepared.analyses.get(parsePath)
+    if (!held) return undefined
+    prepared.analyses.delete(parsePath)
+    return held.source === code ? held.analysis : undefined
+  }
+
+  /**
    * Compile one module's text.
    *
    * The text is the bundler's: after every `enforce: 'pre'` plugin and Vite's own load. Every
@@ -2759,14 +2879,13 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       const { files, packages } = host.sources()
       renders = ctx.renderGraph(files, { packages, library: libraryBuild })
     }
-    const [analysis] = ctx.compileModules([{ filename: parsePath, source: code }], {
-      compoundClasses: writeCompounds,
-      renders: writeCompounds ? renders : undefined,
-      references: reportSurvivors,
-      inline: inlineComponents && command === 'build' && !vueJsx,
-      exportBindings: inlineComponents && command === 'build' && !vueJsx && !libraryBuild,
-      solid: solidJsx,
-    })
+    if (writeCompounds && !compoundNames) {
+      compoundNames = nameCompounds()
+      staticSession.compoundNames = compoundNames
+    }
+    const analysis =
+      takePrepared(parsePath, code, writeCompounds, reportSurvivors) ??
+      ctx.compileModules([{ filename: parsePath, source: code }], compileOptions(writeCompounds, reportSurvivors))[0]
     if (!analysis) throw new Error(`bamboo: no analysis for ${parsePath}`)
     if (analysis.errors.length && analysis.calls.length === 0 && analysis.imports.length === 0) {
       throw new Error(`bamboo: could not parse ${parsePath}:\n${analysis.errors.join('\n')}`)
@@ -2787,6 +2906,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       // Nor where `pruneCss` is off: the output pass that gives a compound its rules is the one it
       // turns off, and it is the way out of a sheet pruned before a later environment compiled.
       compoundClasses: writeCompounds,
+      compoundNames: writeCompounds ? compoundNames : undefined,
       keepsSideEffects: writeCompounds ? (keepsSideEffects ?? keepsNone) : undefined,
     })
     const dependencies = result.dependencies.filter((dependency) => !isGeneratedOutput(dependency, ctx!))
@@ -3266,6 +3386,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       return compileModule.call(this, code, id, false)
     },
     buildEnd(buildError) {
+      prepared = undefined
       const environment = environmentName(this)
       const state = environmentState(this)
       if (buildError) {

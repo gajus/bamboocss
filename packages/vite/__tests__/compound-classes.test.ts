@@ -9,6 +9,7 @@ import {
   isAtomClassName,
   matchesNestingElement,
   parseCompoundEntry,
+  shortCompoundNames,
 } from '../src/compound-class'
 import { splitStaticCss, type CoOccurrences } from '../src/css-output-module'
 import { pruneStaticCss } from '../src/prune-static-css'
@@ -28,9 +29,13 @@ import { compiledRuntime, createFoldFixture } from './fixture'
 const head = `import { css, cx } from 'styled-system/css'\n`
 
 /** What a module folds to with compounds, and what each compound it wrote stands for. */
-const foldCompound = (code: string, config?: Parameters<typeof createFoldFixture>[0]) => {
+const foldCompound = (
+  code: string,
+  config?: Parameters<typeof createFoldFixture>[0],
+  compoundNames?: ReadonlyMap<string, string>,
+) => {
   const fixture = createFoldFixture(config)
-  const result = fixture.foldCompound(head + code)
+  const result = fixture.foldCompound(head + code, undefined, { compoundNames })
   const compounds = new Map(
     (result.compounds ?? []).map((entry) => {
       const { name, atoms } = parseCompoundEntry(entry)
@@ -871,6 +876,55 @@ describe('a compound class name', () => {
   })
 })
 
+describe('a compound named shorter than its hash', () => {
+  test('goes by the fewest characters of its hash no other compound of the build starts with', () => {
+    const hashes = ['_x1y2z3w', '_bcdzzzz', '_aaaaaaa', '_abcdefg', '_aaabbbb', '_bcdefgh']
+    expect(Object.fromEntries(shortCompoundNames(hashes))).toEqual({
+      _aaaaaaa: '_aaaa',
+      _aaabbbb: '_aaab',
+      _abcdefg: '_ab',
+      _bcdefgh: '_bcde',
+      _bcdzzzz: '_bcdz',
+      _x1y2z3w: '_x',
+    })
+    // Whatever order the build met them in, or however often.
+    expect(shortCompoundNames([...hashes].reverse().concat(hashes))).toEqual(shortCompoundNames(hashes))
+  })
+
+  test('is shorter than a hash, which a compound the build did not name goes by', () => {
+    expect(Object.fromEntries(shortCompoundNames(['_ppppaaa', '_ppppbbb']))).toEqual({
+      _ppppaaa: '_ppppa',
+      _ppppbbb: '_ppppb',
+    })
+    // Six in common: seven is the hash itself, which it keeps.
+    expect(shortCompoundNames(['_qqqqqqa', '_qqqqqqb', '_r000000'])).toEqual(new Map([['_r000000', '_r']]))
+  })
+
+  test("is read past the project's prefix, and names nothing not shaped as a hash", () => {
+    expect(
+      Object.fromEntries(shortCompoundNames(['pf-_abcdefg', 'pf-_bbbbbbb', '_ccccccc', 'pf-_short'], 'pf')),
+    ).toEqual({ 'pf-_abcdefg': 'pf-_a', 'pf-_bbbbbbb': 'pf-_b' })
+  })
+
+  test('is what the fold writes and reports where the build named it, and any other keeps its hash', () => {
+    const code =
+      `export const A = ({ items }) => items.map((i) => <div key={i} className={css({ color: 'red', padding: '4' })} />)\n` +
+      `export const B = ({ items }) => items.map((i) => <p key={i} className={css({ color: 'blue', margin: '1' })} />)`
+    const hashed = foldCompound(code)
+    const [first, second] = [...hashed.compounds.keys()]
+    expect([first, second]).toEqual([expect.stringMatching(COMPOUND), expect.stringMatching(COMPOUND)])
+    const named = foldCompound(code, undefined, new Map([[first!, '_ab']]))
+    expect(named.compounds).toEqual(
+      new Map([
+        ['_ab', hashed.compounds.get(first!)],
+        [second, hashed.compounds.get(second!)],
+      ]),
+    )
+    expect(named.code).toContain('"_ab"')
+    expect(named.code).not.toContain(first)
+  })
+})
+
 /** A sheet as the output pass reads it, in the utilities layer and marked as Bamboo's. */
 const SENTINEL = ':root{--made-with-bamboo:x}'
 
@@ -1271,6 +1325,26 @@ describe("a compound's rules in a sublayer", () => {
     expect(pruneStaticCss(rules('margin-top:12px'), session)).toContain(
       '@layer s1{._cmpnd01{color:red;padding:0}._bbbbbb\\:2,._cmpnd01{margin-top:12px}}',
     )
+  })
+
+  test('leave a rule as they would going by their hashes, under a shorter name', () => {
+    const session = sessionFor({ _Qzc: ['_aaaaaa:1', '_bbbbbb:2', '_cccccc:3'] }, ['_bbbbbb:2'])
+    session.compoundNames = new Map([['_cmpnd01', '_Qzc']])
+    const css = sublayer('._aaaaaa\\:1{color:red}._bbbbbb\\:2{margin:0}._cccccc\\:3{padding:0}')
+    // `,._Qzc` is six bytes against `;margin:0`'s nine, but `,._cmpnd01` ten: a shorter name leaves
+    // where its hash would, so a build naming its compounds so has the rules it had.
+    expect(pruneStaticCss(css, session)).toContain(
+      '@layer s1{._Qzc{color:red;margin:0;padding:0}._bbbbbb\\:2{margin:0}}',
+    )
+    // As often as a selector names it: `&&` writes it twice, and `,._Qzc._Qzc` is eleven bytes
+    // against `;margin-top:12px`'s sixteen, where `,._cmpnd01._cmpnd01` is nineteen.
+    const doubled = sublayer(
+      '._aaaaaa\\:1._aaaaaa\\:1{color:red}._bbbbbb\\:2._bbbbbb\\:2{margin-top:12px}._cccccc\\:3._cccccc\\:3{padding:0}',
+    )
+    const hashed = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2', '_cccccc:3'] }, ['_bbbbbb:2'])
+    const merged = '._Qzc._Qzc{color:red;margin-top:12px;padding:0}._bbbbbb\\:2._bbbbbb\\:2{margin-top:12px}'
+    expect(pruneStaticCss(doubled, hashed)).toContain(merged.replaceAll('_Qzc', '_cmpnd01'))
+    expect(pruneStaticCss(doubled, session)).toContain(merged)
   })
 
   test('leave a rule naming an atom together where they share the rule they merge into', () => {

@@ -41,6 +41,46 @@ export const compoundClassName = (atoms: readonly string[], prefix = '') => {
   return `${prefix ? `${prefix}-` : ''}_${code}`
 }
 
+/** How many characters past the `_` a compound's hash has. */
+const HASH_LENGTH = 7
+
+/**
+ * The name each of a build's compounds can go by in place of its hash: `_` and the fewest characters
+ * of its hash no other compound's starts with, three for ten thousand.
+ *
+ * A compound's hash is 42 bits so that builds compiled apart name a string alike and never two
+ * strings alike, which leaves each name about 28 bits no compressor can take back out of every
+ * selector, element and string carrying it. A build that has read every compound of its inventory
+ * knows which of those bits tell its compounds apart. The names follow from the compounds alone, so
+ * every process building part of an app, a server bundle built apart among them, names each alike;
+ * and a compound added or removed changes the names of at most its two neighbours in sorted order.
+ *
+ * A name is shorter than a hash, so no compound the inventory did not hold, which goes by its hash,
+ * nor a library build's, can take one; one that would need all seven characters keeps its hash. A
+ * name tells compounds apart within its build alone: two applications built apart name theirs alike,
+ * and share a document only under distinct `prefix`es, which their tokens, variables on `:root`, need
+ * already unless their configs agree.
+ */
+export const shortCompoundNames = (compounds: Iterable<string>, prefix = '') => {
+  const head = `${prefix ? `${prefix}-` : ''}_`
+  const hashes = [...new Set(compounds)]
+    .filter((name) => name.length === head.length + HASH_LENGTH && name.startsWith(head))
+    .map((name) => name.slice(head.length))
+    .sort()
+  const shared = (a: string, b: string | undefined) => {
+    let length = 0
+    if (b === undefined) return length
+    while (length < a.length && a[length] === b[length]) length++
+    return length
+  }
+  const names = new Map<string, string>()
+  hashes.forEach((hash, index) => {
+    const length = Math.max(shared(hash, hashes[index - 1]), shared(hash, hashes[index + 1])) + 1
+    if (length < HASH_LENGTH) names.set(`${head}${hash}`, `${head}${hash.slice(0, length)}`)
+  })
+  return names
+}
+
 /** A mergeable atom's name past the prefix: `_`, six characters of merge key, `:`. @see atom-name.ts */
 const ATOM = /^_[\w-]{6}:/
 

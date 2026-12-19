@@ -58,6 +58,36 @@ describe('a class the compiler shaped', () => {
   })
 })
 
+describe('a compound the build named shorter than its hash', () => {
+  test('is judged where the build says it named one, and found by its whole name', () => {
+    const [kept, gone] = ['_Qzab', '_Qzac']
+    const written = writtenClasses([`jsx("div",{className:"${kept}"})`], [kept, gone], '', new Set([kept, gone]))
+    expect(written(kept)).toBe(true)
+    expect(written(gone)).toBe(false)
+  })
+
+  test('is found whatever the names have in common', () => {
+    const names = ['_Qzab', '_Qzcd', '_Xyef']
+    expect(names.filter(writtenClasses(['"_Xyef _Qzcd"'], names, '', new Set(names)))).toEqual(['_Qzcd', '_Xyef'])
+  })
+
+  test('is found where it stands whole, not where it starts a longer class or word', () => {
+    const names = ['_ab', '_cd', '_e', '_fg', '_hi']
+    const codes = ['jsx("i",{className:"_abQx7Rz"});var _cdef=1', '`_e ${x}`', 'x("_fg")', 'y=_hi']
+    expect(names.filter(writtenClasses(codes, names, '', new Set(names)))).toEqual(['_e', '_fg', '_hi'])
+  })
+
+  test('is read past its prefix', () => {
+    const name = 'ui-_Qzab'
+    expect(writtenClasses([`"${name}"`], [name], 'ui', new Set([name]))(name)).toBe(true)
+    expect(writtenClasses(['"x"'], [name], 'ui', new Set([name]))(name)).toBe(false)
+  })
+
+  test('counts as written where the build does not say it named one, too short to be the compiler’s', () => {
+    expect(writtenClasses(['""'], ['_Qzab'])('_Qzab')).toBe(true)
+  })
+})
+
 describe('counts as written whatever the chunks say', () => {
   test.each([
     ['a class written by hand', 'card'],

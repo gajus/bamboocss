@@ -5731,6 +5731,94 @@ describe('an SSR bundle', () => {
     }
   }, 120_000)
 
+  // The first compile of each module takes what the analysis naming the build's compounds read it to,
+  // and a rebuild reads it anew: a module whose text stood still reads its imports as they are now.
+  test('a watch rebuild reads what a module imports as it is then, not as the first build read it', async () => {
+    const later = join(cwd, 'src/__ssr-watch-reads.tsx')
+    const shared = join(cwd, 'src/__ssr-watch-shared.ts')
+    const outDir = join(cwd, '__ssr-watch-reads-out')
+    const source = (exports: string) =>
+      `import 'virtual:bamboo.css'\nimport { css } from '../styled-system/css'\n${exports}export const cls = css({ width: '[913.0px]' })\n`
+    rmSync(outDir, { force: true, recursive: true })
+    writeFileSync(entry, source(''))
+    writeFileSync(shared, `export const width = '[913.1px]'\n`)
+    writeFileSync(
+      later,
+      `import { css } from '../styled-system/css'\nimport { width } from './__ssr-watch-shared'\nexport const later = css({ width })\n`,
+    )
+    await settled()
+
+    const watcher = (await build({
+      root: cwd,
+      logLevel: 'silent',
+      css: { postcss: { plugins: [] } },
+      plugins: [bamboocss({ cwd, reportSummary: false })],
+      build: {
+        watch: {},
+        minify: false,
+        outDir,
+        emptyOutDir: false,
+        ssr: entry,
+        rollupOptions: { external: [/^react/] },
+      },
+    })) as Rollup.RollupWatcher
+
+    try {
+      expect(await nextEnvironmentWatchBuild(watcher as never)).toBeUndefined()
+      expect(readOutputFiles(outDir, '.js')).not.toContain('913.1px')
+
+      const rebuilt = watchCycleUntil(
+        watcher as never,
+        () => readOutputFiles(outDir, '.js').includes('w_[913.2px]'),
+        'rebuilding SSR to read the edited import',
+      )
+      await new Promise((settle) => setTimeout(settle, 800))
+      writeFileSync(shared, `export const width = '[913.2px]'\n`)
+      writeFileSync(entry, source(`export { later } from './__ssr-watch-reads'\n`))
+      expect(await rebuilt).toBeUndefined()
+      expect(readOutputFiles(outDir, '.js')).not.toContain('913.1px')
+    } finally {
+      await watcher.close()
+      rmSync(later, { force: true })
+      rmSync(shared, { force: true })
+      rmSync(outDir, { force: true, recursive: true })
+    }
+  }, 120_000)
+
+  // A server bundle built apart, by `vite build --ssr`, renders the classes the client's sheet styles:
+  // each build reads every module of the project and names each compound alike.
+  test("names a compound as the client's build does, shorter than its hash", async () => {
+    writeFileSync(
+      entry,
+      `import 'virtual:bamboo.css'\nimport { css } from '../styled-system/css'\n` +
+        `export const List = ({ items }) => <ul>{items.map((item) => <li key={item} className={css({ width: '[912.6px]', height: '[912.7px]' })} />)}</ul>\n`,
+    )
+    const run = (ssr: boolean) =>
+      build({
+        root: cwd,
+        logLevel: 'silent',
+        css: { postcss: { plugins: [] } },
+        plugins: [bamboocss({ cwd, reportSummary: false })],
+        build: {
+          write: false,
+          minify: false,
+          ...(ssr ? { ssr: entry } : {}),
+          rollupOptions: {
+            external: [/^react/],
+            ...(ssr ? {} : { input: entry, preserveEntrySignatures: 'exports-only' as const }),
+          },
+        },
+      }) as Promise<Rollup.RollupOutput | Rollup.RollupOutput[]>
+    const named = async (ssr: boolean) => {
+      const outputs = outputsOf(await run(ssr))
+      const js = outputs.map((output) => ('code' in output ? output.code : '')).join('\n')
+      return /className:\s*"(_[\w-]+)"/.exec(js)?.[1]
+    }
+    const client = await named(false)
+    expect(client).toMatch(/^_[\w-]{1,6}$/)
+    expect(await named(true)).toBe(client)
+  }, 120_000)
+
   test('compiles without being asked to carry the stylesheet', async () => {
     const outputs = outputsOf(await buildSsr(false))
     const js = outputs.map((output) => ('code' in output ? output.code : '')).join('\n')
@@ -6032,10 +6120,12 @@ describe.sequential('per-route stylesheets', () => {
     const code = built.output.map((item) => ('code' in item ? item.code : '')).join('\n')
     const standsFor = (atom: RegExp) => {
       // Quoted any way a minifier writes a string.
-      const names = [...code.matchAll(/["'`](_[\w-]{7})((?: [^"'` ]+)+)["'`]/g)]
+      // A compound goes by its hash, or by a shorter name where the build read every module first.
+      const names = [...code.matchAll(/["'`](_[\w-]+)((?: [^"'` ]+)+)["'`]/g)]
         .filter((match) => match[2]!.split(' ').some((token) => atom.test(esc(token))))
         .map((match) => match[1]!)
-      return (selector: string) => atom.test(selector) || names.some((name) => selector.includes(`.${name}`))
+      return (selector: string) =>
+        atom.test(selector) || names.some((name) => new RegExp(`\\.${name}(?![\\w\\\\-])`).test(selector))
     }
     expect(entrySheet, 'the entry sheet').toBeDefined()
     const entryCss = source(entrySheet!)
@@ -6335,7 +6425,7 @@ describe.sequential('per-route stylesheets', () => {
     const code = output.map((item) => ('code' in item ? item.code : '')).join('\n')
     /** The compound class a chunk registers for the atoms of one style, by a value only it sets. */
     const compoundSetting = (value: string) =>
-      [...code.matchAll(/["'`](_[\w-]{7})((?: [^"'` ]+)+)["'`]/g)].find((match) => match[2]!.includes(value))?.[1]
+      [...code.matchAll(/["'`](_[\w-]+)((?: [^"'` ]+)+)["'`]/g)].find((match) => match[2]!.includes(value))?.[1]
     const sheetOf = (value: string) => sheets.find((asset) => asset !== entrySheet && source(asset).includes(value))
     const manifest = JSON.parse(
       String(

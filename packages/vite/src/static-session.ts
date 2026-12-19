@@ -161,6 +161,11 @@ export interface StaticCompilationSession {
    */
   compoundAtoms: Map<string, readonly string[]>
   /**
+   * The name each compound goes by in place of its hash, by its hash, where the build read every
+   * module of the inventory first. @see shortCompoundNames
+   */
+  compoundNames?: ReadonlyMap<string, string>
+  /**
    * Whether the compiler writes compounds this run, so each prune records which it gave rules to
    * for a later environment to check against. @see compoundLostIn
    */

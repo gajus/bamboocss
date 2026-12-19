@@ -206,6 +206,12 @@ export interface FoldOptions {
    */
   compoundClasses?: boolean
   /**
+   * The name each compound of the build goes by, where it is shorter than the hash of its atoms:
+   * the shortest that no other compound of the inventory starts with. A compound absent from it is
+   * written by its hash. @see shortCompoundNames
+   */
+  compoundNames?: ReadonlyMap<string, string>
+  /**
    * Whether the bundler keeps `file`'s side effects once nothing reads what it exports: `false` where
    * its package says it has none (`sideEffects`), and drops it with whatever it imports, a stylesheet
    * among them. An element's read of another module's style is written as its class only where every
@@ -706,6 +712,11 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   // component was written out. Only then can its own runtime joins be ignored.
   let inlinedRoots: DisjointRanges | undefined
   const { prefix } = ctx.utility
+  /** The class a compound of these sorted atoms goes by. @see FoldOptions.compoundNames */
+  const nameCompound = (sorted: readonly string[]) => {
+    const hashed = compoundClassName(sorted, prefix)
+    return options.compoundNames?.get(hashed) ?? hashed
+  }
   /**
    * What `compound` wrote for each class string it was given with nothing passed through, by
    * whether it registered it: a page writes the same few strings for every element of a component.
@@ -746,7 +757,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     const atoms = tokens.filter((token) => compoundable(token, passedThrough))
     if (atoms.length < 2) return className
     const sorted = [...atoms].sort()
-    const name = compoundClassName(sorted, prefix)
+    const name = nameCompound(sorted)
     compounds.set(name, sorted)
     if (register) registered.add(name)
     const members = new Set(atoms)
@@ -1778,7 +1789,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         for (const name of names) atoms.add(name)
         // The compound the module declaring it writes for it, which is what the join is handed.
         const own = names.filter((name) => compoundable(name))
-        if (options.compoundClasses && own.length > 1) atoms.add(compoundClassName(own.sort(), prefix))
+        if (options.compoundClasses && own.length > 1) atoms.add(nameCompound(own.sort()))
       } catch {
         // The module declaring it reports why it cannot be written, and writes no atom for it.
       }

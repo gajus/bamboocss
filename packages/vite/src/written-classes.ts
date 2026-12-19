@@ -18,8 +18,11 @@
  *
  * Only a class in the compiler's shape is judged: `_` and six characters more past the `prefix`, as
  * every atom and compound starts, spelled in characters no string, template literal or HTML attribute
- * escapes. Any other class, one written by hand and passed through a `cx()` or a readable name holding
- * a quote, counts as written.
+ * escapes, or one of `shortNames`, the compounds a build named shorter than their hashes. Any other
+ * class, one written by hand and passed through a `cx()` or a readable name holding a quote, counts as
+ * written. A short name is found where it stands whole, followed by no character a compound's name
+ * holds: it starts other classes and words, `_ab` the hash `_abQx7Rz` another build wrote, and the
+ * compiler writes it between spaces and quotes, as it writes every class.
  */
 
 /** A character that a string, a template literal or an HTML attribute may write escaped. */
@@ -27,6 +30,10 @@ const ESCAPED = /[^\x21-\x7e]|["'`\\$&<>{}]/
 
 /** How many characters past its `prefix` a class is looked up by: `_` and the six an atom's key has. */
 const ANCHOR_LENGTH = 7
+
+/** Whether a character code is one a compound's name holds: a letter, a digit, `-` or `_`. */
+const inName = (code: number) =>
+  (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || (code >= 48 && code <= 57) || code === 45 || code === 95
 
 /** The classes still to be found that start with one anchor, and the lengths they come in. */
 interface Pending {
@@ -41,23 +48,36 @@ interface Pending {
  * that do start that way. Those can be many: every atom of one property under the same conditions
  * shares them, a thousand widths in a design system with a thousand. So they are looked up by length
  * as well, one lookup per length they come in, which is one for hashed atoms: the pass costs a lookup
- * or two per underscore in the code, however many classes the build has.
+ * or two per underscore in the code, however many classes the build has. A short name is looked up as
+ * the run of name characters from the underscore, where that is no longer than one can be: one lookup
+ * more, however densely the names fill the few characters they have.
  */
 export const writtenClasses = (
   codes: Iterable<string>,
   classNames: Iterable<string>,
   prefix = '',
+  shortNames?: ReadonlySet<string>,
 ): ((className: string) => boolean) => {
   const head = prefix ? `${prefix}-` : ''
   /** Each judged class, by the name it is looked for under: what follows its prefix. */
   const cores = new Map<string, string>()
   /** What is still to be found, by its first seven characters. */
   const pending = new Map<string, Pending>()
+  /** Short names still to be found: no longer than an anchor, each is looked up whole. */
+  const short = new Set<string>()
   let left = 0
   for (const className of classNames) {
     if (cores.has(className) || !className.startsWith(head)) continue
     const core = className.slice(head.length)
-    if (core.length <= ANCHOR_LENGTH || core.charCodeAt(0) !== 95 || ESCAPED.test(core)) continue
+    if (core.charCodeAt(0) !== 95 || ESCAPED.test(core)) continue
+    if (core.length <= ANCHOR_LENGTH) {
+      if (!shortNames?.has(className)) continue
+      cores.set(className, core)
+      if (short.has(core)) continue
+      short.add(core)
+      left++
+      continue
+    }
     cores.set(className, core)
     const anchor = core.slice(0, ANCHOR_LENGTH)
     let group = pending.get(anchor)
@@ -71,6 +91,15 @@ export const writtenClasses = (
   const found = new Set<string>()
   for (const code of left > 0 ? codes : []) {
     for (let at = code.indexOf('_'); at !== -1 && left > 0; at = code.indexOf('_', at + 1)) {
+      if (short.size) {
+        let end = at + 1
+        while (end - at <= ANCHOR_LENGTH && inName(code.charCodeAt(end))) end++
+        const core = end - at <= ANCHOR_LENGTH ? code.slice(at, end) : undefined
+        if (core !== undefined && short.delete(core)) {
+          found.add(core)
+          left--
+        }
+      }
       const anchor = code.slice(at, at + ANCHOR_LENGTH)
       const group = pending.get(anchor)
       if (!group) continue

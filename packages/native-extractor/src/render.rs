@@ -32,9 +32,10 @@ use oxc_allocator::Allocator;
 use oxc_ast::{
     AstKind,
     ast::{
-        BindingPattern, CallExpression, Declaration, ExportDefaultDeclarationKind, Expression,
-        ImportDeclarationSpecifier, JSXAttributeName, JSXAttributeValue, ModuleExportName,
-        ObjectPropertyKind, PropertyKey, Statement,
+        Argument, BindingPattern, CallExpression, Declaration, ExportDefaultDeclarationKind,
+        Expression, FormalParameters, ImportDeclarationSpecifier, ImportExpression,
+        JSXAttributeName, JSXAttributeValue, ModuleExportName, ObjectPropertyKind, PropertyKey,
+        Statement,
     },
 };
 use oxc_semantic::{AstNodes, NodeId, Scoping, SemanticBuilder};
@@ -504,39 +505,40 @@ impl<'s, 'a> Collector<'s, 'a> {
         }
     }
 
-    /// `lazy(() => import('./Card'))`, and `.then((m) => ({ default: m.Card }))` after the import.
+    /// `lazy(() => import('./Card'))`: the module a loader loads, and which of its exports it renders.
     fn loaded_by(&mut self, call: &CallExpression<'a>) -> Option<Value> {
         if !callee_name(call).is_some_and(|name| LOADERS.contains(&name)) {
             return None;
         }
-        let body = match unwrap(call.arguments.first()?.as_expression()?) {
-            Expression::ArrowFunctionExpression(arrow) if arrow.is_expression() => {
-                arrow.get_expression()?
-            }
-            _ => return None,
-        };
-        let (import, name) = match unwrap(body) {
-            Expression::ImportExpression(import) => (import, "default".to_string()),
-            Expression::CallExpression(then) => {
-                let Expression::StaticMemberExpression(member) = unwrap(&then.callee) else {
-                    return None;
-                };
-                let Expression::ImportExpression(import) = unwrap(&member.object) else {
-                    return None;
-                };
-                if member.property.name != "then" {
-                    return None;
+        let mut names = Vec::new();
+        let mut loads = returned(call.arguments.first()?.as_expression()?, None, &mut names)?;
+        // loadable-components names the export a module renders in its options:
+        // `loadable(() => import('./Card'), { resolveComponent: (m) => m.Card })`.
+        if let Some(Argument::ObjectExpression(options)) = call.arguments.get(1)
+            && let Some(resolve) = options.properties.iter().find_map(|property| match property {
+                ObjectPropertyKind::ObjectProperty(property)
+                    if matches!(&property.key, PropertyKey::StaticIdentifier(key) if key.name == "resolveComponent") =>
+                {
+                    Some(&property.value)
                 }
-                (import, picked_export(then)?)
-            }
-            _ => return None,
+                _ => None,
+            })
+        {
+            let Loads::Module(import) = loads else {
+                return None;
+            };
+            loads = returned(resolve, Some(Loads::Module(import)), &mut names)?;
+        }
+        let (import, name) = match loads {
+            Loads::Module(import) => (import, "default"),
+            Loads::Export(import, name) => (import, name),
         };
         let Expression::StringLiteral(source) = unwrap(&import.source) else {
             return None;
         };
         let specifier = self.specifier(source.value.as_str());
         self.loaded.insert(import.node_id.get());
-        Some(Value::Loaded(specifier, name))
+        Some(Value::Loaded(specifier, name.to_string()))
     }
 
     fn bind(&mut self, symbol: Option<SymbolId>, target: Target) {
@@ -736,28 +738,153 @@ impl<'s, 'a> Collector<'s, 'a> {
     }
 }
 
-/// The export a loader's `.then((m) => ({ default: m.Card }))` picks: `Card`.
-fn picked_export(then: &CallExpression<'_>) -> Option<String> {
-    let Expression::ArrowFunctionExpression(arrow) =
-        unwrap(then.arguments.first()?.as_expression()?)
-    else {
-        return None;
-    };
-    let Expression::ObjectExpression(object) = unwrap(arrow.get_expression()?) else {
-        return None;
-    };
-    object.properties.iter().find_map(|property| {
-        let ObjectPropertyKind::ObjectProperty(property) = property else {
-            return None;
-        };
-        if !matches!(&property.key, PropertyKey::StaticIdentifier(key) if key.name == "default") {
-            return None;
+/// What an expression of a loader's function stands for: the module an `import()` loads, or one
+/// export of it.
+#[derive(Clone, Copy)]
+enum Loads<'b, 'a> {
+    Module(&'b ImportExpression<'a>),
+    Export(&'b ImportExpression<'a>, &'a str),
+}
+
+/// The names a loader's function binds to what it loads, the innermost last.
+type LoadNames<'b, 'a> = Vec<(&'a str, Loads<'b, 'a>)>;
+
+/// What a loader's function, or a callback of it, resolves to, its first parameter standing for
+/// `argument`. A body may bind names and run statements before it returns, so long as nothing
+/// chooses between returns: `const { Card } = await import('./Card'); return { default: Card }`.
+fn returned<'b, 'a>(
+    function: &'b Expression<'a>,
+    argument: Option<Loads<'b, 'a>>,
+    names: &mut LoadNames<'b, 'a>,
+) -> Option<Loads<'b, 'a>> {
+    let (params, expression, statements): (
+        &'b FormalParameters<'a>,
+        Option<&'b Expression<'a>>,
+        &'b [Statement<'a>],
+    ) = match unwrap(function) {
+        Expression::ArrowFunctionExpression(arrow) => match arrow.get_function_body() {
+            Some(body) => (&arrow.params, None, &body.statements),
+            None => (&arrow.params, arrow.get_expression(), &[]),
+        },
+        Expression::FunctionExpression(function) => {
+            (&function.params, None, &function.body.as_ref()?.statements)
         }
-        let Expression::StaticMemberExpression(member) = unwrap(&property.value) else {
-            return None;
-        };
-        Some(member.property.name.to_string())
-    })
+        _ => return None,
+    };
+    if let Some(argument) = argument {
+        bind_pattern(&params.items.first()?.pattern, argument, names)?;
+    }
+    if let Some(expression) = expression {
+        return stands_for(expression, names);
+    }
+    for statement in statements {
+        match statement {
+            Statement::VariableDeclaration(declaration) => {
+                for declarator in &declaration.declarations {
+                    if let Some(loads) = declarator
+                        .init
+                        .as_ref()
+                        .and_then(|init| stands_for(init, names))
+                    {
+                        bind_pattern(&declarator.id, loads, names);
+                    }
+                }
+            }
+            Statement::ExpressionStatement(_) => {}
+            Statement::ReturnStatement(statement) => {
+                return stands_for(statement.argument.as_ref()?, names);
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// What an expression of a loader's function stands for: `import('./Card')` and what awaiting it
+/// gives the module, `module.Card` an export, and so does `{ default: module.Card }`, the object
+/// React's `lazy` reads the component off. `.then(callback)` on the module gives what the callback
+/// returns given it, the component itself where Next's `dynamic` takes `.then((m) => m.Card)`.
+fn stands_for<'b, 'a>(
+    expression: &'b Expression<'a>,
+    names: &mut LoadNames<'b, 'a>,
+) -> Option<Loads<'b, 'a>> {
+    match unwrap(expression) {
+        Expression::ImportExpression(import) => Some(Loads::Module(import)),
+        Expression::AwaitExpression(awaited) => stands_for(&awaited.argument, names),
+        Expression::Identifier(identifier) => names
+            .iter()
+            .rev()
+            .find(|(name, _)| *name == identifier.name.as_str())
+            .map(|&(_, loads)| loads),
+        Expression::StaticMemberExpression(member) => match stands_for(&member.object, names)? {
+            Loads::Module(import) => Some(Loads::Export(import, member.property.name.as_str())),
+            Loads::Export(..) => None,
+        },
+        Expression::ObjectExpression(object) => {
+            let value = object.properties.iter().find_map(|property| match property {
+                ObjectPropertyKind::ObjectProperty(property)
+                    if matches!(&property.key, PropertyKey::StaticIdentifier(key) if key.name == "default") =>
+                {
+                    Some(&property.value)
+                }
+                _ => None,
+            })?;
+            match stands_for(value, names)? {
+                loads @ Loads::Export(..) => Some(loads),
+                Loads::Module(_) => None,
+            }
+        }
+        Expression::CallExpression(call) => {
+            let Expression::StaticMemberExpression(member) = unwrap(&call.callee) else {
+                return None;
+            };
+            if member.property.name != "then" {
+                return None;
+            }
+            let module @ Loads::Module(_) = stands_for(&member.object, names)? else {
+                return None;
+            };
+            let depth = names.len();
+            let loads = returned(
+                call.arguments.first()?.as_expression()?,
+                Some(module),
+                names,
+            );
+            names.truncate(depth);
+            loads
+        }
+        _ => None,
+    }
+}
+
+/// Binds the names a pattern declares to what it is given: `module` to the module, and `{ Card }`
+/// or `{ Card: Shown }` to its export `Card`.
+fn bind_pattern<'b, 'a>(
+    pattern: &'b BindingPattern<'a>,
+    loads: Loads<'b, 'a>,
+    names: &mut LoadNames<'b, 'a>,
+) -> Option<()> {
+    match pattern {
+        BindingPattern::BindingIdentifier(identifier) => {
+            names.push((identifier.name.as_str(), loads));
+        }
+        BindingPattern::ObjectPattern(object) => {
+            let Loads::Module(import) = loads else {
+                return None;
+            };
+            for property in &object.properties {
+                if let (
+                    PropertyKey::StaticIdentifier(key),
+                    BindingPattern::BindingIdentifier(name),
+                ) = (&property.key, &property.value)
+                {
+                    names.push((name.name.as_str(), Loads::Export(import, key.name.as_str())));
+                }
+            }
+        }
+        _ => return None,
+    }
+    Some(())
 }
 
 fn export_name(name: &ModuleExportName<'_>) -> String {
@@ -2107,6 +2234,69 @@ mod tests {
         let card = "import { memo } from 'react'\nfunction Card() { return <div /> }\nexport default memo(Card)\n";
         let (dir, graph) = graph(&[("page.tsx", page), ("card.tsx", card)]);
         assert_eq!(count(&dir, &graph, "card.tsx", card, "function Card"), MANY);
+    }
+
+    /// The count of `Card` and of the module's other export where a list renders what `loader`
+    /// loads, and where a page renders it once.
+    fn loaded(card: &str, loader: &str) -> (Count, Count, Count) {
+        let list = format!(
+            "const Card = {loader}\nexport default function Page({{ items }}) {{ return items.map(() => <Card />) }}\n"
+        );
+        let once = format!(
+            "const Card = {loader}\nexport default function Page() {{ return <main><Card /></main> }}\n"
+        );
+        let (dir, graph1) = graph(&[("page.tsx", &list), ("card.tsx", card)]);
+        let listed = count(&dir, &graph1, "card.tsx", card, "function Card");
+        let other = count(&dir, &graph1, "card.tsx", card, "function Other");
+        let (dir, graph2) = graph(&[("page.tsx", &once), ("card.tsx", card)]);
+        (
+            listed,
+            other,
+            count(&dir, &graph2, "card.tsx", card, "function Card"),
+        )
+    }
+
+    #[test]
+    fn each_way_of_writing_a_loader_renders_the_export_it_names() {
+        let card = "export function Card() { return <div /> }\nexport default function Other() { return <p /> }\n";
+        for loader in [
+            "lazy(() => import('./card').then((m) => ({ default: m.Card })))",
+            "lazy(() => import('./card').then(({ Card }) => ({ default: Card })))",
+            "lazy(async () => ({ default: (await import('./card')).Card }))",
+            "lazy(async () => { return { default: (await import('./card')).Card } })",
+            "lazy(async () => { const module = await import('./card'); return { default: module.Card } })",
+            "lazy(async function () { const { Card: Shown } = await import('./card'); ready = true; return { default: Shown } })",
+            "dynamic(() => import('./card').then((m) => m.Card), { ssr: false })",
+            "loadable(() => import('./card'), { resolveComponent: (m) => m.Card })",
+        ] {
+            assert_eq!(loaded(card, loader), (MANY, ONCE, ONCE), "{loader}");
+        }
+        let card = "export default function Card() { return <div /> }\nexport function Other() { return <p /> }\n";
+        for loader in [
+            "lazy(() => import('./card'))",
+            "lazy(async () => await import('./card'))",
+            "lazy(() => { return import('./card') })",
+            "lazy(function () { return import('./card') })",
+            "lazy(() => import('./card').then((m) => ({ default: m.default })))",
+        ] {
+            assert_eq!(loaded(card, loader), (MANY, ONCE, ONCE), "{loader}");
+        }
+    }
+
+    #[test]
+    fn a_loader_whose_function_chooses_what_it_loads_hands_every_export_over() {
+        let card = "export function Card() { return <div /> }\nexport default function Other() { return <p /> }\n";
+        for loader in [
+            "lazy(async () => { if (flag) return import('./other'); return import('./card') })",
+            "lazy(() => retry(() => import('./card')))",
+            "lazy(() => import('./card').then((m) => ({ default: m[name] })))",
+            "loadable(() => import('./card'), { resolveComponent: (m, props) => m[props.name] })",
+        ] {
+            let (listed, other, once) = loaded(card, loader);
+            assert!(!listed.at_most_once(), "{loader}");
+            assert!(!other.at_most_once(), "{loader}");
+            assert!(!once.at_most_once(), "{loader}");
+        }
     }
 
     #[test]

@@ -338,9 +338,12 @@ which components each module renders and how often: once for each element naming
 callback or a loop, and as often as the most of any branch for elements a condition chooses between. A component handed
 to a prop, a render callback or anything the build does not follow keeps the compound wherever its strings reach, as
 does a string handed to a prop other than `className`. A page is what nothing in the project renders, such as a route
-module or what `lazy()` loads. A page that writes more than 3% of the project's element classes is taken to be one most
-visits render, a layout or one of a site's few pages, and keeps its compounds, since its classes are in every page's
-HTML. This decides only how a string is written: the atoms and the compound match the same rules.
+module or what `lazy()` loads, however its function picks the export: `() => import('./Card')`,
+`async () => ({ default: (await import('./Card')).Card })` or a body that awaits the module before its `return`. A
+loader that chooses between modules, or imports through a helper, keeps the compounds of every export of what it loads.
+A page that writes more than 3% of the project's element classes is taken to be one most visits render, a layout or one
+of a site's few pages, and keeps its compounds, since its classes are in every page's HTML. This decides only how a
+string is written: the atoms and the compound match the same rules.
 
 One reader the build cannot see: a component that takes the `className` back off an element it is handed, through
 `cloneElement` or an `asChild` slot, and joins it with its own through `cx()`. That `className` was the element's, so

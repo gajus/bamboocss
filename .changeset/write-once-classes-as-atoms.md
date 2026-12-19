@@ -13,6 +13,11 @@ condition chooses between. A string reaching only elements rendered at most once
 
 - A component handed to a prop or render callback, or a string handed to a prop other than `className`, keeps the
   compound.
+- A component `lazy()`, `loadable()` or `dynamic()` loads is counted where it is rendered, however the loader's function
+  picks the export: `() => import('./Card')`, `.then((m) => ({ default: m.Card }))`,
+  `async () => ({ default: (await import('./Card')).Card })`, a body awaiting the module into a name before its
+  `return`, or loadable's `resolveComponent`. A loader choosing between modules, or importing through a helper, keeps
+  the compounds of every export of what it loads.
 - A page writing more than 3% of the project's element classes, such as a layout or one of a site's few pages, keeps its
   compounds, since its classes are written into every view's HTML.
 - On a production app with 884 pages, the sheet is 11.7% smaller under brotli and 14% smaller gzipped. Its pages' HTML

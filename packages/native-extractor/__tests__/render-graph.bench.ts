@@ -11,7 +11,8 @@ import type { NativeRenderGraph, NativeRenderGraphOptions } from '../index'
  * rebuild finds them, it reads and hashes them and parses none.
  *
  * The project: 200 pages, each rendering a list of its own items and four of 100 shared components,
- * which render one another, as an app's pages do. 1,400 modules, on disk where the graph reads them.
+ * which render one another, as an app's pages do, and an app loading each page with `lazy()`, written
+ * in four ways apps write it. 1,401 modules, on disk where the graph reads them.
  */
 const require = createRequire(import.meta.url)
 const native = require('../index.cjs') as {
@@ -61,11 +62,31 @@ export default function Page({ items }: { items: string[] }) {
 }\n`,
   )
 }
+const loaders = [
+  (path: string) => `lazy(() => import('${path}'))`,
+  (path: string) => `lazy(() => import('${path}').then((m) => ({ default: m.default })))`,
+  (path: string) => `lazy(async () => ({ default: (await import('${path}')).default }))`,
+  (path: string) =>
+    `lazy(async () => {\n  const { default: Page } = await import('${path}')\n  return { default: Page }\n})`,
+]
+const pages = Array.from({ length: 200 }, (_, index) => index)
+write(
+  'src/App.tsx',
+  `import { lazy, Suspense } from 'react'
+${pages.map((index) => `const P${index} = ${loaders[index % loaders.length]!(`./pages/p${index}/Page`)}`).join('\n')}
+export default function App({ page }: { page: string }) {
+  return (
+    <Suspense>
+      ${pages.map((index) => `{page === 'p${index}' && <P${index} items={[]} />}`).join('\n      ')}
+    </Suspense>
+  )
+}\n`,
+)
 const options: NativeRenderGraphOptions = { cwd: root, paths: [], packages: [] }
 
 describe('render graph', () => {
   bench(
-    'cold: read and parse 1,400 modules',
+    'cold: read and parse 1,401 modules',
     () => {
       native.__poisonCaches()
       native.renderGraph(files, options)
@@ -74,7 +95,7 @@ describe('render graph', () => {
   )
 
   bench(
-    'warm: read and hash 1,400 modules',
+    'warm: read and hash 1,401 modules',
     () => {
       native.renderGraph(files, options)
     },

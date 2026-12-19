@@ -176,16 +176,18 @@ runs what it names once for each run of its code, a list's callback many times, 
 often as the most of them. A function handed over as a value, a namespace used whole, every export of a module a bare
 `import()` loads, a library's exports and what a file the graph cannot read (Vue, Svelte, Astro, MDX) imports run an
 unknown number of times. A page is what nothing in the inventory runs: a module's top level, a function a framework
-renders, what `lazy()`, `loadable()` or `dynamic()` loads. A page writing more than 3% of the project's element classes
-(`WIDE_PAGE_SHARE`) is taken to be one most visits render, a layout or one of a site's few pages, and counts as
-rendering many: its classes are in every view's HTML, where atoms cost more than the compound costs the sheet. Without
-that bound a documentation site's pages gained 6% under brotli to save 1% of its sheet. The fold follows each written
-string (`class_count`) through conditions, joins and local `const`s to the `className` it reaches, and writes it as its
-atoms where that is at most once a page (`FoldCall.once`, `FoldImportedStyle.once`, an element written out); a string
-reaching anything else (another prop, a `return`, an export) keeps the compound. A module whose text is not what the
-graph read keeps its compounds, as do the dev server and `pruneCss: false`. Only bytes ride on a count: the atoms and
-the compound have rules in the same sublayers. `packages/vite/__tests__/fold-renders.test.ts` checks both sides of each
-rule.
+renders, what `lazy()`, `loadable()` or `dynamic()` loads. A loader's function is read for the export it hands over
+(`returned`, `stands_for`): through `await`, `.then()`, `{ default: … }`, the names its body binds before its `return`
+and loadable's `resolveComponent`; one choosing between returns or importing through a helper leaves its `import()`
+bare. A page writing more than 3% of the project's element classes (`WIDE_PAGE_SHARE`) is taken to be one most visits
+render, a layout or one of a site's few pages, and counts as rendering many: its classes are in every view's HTML, where
+atoms cost more than the compound costs the sheet. Without that bound a documentation site's pages gained 6% under
+brotli to save 1% of its sheet. The fold follows each written string (`class_count`) through conditions, joins and local
+`const`s to the `className` it reaches, and writes it as its atoms where that is at most once a page (`FoldCall.once`,
+`FoldImportedStyle.once`, an element written out); a string reaching anything else (another prop, a `return`, an export)
+keeps the compound. A module whose text is not what the graph read keeps its compounds, as do the dev server and
+`pruneCss: false`. Only bytes ride on a count: the atoms and the compound have rules in the same sublayers.
+`packages/vite/__tests__/fold-renders.test.ts` checks both sides of each rule.
 
 **A local style object can be read one property at a time.** For `const styles = { card: css(…), row: stack(…) }`, the
 native fold follows `styles.card` and `styles['row']` like separate bindings in a production build, naming a numeric key

@@ -3,6 +3,7 @@ import { logger } from '@bamboocss/logger'
 import type { Dict } from '@bamboocss/types'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cascadeOrder } from './cascade-oracle'
+import { sublayersOf } from './sublayer-keys'
 
 /**
  * Conditions the sorter ranks alike — `_dark` and `&[data-active]`, neither requiring a state —
@@ -72,14 +73,21 @@ describe('conditions that rank alike', () => {
   })
 
   test('share one sublayer where objects order them both ways, and keep their own otherwise', () => {
-    const alone = sheetOf([['src/a.tsx', [recipe]]]).css
-    expect(alone).toContain('@layer s020-c0-p3000, s020-c1-p3000;')
+    // `_dark` writes four selectors, and `&[data-active]` one.
+    const alone = sublayersOf(() => sheetOf([['src/a.tsx', [recipe]]]))
+    expect(alone.map(({ name, selectors }) => [name, selectors.length])).toEqual([
+      ['s020-p3000', 4],
+      ['s020-p3000', 1],
+    ])
 
-    const both = sheetOf([
-      ['src/a.tsx', [other]],
-      ['src/b.tsx', [recipe]],
-    ]).css
-    expect(both).toContain('@layer s020-c0c1-p3000;')
+    const both = sublayersOf(() =>
+      sheetOf([
+        ['src/a.tsx', [other]],
+        ['src/b.tsx', [recipe]],
+      ]),
+    )
+    // Both objects' rules, a value each under each condition, in one.
+    expect(both.map(({ name, selectors }) => [name, selectors.length])).toEqual([['s020-p3000', 10]])
   })
 
   test('the same two declarations written in both orders keep one order, the same in every build, said once', () => {
@@ -148,9 +156,11 @@ describe('conditions that rank alike', () => {
 
     const sheet = ctx.createSheet()
     ctx.appendParserCss(sheet)
-    const css = ctx.getCss(sheet) as string
+    let css = ''
+    const sublayers = sublayersOf(() => (css = ctx.getCss(sheet) as string))
 
-    expect(css).toContain('@layer s010-c0-p3000, s020-c1-p3000, s020-c2-p3000;')
+    // `other` is gone, so the two conditions keep a sublayer each.
+    expect(sublayers.map(({ name }) => name)).toEqual(['s010-p3000', 's020-p3000', 's020-p3000'])
     expect(winner(css, 'color')).toContain('c_red')
   })
 

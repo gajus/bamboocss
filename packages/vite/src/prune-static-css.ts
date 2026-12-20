@@ -132,7 +132,7 @@ const holderOf = (
  * Give each compound class in `used` every rule its atoms have. @see compound-class.ts
  *
  * A selector naming one of its atoms gets a sibling for each compound, in the same rule, naming the
- * compound wherever the selector names the atom: so in the same sublayer and at the same place in
+ * compound wherever the selector names the atom: so in the same layer and at the same place in
  * it, where an element carrying the compound matches exactly what one carrying the atom did, and as
  * strongly. That holds wherever every place it names the atom is on one element: named once, twice as
  * `&&` writes it to raise its specificity, inside the `:is()` core writes around `&` beside a
@@ -376,7 +376,7 @@ const aliasCompoundClasses = (
 }
 
 /**
- * Merge the rules a compound was given in each sublayer of the utilities into one. @see aliasCompoundClasses
+ * Merge the rules a compound was given in each layer inside the utilities into one. @see aliasCompoundClasses
  *
  * Aliasing gives a compound a selector in every rule of its atoms, so an element carrying it
  * matched a rule for each declaration, and Chromium's style recalculation pays for every rule an
@@ -397,22 +397,22 @@ const aliasCompoundClasses = (
  * holding one names an atom here too. Two compounds sharing a rule each take its declarations into
  * their own, unless they share every rule they merge, when they share the merged one too.
  *
- * Two rules of one sublayer resolve against each other by source order only where an element
- * matches both and both set one value as specifically: one property, or two whose footprints meet
+ * Two rules of one layer resolve against each other by source order only where an element matches
+ * both and both set one value as specifically: one property, or two whose footprints meet
  * (`propertyFootprint`), of the element or of one pseudo-element of it. The compiler and the runtime
  * `cx` never write two classes setting a property under one condition on one element, and two that
  * something else writes, as a component joining class strings as text, are left to the order the
  * sheet gives them. Anything else may meet on an element: conditions the sorter ranks alike share
- * a sublayer (`orderTiedSublayers`), and so do properties of one priority whatever they set, so a
- * `border-top` merged past a `border-color` would give an element carrying both the other color. So
- * a rule setting a value that another rule of its run sets as specifically, under another condition
- * or through another property, stays where it is (`orderedRules`). A condition is read off the
- * selectors naming a class, the class written `&`: `.dark &` and `[data-theme=dark] &`, which one
- * atom writes together, are one, and `.light &` is another. Important declarations share one
- * sublayer whatever their property's priority, where a shorthand and its longhand also resolve by
- * source order, so a rule holding one stays as it is too.
+ * a sublayer (`orderTiedSublayers`), and a layer holds sublayers whose rules set one value only at
+ * different specificities, so a `border-top` merged past a `border-color` of one specificity would
+ * give an element carrying both the other color. So a rule setting a value that another rule of its
+ * run sets as specifically, under another condition or through another property, stays where it is
+ * (`orderedRules`). A condition is read off the selectors naming a class, the class written `&`:
+ * `.dark &` and `[data-theme=dark] &`, which one atom writes together, are one, and `.light &` is
+ * another. Important declarations share one layer whatever their property's priority, where a
+ * shorthand and its longhand also resolve by source order, so a rule holding one stays as it is too.
  *
- * Within a sublayer, and within each conditional block in it: a run of rules, between two blocks.
+ * Within a layer, and within each conditional block in it: a run of rules, between two blocks.
  * A rule that stays is left as it was, and a merged rule is the only one its selectors have in the
  * run, so pruning the sheet again, as a framework copying it into another output does, merges
  * nothing more.
@@ -584,7 +584,7 @@ interface RunEdits {
   removed: Set<postcss.ChildNode>
 }
 
-/** One run of rules of a sublayer, merged where it can be. @see mergeCompoundRules */
+/** One run of rules of a layer inside the utilities, merged where it can be. @see mergeCompoundRules */
 const mergeRun = (rules: readonly postcss.Rule[], compounds: ReadonlyMap<string, number>, edits: RunEdits) => {
   // A rule holding rules reads its selector into theirs.
   if (rules.some((rule) => rule.nodes.some((node) => node.type !== 'decl' && node.type !== 'comment'))) return
@@ -885,12 +885,11 @@ const warnPastSheetLimit = (
 }
 
 /**
- * Writes a sublayer of the utilities that a minifier folded into the layer's name,
- * `@layer utilities.s010-c0-p3000{…}`, back as the blocks it stands for,
- * `@layer utilities{@layer s010-c0-p3000{…}}`, which pruning and splitting read. The browser reads
- * both as the same layer. esbuild, Vite's CSS minifier before Vite 8, folds a layer block holding
- * nothing but one block of a layer, which a sheet of one sublayer is once LightningCSS has dropped
- * the statement ordering its sublayers.
+ * Writes a layer inside the utilities that a minifier folded into the layer's name,
+ * `@layer utilities.u0{…}`, back as the blocks it stands for, `@layer utilities{@layer u0{…}}`,
+ * which pruning and splitting read. The browser reads both as the same layer. esbuild, Vite's CSS
+ * minifier before Vite 8, folds a layer block holding nothing but one block of a layer, which a
+ * sheet of one layer is once LightningCSS has dropped the statement ordering its layers.
  */
 export const unfoldUtilityLayer = (root: postcss.Root, layer: string) => {
   const prefix = `${layer}.`

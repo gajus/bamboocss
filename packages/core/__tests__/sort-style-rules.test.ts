@@ -74,15 +74,19 @@ describe('sort style rules', () => {
 
     expect(sheet.toCss()).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000, s010-c4-p3000, s020-c1-p3000, s020-c2-p3000, s020-c5-p3000, s030-c3-p3000;
+        @layer u0, u1, u2;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Ocpc8R\\:fs_1 {
             font-size: 1px;
       }
         }
 
-        @layer s010-c4-p3000 {
+        @layer u1 {
+          ._y1af_m\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:fs_2[data-attr='test'] {
+            font-size: 2px;
+      }
+
           @media (width >= 40rem) {
             ._EL8lrA\\:sm\\:fs_5 {
               font-size: 5px;
@@ -90,30 +94,17 @@ describe('sort style rules', () => {
             ._esN9BA\\:sm\\:bg-c_red {
               background-color: red;
       }
-      }
-        }
-
-        @layer s020-c1-p3000 {
-          ._y1af_m\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:fs_2[data-attr='test'] {
-            font-size: 2px;
-      }
-        }
-
-        @layer s020-c2-p3000 {
-          ._fEfyAT\\:focus\\:fs_3:is(:focus, [data-focus]) {
-            font-size: 3px;
-      }
-        }
-
-        @layer s020-c5-p3000 {
-          @media (width >= 40rem) {
             ._R_1T2h\\:sm\\:hover\\:bg-c_green:is(:hover, [data-hover]) {
               background-color: green;
       }
       }
         }
 
-        @layer s030-c3-p3000 {
+        @layer u2 {
+          ._fEfyAT\\:focus\\:fs_3:is(:focus, [data-focus]) {
+            font-size: 3px;
+      }
+
           ._MEoaok\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:expanded\\:fs_4[data-attr='test']:is([aria-expanded=true], [data-expanded], [data-state="expanded"]) {
             font-size: 4px;
       }
@@ -141,9 +132,9 @@ describe('sort style rules', () => {
 
     expect(sheet2.toCss()).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000, s010-c5-p3000, s020-c1-p3000, s020-c2-p3000, s020-c3-p3000, s020-c6-p3000, s030-c4-p3000;
+        @layer u0, u1, u2, u3;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Ocpc8R\\:fs_1 {
             font-size: 1px;
       }
@@ -153,7 +144,11 @@ describe('sort style rules', () => {
       }
         }
 
-        @layer s010-c5-p3000 {
+        @layer u1 {
+          ._y1af_m\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:fs_2[data-attr='test'] {
+            font-size: 2px;
+      }
+
           @media (width >= 40rem) {
             ._EL8lrA\\:sm\\:fs_5 {
               font-size: 5px;
@@ -167,29 +162,6 @@ describe('sort style rules', () => {
             ._esN9BA\\:sm\\:bg-c_blue {
               background-color: blue;
       }
-      }
-        }
-
-        @layer s020-c1-p3000 {
-          ._y1af_m\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:fs_2[data-attr='test'] {
-            font-size: 2px;
-      }
-        }
-
-        @layer s020-c2-p3000 {
-          ._fEfyAT\\:focus\\:fs_3:is(:focus, [data-focus]) {
-            font-size: 3px;
-      }
-        }
-
-        @layer s020-c3-p3000 {
-          ._4TVktq\\:hover\\:fs_3\\.2:is(:hover, [data-hover]) {
-            font-size: 3.2px;
-      }
-        }
-
-        @layer s020-c6-p3000 {
-          @media (width >= 40rem) {
             ._R_1T2h\\:sm\\:hover\\:bg-c_green:is(:hover, [data-hover]) {
               background-color: green;
       }
@@ -199,7 +171,17 @@ describe('sort style rules', () => {
       }
         }
 
-        @layer s030-c4-p3000 {
+        @layer u2 {
+          ._fEfyAT\\:focus\\:fs_3:is(:focus, [data-focus]) {
+            font-size: 3px;
+      }
+        }
+
+        @layer u3 {
+          ._4TVktq\\:hover\\:fs_3\\.2:is(:hover, [data-hover]) {
+            font-size: 3.2px;
+      }
+
           ._MEoaok\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:expanded\\:fs_4[data-attr='test']:is([aria-expanded=true], [data-expanded], [data-state="expanded"]) {
             font-size: 4px;
       }

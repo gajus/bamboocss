@@ -64,27 +64,25 @@ describe('rule processor', () => {
     `)
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p1000, s010-c0-p2000, s010-c0-p3000;
+        @layer u0, u1;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._0OoTQY\\:m_2 {
             margin: var(--spacing-2);
       }
+
+          ._Btm_AK\\:c_blue\\.300 {
+            color: var(--colors-blue-300);
+      }
         }
 
-        @layer s010-c0-p2000 {
+        @layer u1 {
           ._0QmaUN\\:mx_token\\(spacing\\.2\\) {
             margin-inline: var(--spacing-2);
       }
 
           ._F2GXY7\\:my_-2 {
             margin-block: calc(var(--spacing-2) * -1);
-      }
-        }
-
-        @layer s010-c0-p3000 {
-          ._Btm_AK\\:c_blue\\.300 {
-            color: var(--colors-blue-300);
       }
         }
       }"
@@ -124,27 +122,25 @@ describe('rule processor', () => {
     `)
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p1000, s010-c0-p2000, s010-c0-p3000;
+        @layer u0, u1;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._0OoTQY\\:m_\\$2 {
             margin: var(--spacing-2);
       }
+
+          ._Btm_AK\\:c_\\$blue-300 {
+            color: var(--colors-blue-300);
+      }
         }
 
-        @layer s010-c0-p2000 {
+        @layer u1 {
           ._0QmaUN\\:mx_token\\(\\$spacing-2\\) {
             margin-inline: var(--spacing-2);
       }
 
           ._F2GXY7\\:my_-\\$2 {
             margin-block: calc(var(--spacing-2) * -1);
-      }
-        }
-
-        @layer s010-c0-p3000 {
-          ._Btm_AK\\:c_\\$blue-300 {
-            color: var(--colors-blue-300);
       }
         }
       }"
@@ -178,9 +174,9 @@ describe('rule processor', () => {
     `)
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p2000;
+        @layer u0;
 
-        @layer s010-c0-p2000 {
+        @layer u0 {
           ._0QmaUN\\:mx_token\\(\\$spacing-2\\) {
             margin-inline: var(--spacing-2);
       }
@@ -265,27 +261,25 @@ describe('rule processor', () => {
     `)
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p1000, s010-c0-p2000, s010-c0-p3000;
+        @layer u0, u1;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._0OoTQY\\:0o9xc {
             margin: var(--ebuyxV);
       }
+
+          ._Btm_AK\\:Me-Ah {
+            color: var(--bMEoOM);
+      }
         }
 
-        @layer s010-c0-p2000 {
+        @layer u1 {
           ._0QmaUN\\:saVJp {
             margin-inline: var(--ebuyxV);
       }
 
           ._F2GXY7\\:814sY {
             margin-block: calc(var(--ebuyxV) * -1);
-      }
-        }
-
-        @layer s010-c0-p3000 {
-          ._Btm_AK\\:Me-Ah {
-            color: var(--bMEoOM);
       }
         }
       }"
@@ -432,9 +426,9 @@ describe('rule processor', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p1000, s010-c0-p3000, s010-c0-p4000, s010-c8-p3000, s010-c8-p4000, s010-c11-p4000, s020-c1-p3000, s020-c2-p3000, s020-c3-p3000, s020-c9-p3000, s020-c10-p3000, s030-c4-p3000, s030-c5-p3000, s040-c6-p3000, s040-c12-p3000, s050-c7-p3000, important;
+        @layer u0, u1, u2, u3, important;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._Ucco6y\\:bd_1px_solid_token\\(colors\\.red\\.100\\) {
             border: 1px solid var(--colors-red-100);
       }
@@ -442,9 +436,7 @@ describe('rule processor', () => {
           ._w1ddk4\\:bg_blue\\.300 {
             background: var(--colors-blue-300);
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._NCgunH\\:text-style_headline\\.h1 {
             text-style: headline.h1;
       }
@@ -452,15 +444,30 @@ describe('rule processor', () => {
           ._Ocpc8R\\:fs_xs {
             font-size: var(--font-sizes-xs);
       }
-        }
 
-        @layer s010-c0-p4000 {
           ._RO16FJ\\:w_1 {
             width: var(--sizes-1);
       }
         }
 
-        @layer s010-c8-p3000 {
+        @layer u1 {
+
+          [data-theme=dark] ._x8EGI-\\:dark\\:fs_2xl,.dark ._x8EGI-\\:dark\\:fs_2xl,._x8EGI-\\:dark\\:fs_2xl.dark,._x8EGI-\\:dark\\:fs_2xl[data-theme=dark] {
+            font-size: var(--font-sizes-2xl);
+      }
+
+          ._7PVsr_\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:c_green[data-attr='test'] {
+            color: green;
+      }
+
+          ._JmDpTb\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:expanded\\:c_purple[data-attr='test']:is([aria-expanded=true], [data-expanded], [data-state="expanded"]) {
+            color: purple;
+      }
+
+          .target ._9RXBzD\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:expanded\\:\\[\\.target_\\&\\]\\:c_cyan[data-attr='test']:is([aria-expanded=true], [data-expanded], [data-state="expanded"]) {
+            color: cyan;
+      }
+
           @media (width >= 40rem) {
             ._EL8lrA\\:sm\\:fs_sm {
               font-size: var(--font-sizes-sm);
@@ -471,89 +478,43 @@ describe('rule processor', () => {
             ._esN9BA\\:sm\\:bg-c_red {
               background-color: red;
       }
-      }
-        }
-
-        @layer s010-c8-p4000 {
-          @media (width >= 40rem) {
             ._R1Rk0r\\:sm\\:w_2 {
               width: var(--sizes-2);
       }
-      }
-        }
-
-        @layer s010-c11-p4000 {
-          @media (width >= 80rem) {
-            ._gLb3Mu\\:xl\\:w_3 {
-              width: var(--sizes-3);
-      }
-      }
-        }
-
-        @layer s020-c1-p3000 {
-
-          [data-theme=dark] ._x8EGI-\\:dark\\:fs_2xl,.dark ._x8EGI-\\:dark\\:fs_2xl,._x8EGI-\\:dark\\:fs_2xl.dark,._x8EGI-\\:dark\\:fs_2xl[data-theme=dark] {
-            font-size: var(--font-sizes-2xl);
-      }
-        }
-
-        @layer s020-c2-p3000 {
-          ._7PVsr_\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:c_green[data-attr='test'] {
-            color: green;
-      }
-        }
-
-        @layer s020-c3-p3000 {
-          ._4TVktq\\:hover\\:fs_md:is(:hover, [data-hover]) {
-            font-size: var(--font-sizes-md);
-      }
-        }
-
-        @layer s020-c9-p3000 {
-          @media (width >= 40rem) {
             ._R_1T2h\\:sm\\:hover\\:bg-c_green:is(:hover, [data-hover]) {
               background-color: green;
       }
       }
         }
 
-        @layer s020-c10-p3000 {
-          @media (width >= 48rem) {
-            ._O5rls-\\:hover\\:md\\:fs_lg:is(:hover, [data-hover]) {
-              font-size: var(--font-sizes-lg);
+        @layer u2 {
+          ._4TVktq\\:hover\\:fs_md:is(:hover, [data-hover]) {
+            font-size: var(--font-sizes-md);
       }
-      }
-        }
 
-        @layer s030-c4-p3000 {
-          ._JmDpTb\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:expanded\\:c_purple[data-attr='test']:is([aria-expanded=true], [data-expanded], [data-state="expanded"]) {
-            color: purple;
+          .target ._ox3CAu\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:expanded\\:\\[\\.target_\\&\\]\\:open\\:c_orange[data-attr='test']:is([aria-expanded=true], [data-expanded], [data-state="expanded"]):is([open], [data-open], [data-state="open"], :popover-open) {
+            color: orange;
       }
-        }
 
-        @layer s030-c5-p3000 {
-          ._Pkd43n\\:hover\\:focus\\:fs_xl:is(:hover, [data-hover]):is(:focus, [data-focus]) {
-            font-size: var(--font-sizes-xl);
-      }
-        }
-
-        @layer s040-c6-p3000 {
-          .target ._9RXBzD\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:expanded\\:\\[\\.target_\\&\\]\\:c_cyan[data-attr='test']:is([aria-expanded=true], [data-expanded], [data-state="expanded"]) {
-            color: cyan;
-      }
-        }
-
-        @layer s040-c12-p3000 {
           @media (width >= 80rem) {
+            ._gLb3Mu\\:xl\\:w_3 {
+              width: var(--sizes-3);
+      }
             .target ._b1qsXj\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:expanded\\:\\[\\.target_\\&\\]\\:xl\\:c_pink[data-attr='test']:is([aria-expanded=true], [data-expanded], [data-state="expanded"]) {
               color: pink;
       }
       }
         }
 
-        @layer s050-c7-p3000 {
-          .target ._ox3CAu\\:\\[\\&\\[data-attr\\=\\'test\\'\\]\\]\\:expanded\\:\\[\\.target_\\&\\]\\:open\\:c_orange[data-attr='test']:is([aria-expanded=true], [data-expanded], [data-state="expanded"]):is([open], [data-open], [data-state="open"], :popover-open) {
-            color: orange;
+        @layer u3 {
+          ._Pkd43n\\:hover\\:focus\\:fs_xl:is(:hover, [data-hover]):is(:focus, [data-focus]) {
+            font-size: var(--font-sizes-xl);
+      }
+
+          @media (width >= 48rem) {
+            ._O5rls-\\:hover\\:md\\:fs_lg:is(:hover, [data-hover]) {
+              font-size: var(--font-sizes-lg);
+      }
       }
         }
 
@@ -1030,15 +991,13 @@ describe('rule processor', () => {
       }
 
       @layer utilities {
-        @layer s010-c0-p3000, s020-c1-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Btm_AK\\:c_blue\\.300 {
             color: var(--colors-blue-300);
       }
-        }
 
-        @layer s020-c1-p3000 {
           ._nRd69H\\:hover\\:c_red\\.400:is(:hover, [data-hover]) {
             color: var(--colors-red-400);
       }
@@ -1062,9 +1021,9 @@ describe('rule processor', () => {
 
     expect(processor.toCss()).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Btm_AK\\:c_red {
             color: red;
       }
@@ -1161,15 +1120,13 @@ describe('rule processor', () => {
       }
 
       @layer utilities {
-        @layer s010-c0-p2000, s010-c0-p3000, s010-c0-p4000, important;
+        @layer u0, important;
 
-        @layer s010-c0-p2000 {
+        @layer u0 {
           ._drhFNn\\:trs_all_0\\.3s_ease-in-out {
             transition: all 0.3s ease-in-out;
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._Fg8Gj5\\:d_none {
             display: none;
       }
@@ -1187,9 +1144,7 @@ describe('rule processor', () => {
           ._dkehTS\\:grad-from_rgb\\(200_200_200_\\/_0\\.4\\) {
             --gradient-from: rgb(200 200 200 / 0.4);
       }
-        }
 
-        @layer s010-c0-p4000 {
           ._97NnCm\\:h_100\\% {
             height: 100%;
       }
@@ -1226,9 +1181,9 @@ describe('rule processor', () => {
           "_ahCW1T\\:trunc_true",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._ahCW1T\\:trunc_true {
             overflow: hidden;
             text-overflow: ellipsis;
@@ -1292,9 +1247,9 @@ describe('js to css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {}
+        @layer u0 {}
       }"
     `)
   })
@@ -1309,15 +1264,13 @@ describe('js to css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p1, s010-c0-p3000, s010-c0-p4000;
+        @layer u0;
 
-        @layer s010-c0-p1 {
+        @layer u0 {
           ._xcmuKg\\:--foo_42 {
             --foo: 42;
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._eEO7Qc\\:op_1 {
             opacity: 1;
       }
@@ -1325,9 +1278,7 @@ describe('js to css', () => {
           ._Fmfkg3\\:z_0 {
             z-index: 0;
       }
-        }
 
-        @layer s010-c0-p4000 {
           ._RO16FJ\\:w_42 {
             width: 42px;
       }
@@ -1361,9 +1312,9 @@ describe('js to css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p1;
+        @layer u0;
 
-        @layer s010-c0-p1 {
+        @layer u0 {
           ._wgYpz2\\:--testVariable0_0 {
             --testVariable0: 0;
       }
@@ -1390,9 +1341,9 @@ describe('js to css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000, important;
+        @layer u0, important;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._XRP-xG\\:ff_A {
             font-family: A;
       }
@@ -1423,15 +1374,13 @@ describe('js to css', () => {
           "_Btm_AK\\:c_white",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p1000, s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._w1ddk4\\:bg_red\\.300\\/40 {
             background: color-mix(in srgb, var(--colors-red-300) 40%, transparent);
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._Btm_AK\\:c_white {
             color: var(--colors-white);
       }
@@ -1462,9 +1411,9 @@ describe('js to css', () => {
     `)
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p2000, s010-c0-p3000, s010-c0-p4000;
+        @layer u0, u1;
 
-        @layer s010-c0-p2000 {
+        @layer u0 {
           ._WSEF0_\\:bd-w_1px {
             border-width: 1px;
       }
@@ -1476,16 +1425,14 @@ describe('js to css', () => {
           ._WSEF0_\\:bd-w_2px {
             border-width: 2px;
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._-SUxCQ\\:bdr-t_0px {
             border-top-left-radius: 0px;
             border-top-right-radius: 0px;
       }
         }
 
-        @layer s010-c0-p4000 {
+        @layer u1 {
           .__XJ_UB\\:bd-b-w_3px {
             border-bottom-width: 3px;
       }
@@ -1513,9 +1460,9 @@ describe('js to css', () => {
     `)
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p1000, s010-c0-p4000;
+        @layer u0, u1;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._DJEIKl\\:p_1px {
             padding: 1px;
       }
@@ -1525,7 +1472,7 @@ describe('js to css', () => {
       }
         }
 
-        @layer s010-c0-p4000 {
+        @layer u1 {
           ._8vGfGg\\:pt_3px {
             padding-top: 3px;
       }
@@ -1599,21 +1546,21 @@ describe('js to css', () => {
     `)
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p1000, s010-c0-p3000, s010-c4-p1000, s010-c4-p3000, s020-c1-p1000, s020-c1-p3000, s020-c2-p1000, s020-c2-p3000, s020-c3-p1000, s020-c3-p3000, s020-c5-p1000, s020-c5-p3000, s030-c6-p1000, s030-c6-p3000, s030-c7-p1000, s030-c7-p3000, s030-c8-p1000, s030-c8-p3000;
+        @layer u0, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, u13, u14, u15;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._w1ddk4\\:bg_red {
             background: red;
       }
         }
 
-        @layer s010-c0-p3000 {
+        @layer u1 {
           ._ZeI045\\:bg-c_blue {
             background-color: blue;
       }
         }
 
-        @layer s010-c4-p1000 {
+        @layer u2 {
           @media (width >= 48rem) {
             ._ehaG7M\\:md\\:bg_red {
               background: red;
@@ -1621,7 +1568,12 @@ describe('js to css', () => {
       }
         }
 
-        @layer s010-c4-p3000 {
+        @layer u3 {
+
+          [data-theme=dark] ._NfyePv\\:dark\\:bg_red,.dark ._NfyePv\\:dark\\:bg_red,._NfyePv\\:dark\\:bg_red.dark,._NfyePv\\:dark\\:bg_red[data-theme=dark] {
+            background: red;
+      }
+
           @media (width >= 48rem) {
             ._CZ9EbT\\:md\\:bg-c_blue {
               background-color: blue;
@@ -1629,45 +1581,38 @@ describe('js to css', () => {
       }
         }
 
-        @layer s020-c1-p1000 {
-
-          [data-theme=dark] ._NfyePv\\:dark\\:bg_red,.dark ._NfyePv\\:dark\\:bg_red,._NfyePv\\:dark\\:bg_red.dark,._NfyePv\\:dark\\:bg_red[data-theme=dark] {
-            background: red;
-      }
-        }
-
-        @layer s020-c1-p3000 {
+        @layer u4 {
 
           [data-theme=dark] ._rRbOfZ\\:dark\\:bg-c_blue,.dark ._rRbOfZ\\:dark\\:bg-c_blue,._rRbOfZ\\:dark\\:bg-c_blue.dark,._rRbOfZ\\:dark\\:bg-c_blue[data-theme=dark] {
             background-color: blue;
       }
         }
 
-        @layer s020-c2-p1000 {
+        @layer u5 {
           ._7e46V-\\:focus\\:bg_red:is(:focus, [data-focus]) {
             background: red;
       }
         }
 
-        @layer s020-c2-p3000 {
+        @layer u6 {
           ._9BodNj\\:focus\\:bg-c_blue:is(:focus, [data-focus]) {
             background-color: blue;
       }
         }
 
-        @layer s020-c3-p1000 {
+        @layer u7 {
           ._LjjoSS\\:hover\\:bg_red:is(:hover, [data-hover]) {
             background: red;
       }
         }
 
-        @layer s020-c3-p3000 {
+        @layer u8 {
           ._HtlNuq\\:hover\\:bg-c_blue:is(:hover, [data-hover]) {
             background-color: blue;
       }
         }
 
-        @layer s020-c5-p1000 {
+        @layer u9 {
           @media (width >= 48rem) {
             [data-theme=light] ._ryu-bb\\:md\\:light\\:bg_red,.light ._ryu-bb\\:md\\:light\\:bg_red,._ryu-bb\\:md\\:light\\:bg_red.light,._ryu-bb\\:md\\:light\\:bg_red[data-theme=light] {
               background: red;
@@ -1675,23 +1620,18 @@ describe('js to css', () => {
       }
         }
 
-        @layer s020-c5-p3000 {
+        @layer u10 {
           @media (width >= 48rem) {
             [data-theme=light] ._hOaN1s\\:md\\:light\\:bg-c_blue,.light ._hOaN1s\\:md\\:light\\:bg-c_blue,._hOaN1s\\:md\\:light\\:bg-c_blue.light,._hOaN1s\\:md\\:light\\:bg-c_blue[data-theme=light] {
               background-color: blue;
       }
-      }
-        }
-
-        @layer s030-c6-p1000 {
-          @media (width >= 48rem) {
             [data-theme=light] ._I11Ywz\\:md\\:light\\:focus\\:bg_red:is(:focus, [data-focus]),.light ._I11Ywz\\:md\\:light\\:focus\\:bg_red:is(:focus, [data-focus]),._I11Ywz\\:md\\:light\\:focus\\:bg_red.light:is(:focus, [data-focus]),._I11Ywz\\:md\\:light\\:focus\\:bg_red[data-theme=light]:is(:focus, [data-focus]) {
               background: red;
       }
       }
         }
 
-        @layer s030-c6-p3000 {
+        @layer u11 {
           @media (width >= 48rem) {
             [data-theme=light] ._hRzWme\\:md\\:light\\:focus\\:bg-c_blue:is(:focus, [data-focus]),.light ._hRzWme\\:md\\:light\\:focus\\:bg-c_blue:is(:focus, [data-focus]),._hRzWme\\:md\\:light\\:focus\\:bg-c_blue.light:is(:focus, [data-focus]),._hRzWme\\:md\\:light\\:focus\\:bg-c_blue[data-theme=light]:is(:focus, [data-focus]) {
               background-color: blue;
@@ -1699,7 +1639,7 @@ describe('js to css', () => {
       }
         }
 
-        @layer s030-c7-p1000 {
+        @layer u12 {
           @media (width >= 48rem) {
             [data-theme=light] ._ik0AdU\\:md\\:light\\:hover\\:bg_red:is(:hover, [data-hover]),.light ._ik0AdU\\:md\\:light\\:hover\\:bg_red:is(:hover, [data-hover]),._ik0AdU\\:md\\:light\\:hover\\:bg_red.light:is(:hover, [data-hover]),._ik0AdU\\:md\\:light\\:hover\\:bg_red[data-theme=light]:is(:hover, [data-hover]) {
               background: red;
@@ -1707,7 +1647,7 @@ describe('js to css', () => {
       }
         }
 
-        @layer s030-c7-p3000 {
+        @layer u13 {
           @media (width >= 48rem) {
             [data-theme=light] ._1ILGkh\\:md\\:light\\:hover\\:bg-c_blue:is(:hover, [data-hover]),.light ._1ILGkh\\:md\\:light\\:hover\\:bg-c_blue:is(:hover, [data-hover]),._1ILGkh\\:md\\:light\\:hover\\:bg-c_blue.light:is(:hover, [data-hover]),._1ILGkh\\:md\\:light\\:hover\\:bg-c_blue[data-theme=light]:is(:hover, [data-hover]) {
               background-color: blue;
@@ -1715,7 +1655,7 @@ describe('js to css', () => {
       }
         }
 
-        @layer s030-c8-p1000 {
+        @layer u14 {
           @media (width >= 48rem) {
             [data-theme=light] ._Egd0vX\\:md\\:light\\:active\\:bg_red:is(:active, [data-active]),.light ._Egd0vX\\:md\\:light\\:active\\:bg_red:is(:active, [data-active]),._Egd0vX\\:md\\:light\\:active\\:bg_red.light:is(:active, [data-active]),._Egd0vX\\:md\\:light\\:active\\:bg_red[data-theme=light]:is(:active, [data-active]) {
               background: red;
@@ -1723,7 +1663,7 @@ describe('js to css', () => {
       }
         }
 
-        @layer s030-c8-p3000 {
+        @layer u15 {
           @media (width >= 48rem) {
             [data-theme=light] ._K3hdWH\\:md\\:light\\:active\\:bg-c_blue:is(:active, [data-active]),.light ._K3hdWH\\:md\\:light\\:active\\:bg-c_blue:is(:active, [data-active]),._K3hdWH\\:md\\:light\\:active\\:bg-c_blue.light:is(:active, [data-active]),._K3hdWH\\:md\\:light\\:active\\:bg-c_blue[data-theme=light]:is(:active, [data-active]) {
               background-color: blue;
@@ -1770,27 +1710,27 @@ describe('js to css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s020-c0-p4000, s020-c1-p4000, s020-c2-p4000, s020-c3-p4000;
+        @layer u0, u1, u2, u3;
 
-        @layer s020-c0-p4000 {
+        @layer u0 {
           ._7QBfyy\\:custom\\:w_3px[data-attr="custom"] {
             width: 3px;
       }
         }
 
-        @layer s020-c1-p4000 {
+        @layer u1 {
           ._k8Ryfm\\:focus\\:w_2px:is(:focus, [data-focus]) {
             width: 2px;
       }
         }
 
-        @layer s020-c2-p4000 {
+        @layer u2 {
           ._dpwS-p\\:hover\\:w_1px:is(:hover, [data-hover]) {
             width: 1px;
       }
         }
 
-        @layer s020-c3-p4000 {
+        @layer u3 {
           ._2vPfAL\\:active\\:w_3px:is(:active, [data-active]) {
             width: 3px;
       }
@@ -1837,9 +1777,9 @@ describe('js to css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s020-c0-p4000, s020-c1-p4000, s020-c2-p4000, s020-c3-p4000;
+        @layer u0, u1, u2, u3;
 
-        @layer s020-c0-p4000 {
+        @layer u0 {
           @media (width >= 40rem) {
             ._OBbnkj\\:sm\\:custom\\:w_33px[data-attr="custom"] {
               width: 33px;
@@ -1847,7 +1787,7 @@ describe('js to css', () => {
       }
         }
 
-        @layer s020-c1-p4000 {
+        @layer u1 {
           @media (width >= 40rem) {
             ._378jBy\\:sm\\:focus\\:w_22px:is(:focus, [data-focus]) {
               width: 22px;
@@ -1855,7 +1795,7 @@ describe('js to css', () => {
       }
         }
 
-        @layer s020-c2-p4000 {
+        @layer u2 {
           @media (width >= 40rem) {
             ._Cwx8uo\\:sm\\:hover\\:w_11px:is(:hover, [data-hover]) {
               width: 11px;
@@ -1863,7 +1803,7 @@ describe('js to css', () => {
       }
         }
 
-        @layer s020-c3-p4000 {
+        @layer u3 {
           @media (width >= 40rem) {
             ._lphLFD\\:sm\\:active\\:w_44px:is(:active, [data-active]) {
               width: 44px;
@@ -1912,33 +1852,24 @@ describe('js to css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c2-p4000, s020-c3-p4000, s030-c0-p3000, s030-c1-p4000;
+        @layer u0;
 
-        @layer s010-c2-p4000 {
+        @layer u0 {
+          ._8Gs0Z9\\:hover\\:custom\\:c_blue:is(:hover, [data-hover])[data-attr="custom"] {
+            color: blue;
+      }
+
+          ._wVJFpB\\:hover\\:focus\\:w_2px:is(:hover, [data-hover]):is(:focus, [data-focus]) {
+            width: 2px;
+      }
+
           @media (width >= 48rem) {
             ._AQSe3b\\:md\\:w_3px {
               width: 3px;
       }
-      }
-        }
-
-        @layer s020-c3-p4000 {
-          @media (width >= 48rem) {
             ._ZT-h3A\\:hover\\:md\\:w_5px:is(:hover, [data-hover]) {
               width: 5px;
       }
-      }
-        }
-
-        @layer s030-c0-p3000 {
-          ._8Gs0Z9\\:hover\\:custom\\:c_blue:is(:hover, [data-hover])[data-attr="custom"] {
-            color: blue;
-      }
-        }
-
-        @layer s030-c1-p4000 {
-          ._wVJFpB\\:hover\\:focus\\:w_2px:is(:hover, [data-hover]):is(:focus, [data-focus]) {
-            width: 2px;
       }
         }
       }"
@@ -1985,17 +1916,9 @@ describe('js to css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s020-c1-p4000, s030-c0-p3000, s030-c2-p3000;
+        @layer u0, u1;
 
-        @layer s020-c1-p4000 {
-          @media (width >= 48rem) {
-            ._ZT-h3A\\:hover\\:md\\:w_5px:is(:hover, [data-hover]) {
-              width: 5px;
-      }
-      }
-        }
-
-        @layer s030-c0-p3000 {
+        @layer u0 {
           ._bmi5pj\\:hover\\:mixed\\:c_green:is(:hover, [data-hover])[data-attr="custom"] {
             color: green;
       }
@@ -2003,9 +1926,15 @@ describe('js to css', () => {
           ._8Gs0Z9\\:hover\\:custom\\:c_blue:is(:hover, [data-hover])[data-attr="custom"] {
             color: blue;
       }
+
+          @media (width >= 48rem) {
+            ._ZT-h3A\\:hover\\:md\\:w_5px:is(:hover, [data-hover]) {
+              width: 5px;
+      }
+      }
         }
 
-        @layer s030-c2-p3000 {
+        @layer u1 {
           @media screen and (min-width: 48em) {
             ._qHHjtY\\:hover\\:mixedMd\\:c_6px:is(:hover, [data-hover])[data-attr="custom"] {
               color: 6px;
@@ -2045,17 +1974,15 @@ describe('js to css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p4000, s010-c1-p3000, s010-c2-p3000, s010-c3-p4000;
+        @layer u0, u1;
 
-        @layer s010-c0-p4000 {
+        @layer u0 {
           @media (width >= 40rem) {
             ._R1Rk0r\\:sm\\:w_1px {
               width: 1px;
       }
       }
-        }
 
-        @layer s010-c1-p3000 {
           @media (width >= 48rem) {
             ._jFsXI8\\:md\\:c_3px {
               color: 3px;
@@ -2063,15 +1990,13 @@ describe('js to css', () => {
       }
         }
 
-        @layer s010-c2-p3000 {
+        @layer u1 {
           @media (width >= 64rem) {
             ._rJOpRH\\:lg\\:c_2px {
               color: 2px;
       }
       }
-        }
 
-        @layer s010-c3-p4000 {
           @media (width >= 80rem) {
             ._gLb3Mu\\:xl\\:w_4px {
               width: 4px;
@@ -2137,17 +2062,15 @@ describe('js to css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p4000, s010-c3-p3000, s010-c6-p3000, s010-c7-p4000, s020-c1-p3000, s020-c2-p3000, s020-c4-p3000, s020-c5-p3000;
+        @layer u0, u1, u2, u3, u4;
 
-        @layer s010-c0-p4000 {
+        @layer u0 {
           @media (width >= 40rem) {
             ._R1Rk0r\\:sm\\:w_1px {
               width: 1px;
       }
       }
-        }
 
-        @layer s010-c3-p3000 {
           @media (width >= 48rem) {
             ._jFsXI8\\:md\\:c_3px {
               color: 3px;
@@ -2155,15 +2078,19 @@ describe('js to css', () => {
       }
         }
 
-        @layer s010-c6-p3000 {
+        @layer u1 {
+          @media screen and (min-width: 40em) {
+            ._64rnai\\:mixedSm\\:c_red[data-attr="custom"] {
+              color: red;
+      }
+      }
+
           @media (width >= 64rem) {
             ._rJOpRH\\:lg\\:c_2px {
               color: 2px;
       }
       }
-        }
 
-        @layer s010-c7-p4000 {
           @media (width >= 80rem) {
             ._gLb3Mu\\:xl\\:w_4px {
               width: 4px;
@@ -2171,15 +2098,7 @@ describe('js to css', () => {
       }
         }
 
-        @layer s020-c1-p3000 {
-          @media screen and (min-width: 40em) {
-            ._64rnai\\:mixedSm\\:c_red[data-attr="custom"] {
-              color: red;
-      }
-      }
-        }
-
-        @layer s020-c2-p3000 {
+        @layer u2 {
           @media screen and (min-width: 40em) {
             @support (display: flex) {
               ._8NpePD\\:mixedSupportSm\\:c_green[data-attr="custom"] {
@@ -2189,7 +2108,7 @@ describe('js to css', () => {
       }
         }
 
-        @layer s020-c4-p3000 {
+        @layer u3 {
           @media screen and (min-width: 48em) {
             ._K6wVU0\\:mixedMd\\:c_blue[data-attr="custom"] {
               color: blue;
@@ -2197,7 +2116,7 @@ describe('js to css', () => {
       }
         }
 
-        @layer s020-c5-p3000 {
+        @layer u4 {
           @media screen and (min-width: 48em) {
             @support (display: flex) {
               ._g6l2If\\:mixedSupportMd\\:c_yellow[data-attr="custom"] {
@@ -2240,25 +2159,20 @@ describe('js to css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p4000, s020-c1-p4000, s020-c2-p4000;
+        @layer u0, u1;
 
-        @layer s010-c0-p4000 {
+        @layer u0 {
           @media (width >= 48rem) {
             ._AQSe3b\\:md\\:w_4\\.5px {
               width: 4.5px;
       }
-      }
-        }
-
-        @layer s020-c1-p4000 {
-          @media (width >= 48rem) {
             ._ZT-h3A\\:hover\\:md\\:w_5px:is(:hover, [data-hover]) {
               width: 5px;
       }
       }
         }
 
-        @layer s020-c2-p4000 {
+        @layer u1 {
           @media screen and (min-width: 48em) {
             @supports (display: flex) {
               ._NfIquT\\:mdHover\\:w_6px:hover {
@@ -2330,15 +2244,23 @@ describe('js to css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p4000, s010-c6-p4000, s010-c8-p4000, s020-c1-p3000, s020-c2-p4000, s020-c3-p4000, s020-c7-p4000, s020-c9-p4000, s020-c10-p4000, s020-c11-p4000, s030-c4-p3000, s030-c5-p4000;
+        @layer u0, u1, u2, u3, u4, u5, u6, u7;
 
-        @layer s010-c0-p4000 {
+        @layer u0 {
           ._RO16FJ\\:w_0px {
             width: 0px;
       }
+
+          ._5RdAUu\\:custom\\:c_red[data-attr="custom"] {
+            color: red;
+      }
+
+          ._8Gs0Z9\\:hover\\:custom\\:c_blue:is(:hover, [data-hover])[data-attr="custom"] {
+            color: blue;
+      }
         }
 
-        @layer s010-c6-p4000 {
+        @layer u1 {
           @media (width >= 40rem) {
             ._R1Rk0r\\:sm\\:w_4px {
               width: 4px;
@@ -2346,7 +2268,12 @@ describe('js to css', () => {
       }
         }
 
-        @layer s010-c8-p4000 {
+        @layer u2 {
+
+          [data-theme=dark] ._Zc7fYl\\:dark\\:w_1px,.dark ._Zc7fYl\\:dark\\:w_1px,._Zc7fYl\\:dark\\:w_1px.dark,._Zc7fYl\\:dark\\:w_1px[data-theme=dark] {
+            width: 1px;
+      }
+
           @media (width >= 48rem) {
             ._AQSe3b\\:md\\:w_4\\.5px {
               width: 4.5px;
@@ -2354,26 +2281,13 @@ describe('js to css', () => {
       }
         }
 
-        @layer s020-c1-p3000 {
-          ._5RdAUu\\:custom\\:c_red[data-attr="custom"] {
-            color: red;
-      }
-        }
-
-        @layer s020-c2-p4000 {
-
-          [data-theme=dark] ._Zc7fYl\\:dark\\:w_1px,.dark ._Zc7fYl\\:dark\\:w_1px,._Zc7fYl\\:dark\\:w_1px.dark,._Zc7fYl\\:dark\\:w_1px[data-theme=dark] {
-            width: 1px;
-      }
-        }
-
-        @layer s020-c3-p4000 {
+        @layer u3 {
           ._dpwS-p\\:hover\\:w_2px:is(:hover, [data-hover]) {
             width: 2px;
       }
         }
 
-        @layer s020-c7-p4000 {
+        @layer u4 {
           @media screen and (min-width: 40em) {
             @supports (display: grid) {
               ._-COiun\\:smHover\\:w_7px:hover {
@@ -2383,7 +2297,7 @@ describe('js to css', () => {
       }
         }
 
-        @layer s020-c9-p4000 {
+        @layer u5 {
           @media (width >= 48rem) {
             ._ZT-h3A\\:hover\\:md\\:w_5px:is(:hover, [data-hover]) {
               width: 5px;
@@ -2391,7 +2305,7 @@ describe('js to css', () => {
       }
         }
 
-        @layer s020-c10-p4000 {
+        @layer u6 {
           @media screen and (min-width: 48em) {
             @supports (display: flex) {
               ._NfIquT\\:mdHover\\:w_8px:hover {
@@ -2401,25 +2315,17 @@ describe('js to css', () => {
       }
         }
 
-        @layer s020-c11-p4000 {
+        @layer u7 {
+          ._wVJFpB\\:hover\\:focus\\:w_3px:is(:hover, [data-hover]):is(:focus, [data-focus]) {
+            width: 3px;
+      }
+
           @media (hover: hover) and (pointer: fine) {
             @supports (display: table-cell) {
               ._Mlkq2r\\:supportHover\\:w_6px:hover {
                 width: 6px;
       }
       }
-      }
-        }
-
-        @layer s030-c4-p3000 {
-          ._8Gs0Z9\\:hover\\:custom\\:c_blue:is(:hover, [data-hover])[data-attr="custom"] {
-            color: blue;
-      }
-        }
-
-        @layer s030-c5-p4000 {
-          ._wVJFpB\\:hover\\:focus\\:w_3px:is(:hover, [data-hover]):is(:focus, [data-focus]) {
-            width: 3px;
       }
         }
       }"
@@ -2442,9 +2348,9 @@ describe('js to css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s020-c0-p3000;
+        @layer u0;
 
-        @layer s020-c0-p3000 {
+        @layer u0 {
           ._ZgWWOD\\:hover\\:\\[\\&_\\>_\\:where\\(svg\\)\\]\\:c_green:hover > :where(svg) {
             color: green;
       }
@@ -2471,9 +2377,9 @@ describe('js to css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s020-c0-p3000;
+        @layer u0;
 
-        @layer s020-c0-p3000 {
+        @layer u0 {
           @media (hover: hover) {
             ._1a0-nT\\:hoverMedia\\:\\[\\&_\\>_\\:where\\(svg\\)\\]\\:c_blue:hover > :where(svg) {
               color: blue;
@@ -2509,9 +2415,9 @@ describe('multi-block conditions (object syntax with @slot)', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s020-c0-p1000;
+        @layer u0;
 
-        @layer s020-c0-p1000 {
+        @layer u0 {
           @media (hover: hover) {
             ._ugV3UM\\:hoverActive\\:bg_red:is(:hover, [data-hover]) {
               background: red;
@@ -2548,9 +2454,9 @@ describe('multi-block conditions (object syntax with @slot)', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s020-c0-p3000;
+        @layer u0;
 
-        @layer s020-c0-p3000 {
+        @layer u0 {
           @media (hover: hover) {
             ._vtUPSo\\:anyHover\\:c_blue:hover {
               color: blue;
@@ -2585,12 +2491,15 @@ describe('multi-block conditions (object syntax with @slot)', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s020-c0-p1000, s020-c0-p3000;
+        @layer u0;
 
-        @layer s020-c0-p1000 {
+        @layer u0 {
           @media (hover: hover) {
             ._ugV3UM\\:hoverActive\\:bg_red:is(:hover, [data-hover]) {
               background: red;
+      }
+            ._az8_NL\\:hoverActive\\:c_white:is(:hover, [data-hover]) {
+              color: var(--colors-white);
       }
       }
 
@@ -2598,17 +2507,6 @@ describe('multi-block conditions (object syntax with @slot)', () => {
             ._ugV3UM\\:hoverActive\\:bg_red:is(:active, [data-active]) {
               background: red;
       }
-      }
-        }
-
-        @layer s020-c0-p3000 {
-          @media (hover: hover) {
-            ._az8_NL\\:hoverActive\\:c_white:is(:hover, [data-hover]) {
-              color: var(--colors-white);
-      }
-      }
-
-          @media (hover: none) {
             ._az8_NL\\:hoverActive\\:c_white:is(:active, [data-active]) {
               color: var(--colors-white);
       }
@@ -2660,9 +2558,9 @@ describe('multi-block conditions (object syntax with @slot)', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s030-c0-p1000;
+        @layer u0;
 
-        @layer s030-c0-p1000 {
+        @layer u0 {
           @media (hover: hover) {
             .dark ._UIk9Oq\\:dark\\:hoverActive\\:bg_red:is(:hover, [data-hover]) {
               background: red;
@@ -2698,9 +2596,9 @@ describe('multi-block conditions (object syntax with @slot)', () => {
     // change that flipped `(hover: hover)` and `(hover: none)` would diff loudly.
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s020-c0-p1000;
+        @layer u0;
 
-        @layer s020-c0-p1000 {
+        @layer u0 {
           @media (hover: hover) {
             ._ugV3UM\\:hoverActive\\:bg_red:is(:hover, [data-hover]) {
               background: red;
@@ -2743,9 +2641,9 @@ describe('multi-block conditions (object syntax with @slot)', () => {
     // 2 (hoverActive) × 2 (lightDark) = 4 selector combinations expected.
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s030-c0-p1000;
+        @layer u0;
 
-        @layer s030-c0-p1000 {
+        @layer u0 {
           @media (hover: hover) {
             @media (prefers-color-scheme: light) {
               ._uIVX3F\\:hoverActive\\:lightDark\\:bg_red:is(:hover, [data-hover])[data-mode="light"] {

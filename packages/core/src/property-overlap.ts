@@ -154,6 +154,12 @@ export const propertiesCompete = (a: string, b: string) => {
 const LEGACY_ELEMENTS = new Set(['before', 'after', 'first-line', 'first-letter'])
 /** Whether a selector may name a pseudo-element at all, which most selectors of a sheet do not. */
 const MAY_NAME_ELEMENT = /::|:(?:before|after|first-line|first-letter)/i
+
+/**
+ * Whether `selector`, or any of a list of them, may style something other than the element it
+ * matches: `false` says `selectorSlot` gives `''` for every member.
+ */
+export const mayNameElement = (selector: string) => MAY_NAME_ELEMENT.test(selector)
 /** Pseudo-elements standing for an element a rule could also match as itself. */
 const ELEMENT_ITSELF = new Set(['part', 'slotted'])
 
@@ -163,7 +169,7 @@ const ELEMENT_ITSELF = new Set(['part', 'slotted'])
  * `&::before` and one under `&` never do. The last pseudo-element of the selector decides; an
  * escaped colon, a string and anything inside brackets or parentheses are read past.
  */
-const selectorSlot = (selector: string) => {
+export const selectorSlot = (selector: string) => {
   if (!MAY_NAME_ELEMENT.test(selector)) return ''
   let slot = ''
   let depth = 0

@@ -66,32 +66,31 @@ The generated CSS looks like this:
 ### Sublayers of `utilities`
 
 Utility rules are not written into `utilities` directly. Each goes into a sublayer keyed by the rule's specificity, its
-condition and its property's priority, and the layer opens with a statement fixing their order:
+condition and its property's priority, shorthands before longhands. The keys put every sublayer in an order, and most of
+those orders decide nothing: a rule setting `color` and one setting `margin` never compete. So sublayers share a cascade
+layer unless their order decides something, and the layers, named by their position, are declared by a statement at the
+top of `utilities`:
 
 ```css
 @layer utilities {
-  @layer s010-c0-p1000, s010-c0-p4000, s010-c2-p3000, s020-c1-p3000, important;
+  @layer u0, u1, important;
 
-  @layer s010-c0-p1000 {
+  @layer u0 {
     ._DJEIKl\:p_4 {
       padding: var(--spacing-4);
     }
-  }
-  @layer s010-c0-p4000 {
-    ._8vGfGg\:pt_2 {
-      padding-top: var(--spacing-2);
+    ._nRd69H\:hover\:c_blue\.500:is(:hover, [data-hover]) {
+      color: var(--colors-blue-500);
     }
-  }
-  @layer s010-c2-p3000 {
     @media (width >= 48rem) {
       ._jFsXI8\:md\:c_green\.500 {
         color: var(--colors-green-500);
       }
     }
   }
-  @layer s020-c1-p3000 {
-    ._nRd69H\:hover\:c_blue\.500:is(:hover, [data-hover]) {
-      color: var(--colors-blue-500);
+  @layer u1 {
+    ._8vGfGg\:pt_2 {
+      padding-top: var(--spacing-2);
     }
   }
   @layer important {
@@ -102,18 +101,24 @@ condition and its property's priority, and the layer opens with a statement fixi
 }
 ```
 
-A name reads as its key. `s010` is the specificity of the rule's selector, `(0,1,0)`; `c2` is the rule's condition,
-numbered in the order Bamboo sorts conditions; `p3000` is the property's priority, shorthands before longhands. Two
-conditions that rank alike, such as `_dark` and `&[data-active]`, are ordered as style objects write them; when objects
-write them in opposite orders, their rules share one sublayer named for both, `s020-c4c5-p3000`. Every `!important`
-declaration goes into the one sublayer named `important`, where important declarations still resolve by specificity and
-then source order.
+Two sublayers' order decides something where both can set one value of one element: they set the same property, a
+shorthand and one of its longhands (`padding` and `padding-top`), or a logical property and a physical one it can
+resolve to (`margin-inline-start` and `margin-left`), on the element or on the same pseudo-element of it. Of two such
+sublayers, the later goes into a later layer where their selectors are equally specific, which is what made them resolve
+by order. Where it is more specific, specificity decides as the order did, and one layer serves. That is why the
+breakpoint's `color` above shares `u0` with the hover's, while `padding-top` needs a layer after `padding`'s.
 
-The statement fixes precedence between sublayers whatever order their rules arrive in. That is what lets the Vite plugin
+Two conditions that rank alike, such as `_dark` and `&[data-active]`, are ordered as style objects write them; when
+objects write them in opposite orders, their rules share one sublayer. Every `!important` declaration goes into the one
+layer named `important`, where important declarations still resolve by specificity and then source order. A minified
+sheet names it by its position too, `u2` here.
+
+The statement fixes precedence between layers whatever order their rules arrive in. That is what lets the Vite plugin
 give each lazy or per-page chunk a [sheet of its own](/docs/installation/vite#per-route-stylesheets): every chunk sheet
 repeats the statement, so whichever the document parses first establishes the same order.
 
-Specificity comes first in the key because layer order outranks it, so rules resolve as they would in one flat layer.
+Specificity comes first in the key because layer order outranks it: a sublayer never goes into an earlier layer than a
+less specific one it competes with, so rules resolve as they would in one flat layer.
 
 ## Layer Order
 
@@ -129,10 +134,10 @@ compiler can remove overridden declarations before CSS is emitted.
 
 ## Inside a layer, specificity still decides
 
-Two `css()` calls share the top-level `utilities` layer, but their rules can occupy different sublayers. For normal
-utility declarations, Bamboo places a more specific selector in a later sublayer, preserving its priority. Within the
-same sublayer, specificity still decides and source order breaks ties. Class-name order on an element does not change
-that ranking.
+Two `css()` calls share the top-level `utilities` layer, but their rules can occupy different layers inside it. For
+normal utility declarations, Bamboo never places a more specific selector in an earlier layer than a less specific one
+it competes with, preserving its priority. Within the same layer, specificity still decides and source order breaks
+ties. Class-name order on an element does not change that ranking.
 
 ```tsx
 const prose = css({
@@ -184,7 +189,7 @@ The first line of the generated CSS declares the layer order:
 @layer reset, base, tokens, utilities;
 ```
 
-There is no `recipes` layer, and the [sublayers](#sublayers-of-utilities) of `utilities` are declared by a statement
+There is no `recipes` layer, and the [layers](#sublayers-of-utilities) inside `utilities` are declared by a statement
 inside it.
 
 ## Customize layers

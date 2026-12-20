@@ -671,20 +671,20 @@ const styles = css({
 })
 ```
 
-Each rule is written into a sublayer ranked by how specific its property is, so the longhand's comes later in the
+Each rule is written into a cascade layer ranked by how specific its property is, so the longhand's comes later in the
 cascade wherever the two rules land in the stylesheet:
 
 ```css
 @layer utilities {
-  @layer s010-c0-p1000, s010-c0-p4000;
+  @layer u0, u1;
 
-  @layer s010-c0-p1000 {
+  @layer u0 {
     ._DJEIKl\:p_10px {
       padding: 10px;
     }
   }
 
-  @layer s010-c0-p4000 {
+  @layer u1 {
     ._8vGfGg\:pt_20px {
       padding-top: 20px;
     }

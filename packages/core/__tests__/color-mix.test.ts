@@ -46,9 +46,9 @@ describe('color-mix', () => {
           "_w1ddk4\\:bg_red\\/30",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._w1ddk4\\:bg_red\\/30 {
             background: color-mix(in srgb, red 30%, transparent);
       }
@@ -65,9 +65,9 @@ describe('color-mix', () => {
           "_w1ddk4\\:bg_red\\/30",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._w1ddk4\\:bg_red\\/30 {
             background: color-mix(in srgb, red 30%, transparent);
       }
@@ -84,9 +84,9 @@ describe('color-mix', () => {
           "_w1ddk4\\:bg_red\\.300\\/30",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._w1ddk4\\:bg_red\\.300\\/30 {
             background: color-mix(in srgb, var(--colors-red-300) 30%, transparent);
       }
@@ -103,9 +103,9 @@ describe('color-mix', () => {
           "_w1ddk4\\:bg_red\\/0\\.33",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._w1ddk4\\:bg_red\\/0\\.33 {
             background: color-mix(in srgb, red 0.33%, transparent);
       }
@@ -122,9 +122,9 @@ describe('color-mix', () => {
           "_w1ddk4\\:bg_red\\/33",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._w1ddk4\\:bg_red\\/33 {
             background: color-mix(in srgb, red 33%, transparent);
       }
@@ -141,9 +141,9 @@ describe('color-mix', () => {
           "_dkehTS\\:from_red\\/33",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._dkehTS\\:from_red\\/33 {
             --gradient-from: color-mix(in srgb, red 33%, transparent);
       }
@@ -160,9 +160,9 @@ describe('color-mix', () => {
           "_w1ddk4\\:bg_token\\(colors\\.pink\\.400\\/30\\)",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._w1ddk4\\:bg_token\\(colors\\.pink\\.400\\/30\\) {
             background: color-mix(in srgb, var(--colors-pink-400) 30%, transparent);
       }
@@ -213,9 +213,9 @@ describe('color-mix', () => {
           "_w1ddk4\\:bg_xx1x\\/\\/30",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._w1ddk4\\:bg_xx1x\\/\\/30 {
             background: xx1x//30;
       }
@@ -232,9 +232,9 @@ describe('color-mix', () => {
           "_w1ddk4\\:bg_red\\/abc",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._w1ddk4\\:bg_red\\/abc {
             background: red/abc;
       }
@@ -251,9 +251,9 @@ describe('color-mix', () => {
           "_w1ddk4\\:bg_red\\/0\\,4",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._w1ddk4\\:bg_red\\/0\\,4 {
             background: red/0,4;
       }
@@ -270,9 +270,9 @@ describe('color-mix', () => {
           "_w1ddk4\\:bg_red\\/0\\.\\.\\,4",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._w1ddk4\\:bg_red\\/0\\.\\.\\,4 {
             background: red/0..,4;
       }
@@ -289,9 +289,9 @@ describe('color-mix', () => {
           "_w1ddk4\\:bg_red\\/half",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._w1ddk4\\:bg_red\\/half {
             background: color-mix(in srgb, red 50%, transparent);
       }
@@ -313,9 +313,9 @@ describe('color-mix', () => {
           "_OCRJKN\\:wktf-c_red\\.300",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._OCRJKN\\:wktf-c_red\\.300 {
             -webkit-text-fill-color: var(--colors-red-300);
       }

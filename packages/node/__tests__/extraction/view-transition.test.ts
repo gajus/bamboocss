@@ -27,9 +27,9 @@ describe('viewTransition', () => {
     // reproduced by each test's own arithmetic.
     expect(parseAndExtract(code).css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s001-c0-p3000, s010-c0-p3000;
+        @layer u0;
 
-        @layer s001-c0-p3000 {
+        @layer u0 {
           ::view-transition-group(.vt_golYYs) {
             animation-duration: 0.4s;
             animation-timing-function: ease-in-out;
@@ -46,9 +46,7 @@ describe('viewTransition', () => {
           ::view-transition-new(.vt_golYYs) {
             animation-name: fade-in;
       }
-        }
 
-        @layer s010-c0-p3000 {
           .vt_golYYs {
             view-transition-class: vt_golYYs;
       }
@@ -74,15 +72,17 @@ describe('viewTransition', () => {
 
     expect(parseAndExtract(code).css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s001-c0-p1000, s001-c0-p3000, s010-c0-p3000;
+        @layer u0;
 
-        @layer s001-c0-p1000 {
+        @layer u0 {
           ::view-transition-group(.vt_cAQlRA) {
             background: var(--colors-red-300);
       }
-        }
 
-        @layer s001-c0-p3000 {
+          .vt_cAQlRA {
+            view-transition-class: vt_cAQlRA;
+      }
+
           @media (width >= 48rem) {
             ::view-transition-group(.vt_cAQlRA) {
               color: var(--colors-green-300);
@@ -93,12 +93,6 @@ describe('viewTransition', () => {
             ::view-transition-group(.vt_cAQlRA) {
               animation-duration: 0.01s;
       }
-      }
-        }
-
-        @layer s010-c0-p3000 {
-          .vt_cAQlRA {
-            view-transition-class: vt_cAQlRA;
       }
         }
       }"

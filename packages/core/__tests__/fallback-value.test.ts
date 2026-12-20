@@ -63,9 +63,9 @@ describe('fallback values', () => {
   test('emits one declaration per candidate, least-preferred first', () => {
     expect(css({ height: 'fallback(calc(100dvh - 100px), calc(100vh - 100px))' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p4000;
+        @layer u0;
 
-        @layer s010-c0-p4000 {
+        @layer u0 {
           ._97NnCm\\:h_fallback\\(calc\\(100dvh_-_100px\\)\\,_calc\\(100vh_-_100px\\)\\) {
             height: calc(100vh - 100px);
             height: calc(100dvh - 100px);
@@ -78,9 +78,9 @@ describe('fallback values', () => {
   test('supports more than two candidates', () => {
     expect(css({ cursor: 'fallback(-webkit-grab, grab, move)' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._SlOY66\\:cursor_fallback\\(-webkit-grab\\,_grab\\,_move\\) {
             cursor: move;
             cursor: grab;
@@ -94,9 +94,9 @@ describe('fallback values', () => {
   test('resolves tokens inside each candidate', () => {
     expect(css({ color: 'fallback(red.300, red)' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Btm_AK\\:c_fallback\\(red\\.300\\,_red\\) {
             color: red;
             color: var(--colors-red-300);
@@ -109,9 +109,9 @@ describe('fallback values', () => {
   test('resolves the arbitrary-value escape hatch inside each candidate', () => {
     expect(css({ width: 'fallback([stretch], [100%])' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p4000;
+        @layer u0;
 
-        @layer s010-c0-p4000 {
+        @layer u0 {
           ._RO16FJ\\:w_fallback\\(\\[stretch\\]\\,_\\[100\\%\\]\\) {
             width: 100%;
             width: stretch;
@@ -124,9 +124,9 @@ describe('fallback values', () => {
   test('expands shorthands and multi-declaration utilities per candidate', () => {
     expect(css({ paddingX: 'fallback(4, 2)' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p2000;
+        @layer u0;
 
-        @layer s010-c0-p2000 {
+        @layer u0 {
           ._pPyFaQ\\:px_fallback\\(4\\,_2\\) {
             padding-inline: var(--spacing-2);
             padding-inline: var(--spacing-4);
@@ -139,9 +139,9 @@ describe('fallback values', () => {
   test('collapses candidates that resolve to the same declaration', () => {
     expect(css({ height: 'fallback(100px, 100px)' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p4000;
+        @layer u0;
 
-        @layer s010-c0-p4000 {
+        @layer u0 {
           ._97NnCm\\:h_fallback\\(100px\\,_100px\\) {
             height: 100px;
       }
@@ -153,9 +153,9 @@ describe('fallback values', () => {
   test('works under conditions', () => {
     expect(css({ _hover: { height: 'fallback(100dvh, 100vh)' } })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s020-c0-p4000;
+        @layer u0;
 
-        @layer s020-c0-p4000 {
+        @layer u0 {
           ._yVKB9k\\:hover\\:h_fallback\\(100dvh\\,_100vh\\):is(:hover, [data-hover]) {
             height: 100vh;
             height: 100dvh;
@@ -168,9 +168,9 @@ describe('fallback values', () => {
   test('works inside at-rules', () => {
     expect(css({ md: { height: 'fallback(100dvh, 100vh)' } })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p4000;
+        @layer u0;
 
-        @layer s010-c0-p4000 {
+        @layer u0 {
           @media (width >= 48rem) {
             ._0lQrcO\\:md\\:h_fallback\\(100dvh\\,_100vh\\) {
               height: 100vh;
@@ -185,9 +185,9 @@ describe('fallback values', () => {
   test('a single candidate emits a single declaration', () => {
     expect(css({ height: 'fallback(100dvh)' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p4000;
+        @layer u0;
 
-        @layer s010-c0-p4000 {
+        @layer u0 {
           ._97NnCm\\:h_fallback\\(100dvh\\) {
             height: 100dvh;
       }
@@ -202,9 +202,9 @@ describe('fallback values', () => {
     // the browser that fell back — the variable and the property would disagree.
     expect(css({ transitionProperty: 'fallback([color, background-color], all)' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._348YDv\\:trs-prop_fallback\\(\\[color\\,_background-color\\]\\,_all\\) {
             --transition-prop: color, background-color;
             transition-property: color, background-color;
@@ -221,9 +221,9 @@ describe('fallback values', () => {
 
     expect(css({ myNum: 'fallback(4, 8)' } as SystemStyleObject, config)).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._-CD_3b\\:myNum_fallback\\(4\\,_8\\) {
             margin-top: 8px;
             margin-top: 4px;
@@ -240,9 +240,9 @@ describe('fallback values', () => {
   test('strips a NUL arriving in an author value', () => {
     expect(css({ height: '100px\u0000200px' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p4000;
+        @layer u0;
 
-        @layer s010-c0-p4000 {
+        @layer u0 {
           ._97NnCm\\:h_100px200px {
             height: 100px200px;
       }
@@ -264,9 +264,9 @@ describe('fallback values', () => {
 
     expect(css({ myFont: 'Inter' } as SystemStyleObject, config)).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._RVue4I\\:myFont_Inter {
             font-family: Inter,sans-serif;
       }
@@ -275,9 +275,9 @@ describe('fallback values', () => {
     `)
     expect(css({ myFont: 'fallback(Inter, Arial)' } as SystemStyleObject, config)).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._RVue4I\\:myFont_fallback\\(Inter\\,_Arial\\) {
             font-family: Arial,sans-serif;
             font-family: Inter,sans-serif;
@@ -302,9 +302,9 @@ describe('fallback values', () => {
     // the fallback path mutated would leak the extra candidate into it.
     expect(processor.css({ myFont: 'multi' } as SystemStyleObject).toCss()).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._RVue4I\\:myFont_fallback\\(Inter\\,_multi\\) {
             font-family: multi,sans-serif;
             font-family: Inter,sans-serif;
@@ -323,9 +323,9 @@ describe('fallback values', () => {
     // per-property cascade to build. The preferred candidate is used on its own.
     expect(css({ lineClamp: 'fallback(none, 3)' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p4000;
+        @layer u0;
 
-        @layer s010-c0-p4000 {
+        @layer u0 {
           ._phSH-Q\\:lc_fallback\\(none\\,_3\\) {
             -webkit-line-clamp: unset;
       }
@@ -337,9 +337,9 @@ describe('fallback values', () => {
   test('declines to stack candidates that expand to a nested rule', () => {
     expect(css({ divideX: 'fallback(2px, 1px)' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s030-c0-p3000;
+        @layer u0;
 
-        @layer s030-c0-p3000 {
+        @layer u0 {
           ._Cua0ov\\:dvd-x_fallback\\(2px\\,_1px\\) > :not([hidden]) ~ :not([hidden]) {
             border-inline-start-width: 2px;
             border-inline-end-width: 0px;
@@ -352,9 +352,9 @@ describe('fallback values', () => {
   test('drops a malformed call instead of emitting invalid CSS', () => {
     expect(css({ color: 'red', height: 'fallback(100dvh, 100vh', display: 'flex' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Btm_AK\\:c_red {
             color: red;
       }
@@ -1033,9 +1033,9 @@ describe('fallback values', () => {
   test('works with hashed class names', () => {
     expect(css({ height: 'fallback(100dvh, 100vh)' }, { hash: true } as Config)).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p4000;
+        @layer u0;
 
-        @layer s010-c0-p4000 {
+        @layer u0 {
           ._97NnCm\\:hLzET {
             height: 100vh;
             height: 100dvh;
@@ -1048,9 +1048,9 @@ describe('fallback values', () => {
   test('leaves a value that merely contains the call alone', () => {
     expect(css({ border: '1px solid fallback(red, blue)' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._Ucco6y\\:bd_1px_solid_fallback\\(red\\,_blue\\) {
             border: 1px solid fallback(red, blue);
       }

@@ -431,6 +431,7 @@ export class Stylesheet {
        * spelling.
        */
       const root = this.context.layers.insert({ compact: Boolean(minify) }).clone()
+      this.context.layers.joinUtilityBlocks(root)
 
       breakpoints.expandScreenAtRule(root)
 

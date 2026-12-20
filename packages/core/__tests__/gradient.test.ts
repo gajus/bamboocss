@@ -27,9 +27,9 @@ describe('gradient utilities', () => {
           "_tMsygv\\:bg-grad_primary",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._tMsygv\\:bg-grad_primary {
             background-image: var(--gradients-primary);
       }
@@ -46,9 +46,9 @@ describe('gradient utilities', () => {
           "_tMsygv\\:bg-grad_to-r",
         ],
         "css": "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._tMsygv\\:bg-grad_to-r {
             --gradient-stops: var(--gradient-via-stops, var(--gradient-position), var(--gradient-from) var(--gradient-from-position, ), var(--gradient-to) var(--gradient-to-position, ));
             --gradient-position: to right;
@@ -68,9 +68,9 @@ describe('gradient utilities', () => {
             "_tMsygv\\:bg-grad_linear-gradient\\(token\\(colors\\.red\\.200\\)\\,_token\\(colors\\.blue\\.300\\)\\)",
           ],
           "css": "@layer utilities {
-          @layer s010-c0-p3000;
+          @layer u0;
 
-          @layer s010-c0-p3000 {
+          @layer u0 {
             ._tMsygv\\:bg-grad_linear-gradient\\(token\\(colors\\.red\\.200\\)\\,_token\\(colors\\.blue\\.300\\)\\) {
               background-image: linear-gradient(var(--colors-red-200), var(--colors-blue-300));
         }
@@ -88,9 +88,9 @@ describe('gradient utilities', () => {
             "_PWugOE\\:txt-grad_linear-gradient\\(token\\(colors\\.red\\.200\\)\\,_token\\(colors\\.blue\\.300\\)\\)",
           ],
           "css": "@layer utilities {
-          @layer s010-c0-p3000;
+          @layer u0;
 
-          @layer s010-c0-p3000 {
+          @layer u0 {
             ._PWugOE\\:txt-grad_linear-gradient\\(token\\(colors\\.red\\.200\\)\\,_token\\(colors\\.blue\\.300\\)\\) {
               background-image: linear-gradient(var(--colors-red-200), var(--colors-blue-300));
               -webkit-background-clip: text;

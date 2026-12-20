@@ -29,9 +29,9 @@ describe('preset patterns', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Fg8Gj5\\:d_flex {
             display: flex;
       }
@@ -67,15 +67,13 @@ describe('preset patterns', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p2000, s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p2000 {
+        @layer u0 {
           ._cM4iKr\\:flex_1 {
             flex: 1 1 0%;
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._a9lftO\\:as_stretch {
             align-self: stretch;
       }
@@ -103,15 +101,13 @@ describe('preset patterns', () => {
     const result = parseAndExtract(code)
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p2000, s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p2000 {
+        @layer u0 {
           ._cM4iKr\\:flex_0_0_var\\(--spacing-4\\) {
             flex: 0 0 var(--spacing-4);
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._a9lftO\\:as_stretch {
             align-self: stretch;
       }
@@ -139,15 +135,13 @@ describe('preset patterns', () => {
     const result = parseAndExtract(code)
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p2000, s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p2000 {
+        @layer u0 {
           ._cM4iKr\\:flex_0_0_40px {
             flex: 0 0 40px;
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._a9lftO\\:as_stretch {
             align-self: stretch;
       }
@@ -197,21 +191,17 @@ describe('preset patterns', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000, s011-c1-p1000, s011-c1-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._PHAS7x\\:pos_relative {
             position: relative;
       }
-        }
 
-        @layer s011-c1-p1000 {
           ._LAfdp8\\:before\\:inset_0::before {
             inset: 0rem;
       }
-        }
 
-        @layer s011-c1-p3000 {
           ._vya0vI\\:before\\:content_\\"\\"::before {
             content: "";
       }
@@ -255,9 +245,9 @@ describe('preset patterns', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Fg8Gj5\\:d_inline-flex {
             display: inline-flex;
       }
@@ -325,15 +315,13 @@ describe('preset patterns', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p2000, s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p2000 {
+        @layer u0 {
           ._uetrIO\\:gap_8px {
             gap: 8px;
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._Fg8Gj5\\:d_grid {
             display: grid;
       }
@@ -397,9 +385,9 @@ describe('preset patterns', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p2000, s010-c0-p3000, s010-c0-p4000, s010-c1-p2000, s010-c2-p2000;
+        @layer u0, u1, u2;
 
-        @layer s010-c0-p2000 {
+        @layer u0 {
           ._0QmaUN\\:mx_auto {
             margin-inline: auto;
       }
@@ -407,21 +395,17 @@ describe('preset patterns', () => {
           ._pPyFaQ\\:px_4 {
             padding-inline: var(--spacing-4);
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._PHAS7x\\:pos_relative {
             position: relative;
       }
-        }
 
-        @layer s010-c0-p4000 {
           ._29n7j_\\:max-w_8xl {
             max-width: var(--sizes-8xl);
       }
         }
 
-        @layer s010-c1-p2000 {
+        @layer u1 {
           @media (width >= 48rem) {
             ._Db4OAM\\:md\\:px_6 {
               padding-inline: var(--spacing-6);
@@ -429,7 +413,7 @@ describe('preset patterns', () => {
       }
         }
 
-        @layer s010-c2-p2000 {
+        @layer u2 {
           @media (width >= 64rem) {
             ._Tuifi1\\:lg\\:px_8 {
               padding-inline: var(--spacing-8);
@@ -467,9 +451,9 @@ describe('preset patterns', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Fg8Gj5\\:d_flex {
             display: flex;
       }
@@ -540,27 +524,51 @@ describe('preset patterns', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000, s010-c1-p1000, s010-c1-p2000, s010-c1-p3000, s010-c1-p4000, s011-c2-p3000, s011-c3-p3000, s011-c2-p4000;
+        @layer u0, u1;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._PHAS7x\\:pos_relative {
             position: relative;
       }
-        }
 
-        @layer s010-c1-p1000 {
           ._hmTE0v\\:\\[\\&\\>\\*\\]\\:inset_0>* {
             inset: 0rem;
       }
-        }
 
-        @layer s010-c1-p2000 {
           ._zrZbCi\\:\\[\\&\\>\\*\\]\\:ov_hidden>* {
             overflow: hidden;
       }
+
+          ._EjoHtw\\:\\[\\&\\>\\*\\]\\:w_100\\%>* {
+            width: 100%;
+      }
+
+          ._kZCYb_\\:\\[\\&\\>\\*\\]\\:h_100\\%>* {
+            height: 100%;
+      }
+
+          ._vya0vI\\:before\\:content_\\"\\"::before {
+            content: "";
+      }
+
+          ._qGXZ6L\\:before\\:d_block::before {
+            display: block;
+      }
+
+          ._nwhM1X\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>img,._nwhM1X\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>video {
+            object-fit: cover;
+      }
+
+          ._LlFmNu\\:before\\:h_0::before {
+            height: 0rem;
+      }
+
+          ._XLvIYN\\:before\\:pb_75\\%::before {
+            padding-bottom: 75%;
+      }
         }
 
-        @layer s010-c1-p3000 {
+        @layer u1 {
           ._3fZ3gc\\:\\[\\&\\>\\*\\]\\:d_flex>* {
             display: flex;
       }
@@ -575,43 +583,6 @@ describe('preset patterns', () => {
 
           ._SGTpQz\\:\\[\\&\\>\\*\\]\\:pos_absolute>* {
             position: absolute;
-      }
-        }
-
-        @layer s010-c1-p4000 {
-          ._EjoHtw\\:\\[\\&\\>\\*\\]\\:w_100\\%>* {
-            width: 100%;
-      }
-
-          ._kZCYb_\\:\\[\\&\\>\\*\\]\\:h_100\\%>* {
-            height: 100%;
-      }
-        }
-
-        @layer s011-c2-p3000 {
-          ._vya0vI\\:before\\:content_\\"\\"::before {
-            content: "";
-      }
-
-          ._qGXZ6L\\:before\\:d_block::before {
-            display: block;
-      }
-        }
-
-        @layer s011-c3-p3000 {
-
-          ._nwhM1X\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>img,._nwhM1X\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>video {
-            object-fit: cover;
-      }
-        }
-
-        @layer s011-c2-p4000 {
-          ._LlFmNu\\:before\\:h_0::before {
-            height: 0rem;
-      }
-
-          ._XLvIYN\\:before\\:pb_75\\%::before {
-            padding-bottom: 75%;
       }
         }
       }"
@@ -666,9 +637,9 @@ describe('preset patterns', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p2000, s010-c0-p3000, s010-c1-p2000, s010-c1-p3000, s010-c2-p2000, s010-c2-p3000;
+        @layer u0, u1, u2;
 
-        @layer s010-c0-p2000 {
+        @layer u0 {
           ._uetrIO\\:gap_8px {
             gap: 8px;
       }
@@ -676,9 +647,7 @@ describe('preset patterns', () => {
           ._A_Z_g_\\:grid-c_span_1 {
             grid-column: span 1;
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._Fg8Gj5\\:d_grid {
             display: grid;
       }
@@ -688,32 +657,22 @@ describe('preset patterns', () => {
       }
         }
 
-        @layer s010-c1-p2000 {
+        @layer u1 {
           @media (width >= 40rem) {
             ._QbRvO4\\:sm\\:grid-c_span_2 {
               grid-column: span 2;
       }
-      }
-        }
-
-        @layer s010-c1-p3000 {
-          @media (width >= 40rem) {
             ._wKXwmU\\:sm\\:grid-tc_repeat\\(3\\,_minmax\\(0\\,_1fr\\)\\) {
               grid-template-columns: repeat(3, minmax(0, 1fr));
       }
       }
         }
 
-        @layer s010-c2-p2000 {
+        @layer u2 {
           @media (width >= 48rem) {
             ._Wzvt00\\:md\\:grid-c_span_3 {
               grid-column: span 3;
       }
-      }
-        }
-
-        @layer s010-c2-p3000 {
-          @media (width >= 48rem) {
             ._xbfc_-\\:md\\:grid-tc_repeat\\(4\\,_minmax\\(0\\,_1fr\\)\\) {
               grid-template-columns: repeat(4, minmax(0, 1fr));
       }
@@ -741,45 +700,21 @@ describe('staticCss', () => {
 
     expect(css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000, s010-c1-p1000, s010-c1-p2000, s010-c1-p3000, s010-c1-p4000, s011-c2-p3000, s011-c3-p3000, s011-c2-p4000;
+        @layer u0, u1;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._PHAS7x\\:pos_relative {
             position: relative;
       }
-        }
 
-        @layer s010-c1-p1000 {
           ._hmTE0v\\:\\[\\&\\>\\*\\]\\:inset_0>* {
             inset: 0rem;
       }
-        }
 
-        @layer s010-c1-p2000 {
           ._zrZbCi\\:\\[\\&\\>\\*\\]\\:ov_hidden>* {
             overflow: hidden;
       }
-        }
 
-        @layer s010-c1-p3000 {
-          ._3fZ3gc\\:\\[\\&\\>\\*\\]\\:d_flex>* {
-            display: flex;
-      }
-
-          .__FKBGf\\:\\[\\&\\>\\*\\]\\:jc_center>* {
-            justify-content: center;
-      }
-
-          ._o2G1EI\\:\\[\\&\\>\\*\\]\\:ai_center>* {
-            align-items: center;
-      }
-
-          ._SGTpQz\\:\\[\\&\\>\\*\\]\\:pos_absolute>* {
-            position: absolute;
-      }
-        }
-
-        @layer s010-c1-p4000 {
           ._EjoHtw\\:\\[\\&\\>\\*\\]\\:w_100\\%>* {
             width: 100%;
       }
@@ -787,9 +722,7 @@ describe('staticCss', () => {
           ._kZCYb_\\:\\[\\&\\>\\*\\]\\:h_100\\%>* {
             height: 100%;
       }
-        }
 
-        @layer s011-c2-p3000 {
           ._vya0vI\\:before\\:content_\\"\\"::before {
             content: "";
       }
@@ -797,16 +730,11 @@ describe('staticCss', () => {
           ._qGXZ6L\\:before\\:d_block::before {
             display: block;
       }
-        }
-
-        @layer s011-c3-p3000 {
 
           ._nwhM1X\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>img,._nwhM1X\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>video {
             object-fit: cover;
       }
-        }
 
-        @layer s011-c2-p4000 {
           ._LlFmNu\\:before\\:h_0::before {
             height: 0rem;
       }
@@ -821,6 +749,24 @@ describe('staticCss', () => {
 
           ._XLvIYN\\:before\\:pb_100\\%::before {
             padding-bottom: 100%;
+      }
+        }
+
+        @layer u1 {
+          ._3fZ3gc\\:\\[\\&\\>\\*\\]\\:d_flex>* {
+            display: flex;
+      }
+
+          .__FKBGf\\:\\[\\&\\>\\*\\]\\:jc_center>* {
+            justify-content: center;
+      }
+
+          ._o2G1EI\\:\\[\\&\\>\\*\\]\\:ai_center>* {
+            align-items: center;
+      }
+
+          ._SGTpQz\\:\\[\\&\\>\\*\\]\\:pos_absolute>* {
+            position: absolute;
       }
         }
       }"
@@ -843,27 +789,51 @@ describe('staticCss', () => {
 
     expect(css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000, s010-c1-p1000, s010-c1-p2000, s010-c1-p3000, s010-c1-p4000, s010-c4-p3000, s010-c5-p1000, s010-c5-p2000, s010-c5-p3000, s010-c5-p4000, s011-c2-p3000, s011-c3-p3000, s011-c2-p4000, s011-c6-p3000, s011-c7-p3000, s011-c6-p4000;
+        @layer u0, u1, u2, u3;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._PHAS7x\\:pos_relative {
             position: relative;
       }
-        }
 
-        @layer s010-c1-p1000 {
           ._hmTE0v\\:\\[\\&\\>\\*\\]\\:inset_0>* {
             inset: 0rem;
       }
-        }
 
-        @layer s010-c1-p2000 {
           ._zrZbCi\\:\\[\\&\\>\\*\\]\\:ov_hidden>* {
             overflow: hidden;
       }
+
+          ._EjoHtw\\:\\[\\&\\>\\*\\]\\:w_100\\%>* {
+            width: 100%;
+      }
+
+          ._kZCYb_\\:\\[\\&\\>\\*\\]\\:h_100\\%>* {
+            height: 100%;
+      }
+
+          ._vya0vI\\:before\\:content_\\"\\"::before {
+            content: "";
+      }
+
+          ._qGXZ6L\\:before\\:d_block::before {
+            display: block;
+      }
+
+          ._nwhM1X\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>img,._nwhM1X\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>video {
+            object-fit: cover;
+      }
+
+          ._LlFmNu\\:before\\:h_0::before {
+            height: 0rem;
+      }
+
+          ._XLvIYN\\:before\\:pb_400\\%::before {
+            padding-bottom: 400%;
+      }
         }
 
-        @layer s010-c1-p3000 {
+        @layer u1 {
           ._3fZ3gc\\:\\[\\&\\>\\*\\]\\:d_flex>* {
             display: flex;
       }
@@ -879,19 +849,39 @@ describe('staticCss', () => {
           ._SGTpQz\\:\\[\\&\\>\\*\\]\\:pos_absolute>* {
             position: absolute;
       }
+
+          @media (width >= 48rem) {
+            ._k-kWTu\\:md\\:\\[\\&\\>\\*\\]\\:inset_0>* {
+              inset: 0rem;
+      }
+            ._p6WVVL\\:md\\:\\[\\&\\>\\*\\]\\:ov_hidden>* {
+              overflow: hidden;
+      }
+            ._ua3rr9\\:md\\:\\[\\&\\>\\*\\]\\:w_100\\%>* {
+              width: 100%;
+      }
+            ._EuT1Bs\\:md\\:\\[\\&\\>\\*\\]\\:h_100\\%>* {
+              height: 100%;
+      }
+            ._hSnCzV\\:md\\:before\\:content_\\"\\"::before {
+              content: "";
+      }
+            ._vusJpS\\:md\\:before\\:d_block::before {
+              display: block;
+      }
+            ._UcZw4h\\:md\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>img,._UcZw4h\\:md\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>video {
+              object-fit: cover;
+      }
+            ._OEc4P_\\:md\\:before\\:h_0::before {
+              height: 0rem;
+      }
+            ._h64Bfy\\:md\\:before\\:pb_400\\%::before {
+              padding-bottom: 400%;
+      }
+      }
         }
 
-        @layer s010-c1-p4000 {
-          ._EjoHtw\\:\\[\\&\\>\\*\\]\\:w_100\\%>* {
-            width: 100%;
-      }
-
-          ._kZCYb_\\:\\[\\&\\>\\*\\]\\:h_100\\%>* {
-            height: 100%;
-      }
-        }
-
-        @layer s010-c4-p3000 {
+        @layer u2 {
           @media (width >= 48rem) {
             ._q3xf4A\\:md\\:pos_relative {
               position: relative;
@@ -899,23 +889,7 @@ describe('staticCss', () => {
       }
         }
 
-        @layer s010-c5-p1000 {
-          @media (width >= 48rem) {
-            ._k-kWTu\\:md\\:\\[\\&\\>\\*\\]\\:inset_0>* {
-              inset: 0rem;
-      }
-      }
-        }
-
-        @layer s010-c5-p2000 {
-          @media (width >= 48rem) {
-            ._p6WVVL\\:md\\:\\[\\&\\>\\*\\]\\:ov_hidden>* {
-              overflow: hidden;
-      }
-      }
-        }
-
-        @layer s010-c5-p3000 {
+        @layer u3 {
           @media (width >= 48rem) {
             ._Dg_3Th\\:md\\:\\[\\&\\>\\*\\]\\:d_flex>* {
               display: flex;
@@ -928,74 +902,6 @@ describe('staticCss', () => {
       }
             ._WqiaCC\\:md\\:\\[\\&\\>\\*\\]\\:pos_absolute>* {
               position: absolute;
-      }
-      }
-        }
-
-        @layer s010-c5-p4000 {
-          @media (width >= 48rem) {
-            ._ua3rr9\\:md\\:\\[\\&\\>\\*\\]\\:w_100\\%>* {
-              width: 100%;
-      }
-            ._EuT1Bs\\:md\\:\\[\\&\\>\\*\\]\\:h_100\\%>* {
-              height: 100%;
-      }
-      }
-        }
-
-        @layer s011-c2-p3000 {
-          ._vya0vI\\:before\\:content_\\"\\"::before {
-            content: "";
-      }
-
-          ._qGXZ6L\\:before\\:d_block::before {
-            display: block;
-      }
-        }
-
-        @layer s011-c3-p3000 {
-
-          ._nwhM1X\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>img,._nwhM1X\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>video {
-            object-fit: cover;
-      }
-        }
-
-        @layer s011-c2-p4000 {
-          ._LlFmNu\\:before\\:h_0::before {
-            height: 0rem;
-      }
-
-          ._XLvIYN\\:before\\:pb_400\\%::before {
-            padding-bottom: 400%;
-      }
-        }
-
-        @layer s011-c6-p3000 {
-          @media (width >= 48rem) {
-            ._hSnCzV\\:md\\:before\\:content_\\"\\"::before {
-              content: "";
-      }
-            ._vusJpS\\:md\\:before\\:d_block::before {
-              display: block;
-      }
-      }
-        }
-
-        @layer s011-c7-p3000 {
-          @media (width >= 48rem) {
-            ._UcZw4h\\:md\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>img,._UcZw4h\\:md\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>video {
-              object-fit: cover;
-      }
-      }
-        }
-
-        @layer s011-c6-p4000 {
-          @media (width >= 48rem) {
-            ._OEc4P_\\:md\\:before\\:h_0::before {
-              height: 0rem;
-      }
-            ._h64Bfy\\:md\\:before\\:pb_400\\%::before {
-              padding-bottom: 400%;
       }
       }
         }
@@ -1019,9 +925,9 @@ describe('staticCss', () => {
 
     expect(css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p2000, s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p2000 {
+        @layer u0 {
           ._cM4iKr\\:flex_0_0_var\\(--spacing-2\\) {
             flex: 0 0 var(--spacing-2);
       }
@@ -1033,9 +939,7 @@ describe('staticCss', () => {
           ._cM4iKr\\:flex_0_0_var\\(--spacing-6\\) {
             flex: 0 0 var(--spacing-6);
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._a9lftO\\:as_stretch {
             align-self: stretch;
       }
@@ -1064,15 +968,13 @@ describe('staticCss', () => {
 
     expect(css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p2000, s010-c0-p3000, s010-c0-p4000;
+        @layer u0;
 
-        @layer s010-c0-p2000 {
+        @layer u0 {
           ._cM4iKr\\:flex_0_0_auto {
             flex: 0 0 auto;
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._Fg8Gj5\\:d_flex {
             display: flex;
       }
@@ -1084,9 +986,7 @@ describe('staticCss', () => {
           ._syDQuH\\:jc_center {
             justify-content: center;
       }
-        }
 
-        @layer s010-c0-p4000 {
           ._RO16FJ\\:w_sm {
             width: var(--sizes-sm);
       }
@@ -1131,9 +1031,9 @@ describe('staticCss', () => {
 
     expect(css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p1, s010-c0-p2000;
+        @layer u0;
 
-        @layer s010-c0-p1 {
+        @layer u0 {
           ._Mg_8tV\\:--bleed-x_var\\(--spacing-0\\) {
             --bleed-x: var(--spacing-0);
       }
@@ -1433,9 +1333,7 @@ describe('staticCss', () => {
           ._Mg_8tV\\:--bleed-x_calc\\(var\\(--spacing-gutter\\)_\\*_-1\\) {
             --bleed-x: calc(var(--spacing-gutter) * -1);
       }
-        }
 
-        @layer s010-c0-p2000 {
           ._0QmaUN\\:mx_calc\\(var\\(--bleed-x\\,_0\\)_\\*_-1\\) {
             margin-inline: calc(var(--bleed-x, 0) * -1);
       }
@@ -1464,9 +1362,9 @@ describe('staticCss', () => {
 
     expect(css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p1, s010-c0-p3000, s010-c0-p4000;
+        @layer u0;
 
-        @layer s010-c0-p1 {
+        @layer u0 {
           ._XPmwuw\\:--thickness_1px {
             --thickness: 1px;
       }
@@ -1702,9 +1600,7 @@ describe('staticCss', () => {
           ._XPmwuw\\:--thickness_breakpoint-2xl {
             --thickness: breakpoint-2xl;
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._iDqfKY\\:bd-be-w_var\\(--thickness\\) {
             border-block-end-width: var(--thickness);
       }
@@ -1712,9 +1608,7 @@ describe('staticCss', () => {
           ._amUV18\\:bd-e-w_var\\(--thickness\\) {
             border-inline-end-width: var(--thickness);
       }
-        }
 
-        @layer s010-c0-p4000 {
           ._RO16FJ\\:w_100\\% {
             width: 100%;
       }
@@ -1743,9 +1637,9 @@ describe('staticCss', () => {
 
     expect(css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Fg8Gj5\\:d_inline-flex {
             display: inline-flex;
       }

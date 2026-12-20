@@ -6037,7 +6037,8 @@ describe('a project with no generated output yet', () => {
  * where Vite's plumbing reads it: the manifest lists it under the chunk, and the preload helper
  * fetches it before the chunk runs. An atom two routes share, or one the entry reaches, stays
  * in the entry sheet, so nothing is downloaded twice. Precedence is unaffected because it lives
- * in the cascade layers and sublayers, and every chunk sheet repeats the order of both.
+ * in the cascade layers and the layers inside the utilities, and every chunk sheet repeats the order
+ * of both.
  */
 describe.sequential('per-route stylesheets', () => {
   const html = join(cwd, '__split-index.html')
@@ -6142,11 +6143,11 @@ describe.sequential('per-route stylesheets', () => {
     expect(sheets, 'the entry sheet and one per route').toHaveLength(3)
 
     const cssA = source(sheetA!)
-    expect(cssA, 'its conditional atom too, under its sublayer and selector').toContain('811.2px')
+    expect(cssA, 'its conditional atom too, under its layer and selector').toContain('811.2px')
     expect(cssA, 'nothing shared').not.toContain('812.2px')
     expect(cssA, 'no sentinel: it is not a sheet the late pass should prune again').not.toContain('--made-with-bamboo')
-    expect(cssA, 'the layer order, then the sublayer order, come first').toMatch(
-      /^\s*@layer reset,base,tokens,utilities;\s*@layer utilities\s*\{\s*@layer s\d+-c\d+-p\d+(?:\s*,\s*s\d+-c\d+-p\d+)*\s*;/,
+    expect(cssA, 'the layer order, then the order of the layers inside the utilities, come first').toMatch(
+      /^\s*@layer reset,base,tokens,utilities;\s*@layer utilities\s*\{\s*@layer u\d+(?:\s*,\s*u\d+)*\s*;/,
     )
     const cssB = source(sheetB!)
     expect(cssB, 'a breakpoint atom keeps its query').toMatch(/@media[^{]*\{[^}]*813\.3px/)
@@ -6196,7 +6197,7 @@ describe.sequential('per-route stylesheets', () => {
     assertSplit(await buildSplit(buildVite8 as unknown as typeof build))
   }, 60_000)
 
-  // Vite 8 minifies CSS with LightningCSS by default, which removes the sublayer order statement
+  // Vite 8 minifies CSS with LightningCSS by default, which removes the utilities' order statement
   // before Bamboo splits the sheet. Every split ran unminified above, so none saw that.
   test('Vite 8 keeps breakpoint order across route sheets under its default minifier', async () => {
     assertSplit(await buildSplit(buildVite8 as unknown as typeof build, {}))
@@ -6632,11 +6633,18 @@ describe.sequential('composed mixins', () => {
     // What no output names is pruned: the base colour the variant replaced.
     expect(css).not.toContain('.c_green')
 
-    // Alone under a selector, a mixin is written out too: its declaration ranks in the selector's
-    // specificity sublayer, over the selected element's own utilities, where its class sat in
+    // Alone under a selector, a mixin is written out too: its declaration ranks with the selector's
+    // specificity among the utilities, over the selected element's own, where its class sat in
     // `compositions` and lost to every one of them.
     expect(js.match(/field\.className = "([^"]*)"/)?.[1]).toBe('[&_input]:fs_14px')
-    expect(css).toMatch(/@layer s011-c\d+-p3000\s*\{\s*\.\\\[\\&_input\\\]\\:fs_14px input\s*\{\s*font-size:\s*14px/)
+    const field = css.search(/\.\\\[\\&_input\\\]\\:fs_14px input\s*\{\s*font-size:\s*14px/)
+    expect(field).toBeGreaterThan(-1)
+    expect(
+      css
+        .slice(0, field)
+        .match(/@layer [\w-]+\s*\{/g)
+        ?.at(-1),
+    ).toMatch(/^@layer u\d+/)
     // So is one with the selector in it: the same declaration, the same atom.
     expect(js.match(/form\.className = "([^"]*)"/)?.[1]).toBe('[&_input]:fs_14px')
 

@@ -93,33 +93,13 @@ describe('config.importMap', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p1000, s010-c0-p2000, s010-c0-p3000, s010-c0-p4000, s010-c1-p3000, s010-c2-p2000, s010-c3-p2000, s010-c4-p3000, s010-c4-p4000;
+        @layer u0, u1, u2, u3;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._0OoTQY\\:m_auto {
             margin: auto;
       }
-        }
 
-        @layer s010-c0-p2000 {
-          ._0QmaUN\\:mx_auto {
-            margin-inline: auto;
-      }
-
-          ._pPyFaQ\\:px_4 {
-            padding-inline: var(--spacing-4);
-      }
-
-          ._cM4iKr\\:flex_2 {
-            flex: 2;
-      }
-
-          ._cM4iKr\\:flex_1 {
-            flex: 1 1 0%;
-      }
-        }
-
-        @layer s010-c0-p3000 {
           ._PHAS7x\\:pos_relative {
             position: relative;
       }
@@ -135,9 +115,7 @@ describe('config.importMap', () => {
           ._AoNTSX\\:flex-d_column {
             flex-direction: column;
       }
-        }
 
-        @layer s010-c0-p4000 {
           ._29n7j_\\:max-w_8xl {
             max-width: var(--sizes-8xl);
       }
@@ -147,31 +125,46 @@ describe('config.importMap', () => {
       }
         }
 
-        @layer s010-c1-p3000 {
+        @layer u1 {
+          ._0QmaUN\\:mx_auto {
+            margin-inline: auto;
+      }
+
+          ._pPyFaQ\\:px_4 {
+            padding-inline: var(--spacing-4);
+      }
+
+          ._cM4iKr\\:flex_2 {
+            flex: 2;
+      }
+
+          ._cM4iKr\\:flex_1 {
+            flex: 1 1 0%;
+      }
+
           @media (width >= 40rem) {
             ._deqOyw\\:sm\\:flex-d_row {
               flex-direction: row;
       }
       }
+
+          @media print {
+            ._DrVVJo\\:print\\:w_210mm {
+              width: 210mm;
+      }
+            ._Qa01X-\\:print\\:h_297mm {
+              height: 297mm;
+      }
+      }
         }
 
-        @layer s010-c2-p2000 {
+        @layer u2 {
           @media (width >= 48rem) {
             ._Db4OAM\\:md\\:px_6 {
               padding-inline: var(--spacing-6);
       }
       }
-        }
 
-        @layer s010-c3-p2000 {
-          @media (width >= 64rem) {
-            ._Tuifi1\\:lg\\:px_8 {
-              padding-inline: var(--spacing-8);
-      }
-      }
-        }
-
-        @layer s010-c4-p3000 {
           @media print {
             ._qDcXZF\\:print\\:flex-d_row {
               flex-direction: row;
@@ -179,13 +172,10 @@ describe('config.importMap', () => {
       }
         }
 
-        @layer s010-c4-p4000 {
-          @media print {
-            ._DrVVJo\\:print\\:w_210mm {
-              width: 210mm;
-      }
-            ._Qa01X-\\:print\\:h_297mm {
-              height: 297mm;
+        @layer u3 {
+          @media (width >= 64rem) {
+            ._Tuifi1\\:lg\\:px_8 {
+              padding-inline: var(--spacing-8);
       }
       }
         }
@@ -279,9 +269,9 @@ describe('config.importMap', () => {
       }
 
       @layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Btm_AK\\:c_red {
             color: red;
       }

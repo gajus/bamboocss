@@ -27,15 +27,13 @@ describe('extract namespace', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000, s010-c0-p4000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Fg8Gj5\\:d_flex {
             display: flex;
       }
-        }
 
-        @layer s010-c0-p4000 {
           ._pFxUbJ\\:mt_40px {
             margin-top: 40px;
       }
@@ -135,9 +133,9 @@ describe('extract namespace', () => {
       }
 
       @layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Btm_AK\\:c_red {
             color: red;
       }

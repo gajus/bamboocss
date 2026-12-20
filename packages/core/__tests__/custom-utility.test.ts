@@ -1,9 +1,9 @@
 import { createGeneratorContext, fixturePreset, withoutMergeCodes } from '@bamboocss/fixture'
 import type { Dict } from '@bamboocss/types'
-import postcss from 'postcss'
 import { describe, expect, test } from 'vitest'
 import { cascadeOrder } from './cascade-oracle'
 import { createRuleProcessor } from './fixture'
+import { sameConditions, sublayersOf, sublayerWith } from './sublayer-keys'
 
 describe('custom utility', () => {
   test('shorthand + no className', () => {
@@ -28,9 +28,9 @@ describe('custom utility', () => {
 
     expect(css({ coloredBorder: 'red' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._NUnYvp\\:cb_red {
             border: 1px solid red;
       }
@@ -40,9 +40,9 @@ describe('custom utility', () => {
 
     expect(css({ cb: 'red' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._NUnYvp\\:cb_red {
             border: 1px solid red;
       }
@@ -73,9 +73,9 @@ describe('custom utility', () => {
 
     expect(css({ coloredBorder: 'red' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._NUnYvp\\:cbd_red {
             border: 1px solid red;
       }
@@ -85,9 +85,9 @@ describe('custom utility', () => {
 
     expect(css({ cbd: 'red' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._NUnYvp\\:cbd_red {
             border: 1px solid red;
       }
@@ -97,9 +97,9 @@ describe('custom utility', () => {
 
     expect(css({ cbxxp: 'red' })).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._NUnYvp\\:cbd_red {
             border: 1px solid red;
       }
@@ -190,8 +190,9 @@ describe('a transform writing under a condition', () => {
   })
 
   test('inside a condition the style writes', () => {
+    // One layer holds both rules, as they set nothing in common, and one block both of its rules under the breakpoint.
     expect(css({ md: { hoverStack: true } })).toContain(
-      '@media (width >= 48rem) { .md\\:hs_true:is(:hover, [data-hover]) { display: flex; } }',
+      '@media (width >= 48rem) { .md\\:hs_true { cursor: pointer; } .md\\:hs_true:is(:hover, [data-hover]) { display: flex; } }',
     )
   })
 
@@ -205,8 +206,10 @@ describe('a transform writing under a condition', () => {
   test('a selector within an at-rule, nested', () => {
     const sheet = css({ darkHover: true })
 
-    expect(sheet).toContain('@media (prefers-color-scheme: dark) { .dh_true:hover { color: white; } }')
-    expect(sheet).toContain('@media (prefers-color-scheme: dark) { .dh_true { color: black; } }')
+    // The hover's rule is more specific, so one layer serves both, and one block under the at-rule.
+    expect(sheet).toContain(
+      '@media (prefers-color-scheme: dark) { .dh_true { color: black; } .dh_true:hover { color: white; } }',
+    )
   })
 
   test('merged with the same at-rule written out', () => {
@@ -266,16 +269,6 @@ describe('a condition a transform writes ranks as written in a style', () => {
 
   const sheet = (styles: Dict) => withoutMergeCodes(createRuleProcessor(config).css(styles).toCss())
 
-  /** The condition part of each rule's sublayer, `c1` of `s020-c1-p3000`, by its selector. */
-  const conditionOf = (css: string) => {
-    const found = new Map<string, string>()
-    postcss.parse(css).walkAtRules('layer', (layer) => {
-      if (!layer.nodes || (layer.parent as postcss.AtRule | undefined)?.params !== 'utilities') return
-      layer.walkRules((rule) => void found.set(rule.selector, layer.params.split('-')[1]!))
-    })
-    return found
-  }
-
   test('an at-rule, written by name or spelled out, over a bare declaration', () => {
     for (const utility of ['wideLater', 'wideSpelled']) {
       for (const styles of [
@@ -299,10 +292,12 @@ describe('a condition a transform writes ranks as written in a style', () => {
       [{ touchy: true, _touchy: { bg: 'red' } }, '.th_true:active', '.touchy\\:bg_red:active'],
     ]
     for (const [styles, transformed, written] of cases) {
-      const conditions = conditionOf(sheet(styles))
+      const sublayers = sublayersOf(() => sheet(styles))
+      const [ours, theirs] = [sublayerWith(sublayers, transformed), sublayerWith(sublayers, written)]
 
-      expect(conditions.get(transformed), JSON.stringify(styles)).toBeDefined()
-      expect(conditions.get(transformed), JSON.stringify(styles)).toBe(conditions.get(written))
+      expect(ours, JSON.stringify(styles)).toBeDefined()
+      expect(theirs, JSON.stringify(styles)).toBeDefined()
+      expect(sameConditions(ours!.key.conditions, theirs!.key.conditions), JSON.stringify(styles)).toBe(true)
     }
   })
 })

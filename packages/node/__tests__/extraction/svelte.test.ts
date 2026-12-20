@@ -290,9 +290,9 @@ describe('extract svelte templates', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Btm_AK\\:c_blue\\.400 {
             color: var(--colors-blue-400);
       }

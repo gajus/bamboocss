@@ -142,9 +142,9 @@ describe('static-css', () => {
       }
 
       @layer utilities {
-        @layer s010-c0-p1000, s010-c0-p3000, s010-c3-p1000, s010-c4-p1000, s020-c1-p3000, s020-c2-p3000;
+        @layer u0, u1, u2;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._0OoTQY\\:m_20px {
             margin: 20px;
       }
@@ -164,9 +164,7 @@ describe('static-css', () => {
           ._DJEIKl\\:p_60px {
             padding: 60px;
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._Btm_AK\\:c_red\\.200 {
             color: red.200;
       }
@@ -182,9 +180,42 @@ describe('static-css', () => {
           ._Btm_AK\\:c_colorPalette\\.200 {
             color: var(--colors-color-palette-200);
       }
+
+          [data-theme=light] ._IcPIb3\\:light\\:c_red\\.200,.light ._IcPIb3\\:light\\:c_red\\.200,._IcPIb3\\:light\\:c_red\\.200.light,._IcPIb3\\:light\\:c_red\\.200[data-theme=light] {
+            color: red.200;
+      }
+
+          [data-theme=light] ._IcPIb3\\:light\\:c_blue\\.200,.light ._IcPIb3\\:light\\:c_blue\\.200,._IcPIb3\\:light\\:c_blue\\.200.light,._IcPIb3\\:light\\:c_blue\\.200[data-theme=light] {
+            color: blue.200;
+      }
+
+          [data-theme=light] ._IcPIb3\\:light\\:c_green\\.200,.light ._IcPIb3\\:light\\:c_green\\.200,._IcPIb3\\:light\\:c_green\\.200.light,._IcPIb3\\:light\\:c_green\\.200[data-theme=light] {
+            color: green.200;
+      }
+
+          [data-theme=light] ._IcPIb3\\:light\\:c_colorPalette\\.200,.light ._IcPIb3\\:light\\:c_colorPalette\\.200,._IcPIb3\\:light\\:c_colorPalette\\.200.light,._IcPIb3\\:light\\:c_colorPalette\\.200[data-theme=light] {
+            color: var(--colors-color-palette-200);
+      }
         }
 
-        @layer s010-c3-p1000 {
+        @layer u1 {
+
+          [data-theme=dark] ._gtEApe\\:dark\\:c_red\\.200,.dark ._gtEApe\\:dark\\:c_red\\.200,._gtEApe\\:dark\\:c_red\\.200.dark,._gtEApe\\:dark\\:c_red\\.200[data-theme=dark] {
+            color: red.200;
+      }
+
+          [data-theme=dark] ._gtEApe\\:dark\\:c_blue\\.200,.dark ._gtEApe\\:dark\\:c_blue\\.200,._gtEApe\\:dark\\:c_blue\\.200.dark,._gtEApe\\:dark\\:c_blue\\.200[data-theme=dark] {
+            color: blue.200;
+      }
+
+          [data-theme=dark] ._gtEApe\\:dark\\:c_green\\.200,.dark ._gtEApe\\:dark\\:c_green\\.200,._gtEApe\\:dark\\:c_green\\.200.dark,._gtEApe\\:dark\\:c_green\\.200[data-theme=dark] {
+            color: green.200;
+      }
+
+          [data-theme=dark] ._gtEApe\\:dark\\:c_colorPalette\\.200,.dark ._gtEApe\\:dark\\:c_colorPalette\\.200,._gtEApe\\:dark\\:c_colorPalette\\.200.dark,._gtEApe\\:dark\\:c_colorPalette\\.200[data-theme=dark] {
+            color: var(--colors-color-palette-200);
+      }
+
           @media (width >= 40rem) {
             ._pv27ho\\:sm\\:m_20px {
               margin: 20px;
@@ -204,7 +235,7 @@ describe('static-css', () => {
       }
         }
 
-        @layer s010-c4-p1000 {
+        @layer u2 {
           @media (width >= 48rem) {
             ._ncbIq-\\:md\\:m_20px {
               margin: 20px;
@@ -221,44 +252,6 @@ describe('static-css', () => {
             ._YjCOy4\\:md\\:p_60px {
               padding: 60px;
       }
-      }
-        }
-
-        @layer s020-c1-p3000 {
-
-          [data-theme=light] ._IcPIb3\\:light\\:c_red\\.200,.light ._IcPIb3\\:light\\:c_red\\.200,._IcPIb3\\:light\\:c_red\\.200.light,._IcPIb3\\:light\\:c_red\\.200[data-theme=light] {
-            color: red.200;
-      }
-
-          [data-theme=light] ._IcPIb3\\:light\\:c_blue\\.200,.light ._IcPIb3\\:light\\:c_blue\\.200,._IcPIb3\\:light\\:c_blue\\.200.light,._IcPIb3\\:light\\:c_blue\\.200[data-theme=light] {
-            color: blue.200;
-      }
-
-          [data-theme=light] ._IcPIb3\\:light\\:c_green\\.200,.light ._IcPIb3\\:light\\:c_green\\.200,._IcPIb3\\:light\\:c_green\\.200.light,._IcPIb3\\:light\\:c_green\\.200[data-theme=light] {
-            color: green.200;
-      }
-
-          [data-theme=light] ._IcPIb3\\:light\\:c_colorPalette\\.200,.light ._IcPIb3\\:light\\:c_colorPalette\\.200,._IcPIb3\\:light\\:c_colorPalette\\.200.light,._IcPIb3\\:light\\:c_colorPalette\\.200[data-theme=light] {
-            color: var(--colors-color-palette-200);
-      }
-        }
-
-        @layer s020-c2-p3000 {
-
-          [data-theme=dark] ._gtEApe\\:dark\\:c_red\\.200,.dark ._gtEApe\\:dark\\:c_red\\.200,._gtEApe\\:dark\\:c_red\\.200.dark,._gtEApe\\:dark\\:c_red\\.200[data-theme=dark] {
-            color: red.200;
-      }
-
-          [data-theme=dark] ._gtEApe\\:dark\\:c_blue\\.200,.dark ._gtEApe\\:dark\\:c_blue\\.200,._gtEApe\\:dark\\:c_blue\\.200.dark,._gtEApe\\:dark\\:c_blue\\.200[data-theme=dark] {
-            color: blue.200;
-      }
-
-          [data-theme=dark] ._gtEApe\\:dark\\:c_green\\.200,.dark ._gtEApe\\:dark\\:c_green\\.200,._gtEApe\\:dark\\:c_green\\.200.dark,._gtEApe\\:dark\\:c_green\\.200[data-theme=dark] {
-            color: green.200;
-      }
-
-          [data-theme=dark] ._gtEApe\\:dark\\:c_colorPalette\\.200,.dark ._gtEApe\\:dark\\:c_colorPalette\\.200,._gtEApe\\:dark\\:c_colorPalette\\.200.dark,._gtEApe\\:dark\\:c_colorPalette\\.200[data-theme=dark] {
-            color: var(--colors-color-palette-200);
       }
         }
       }",
@@ -478,9 +471,9 @@ describe('static-css', () => {
     ).toMatchInlineSnapshot(`
       {
         "css": "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._0OoTQY\\:m_20 {
             margin: var(--spacing-20);
       }
@@ -549,9 +542,9 @@ describe('static-css', () => {
     ).toMatchInlineSnapshot(`
       {
         "css": "@layer utilities {
-        @layer s010-c0-p1000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._DJEIKl\\:p_20 {
             padding: var(--spacing-20);
       }
@@ -613,9 +606,9 @@ describe('static-css', () => {
     ).toMatchInlineSnapshot(`
       {
         "css": "@layer utilities {
-        @layer s010-c0-p3000, s020-c1-p3000, s020-c2-p3000;
+        @layer u0, u1;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Btm_AK\\:c_red\\.200 {
             color: red.200;
       }
@@ -631,9 +624,7 @@ describe('static-css', () => {
           ._Btm_AK\\:c_colorPalette\\.200 {
             color: var(--colors-color-palette-200);
       }
-        }
 
-        @layer s020-c1-p3000 {
           ._yZXLUJ\\:focus\\:c_red\\.200:is(:focus, [data-focus]) {
             color: red.200;
       }
@@ -651,7 +642,7 @@ describe('static-css', () => {
       }
         }
 
-        @layer s020-c2-p3000 {
+        @layer u1 {
           ._nRd69H\\:hover\\:c_red\\.200:is(:hover, [data-hover]) {
             color: red.200;
       }
@@ -880,9 +871,9 @@ describe('static-css', () => {
     ).toMatchInlineSnapshot(`
       {
         "css": "@layer utilities {
-        @layer s010-c0-p1, s010-c0-p2000, s010-c0-p3000, s010-c0-p4000, s010-c1-p1000, s010-c1-p2000, s010-c1-p3000, s010-c1-p4000, s010-c4-p3000, s010-c5-p1000, s010-c5-p2000, s010-c5-p3000, s010-c5-p4000, s011-c2-p3000, s011-c3-p3000, s011-c2-p4000, s011-c6-p3000, s011-c7-p3000, s011-c6-p4000;
+        @layer u0, u1, u2, u3;
 
-        @layer s010-c0-p1 {
+        @layer u0 {
           ._Mg_8tV\\:--bleed-x_var\\(--spacing-20\\) {
             --bleed-x: var(--spacing-20);
       }
@@ -950,9 +941,7 @@ describe('static-css', () => {
           ._XPmwuw\\:--thickness_breakpoint-2xl {
             --thickness: breakpoint-2xl;
       }
-        }
 
-        @layer s010-c0-p2000 {
           ._cM4iKr\\:flex_0_0_sm {
             flex: 0 0 sm;
       }
@@ -976,9 +965,7 @@ describe('static-css', () => {
           ._F2GXY7\\:my_calc\\(var\\(--bleed-y\\,_0\\)_\\*_-1\\) {
             margin-block: calc(var(--bleed-y, 0) * -1);
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._PHAS7x\\:pos_relative {
             position: relative;
       }
@@ -1130,9 +1117,7 @@ describe('static-css', () => {
           ._lFBHho\\:inset-be_50\\% {
             inset-block-end: 50%;
       }
-        }
 
-        @layer s010-c0-p4000 {
           ._RO16FJ\\:w_sm {
             width: sm;
       }
@@ -1164,21 +1149,37 @@ describe('static-css', () => {
           ._97NnCm\\:h_100\\% {
             height: 100%;
       }
-        }
 
-        @layer s010-c1-p1000 {
-          ._hmTE0v\\:\\[\\&\\>\\*\\]\\:inset_0>* {
-            inset: 0;
-      }
-        }
-
-        @layer s010-c1-p2000 {
           ._zrZbCi\\:\\[\\&\\>\\*\\]\\:ov_hidden>* {
             overflow: hidden;
       }
+
+          ._vya0vI\\:before\\:content_\\"\\"::before {
+            content: "";
+      }
+
+          ._qGXZ6L\\:before\\:d_block::before {
+            display: block;
+      }
+
+          ._nwhM1X\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>img,._nwhM1X\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>video {
+            object-fit: cover;
+      }
+
+          ._LlFmNu\\:before\\:h_0::before {
+            height: 0;
+      }
+
+          ._XLvIYN\\:before\\:pb_NaN\\%::before {
+            padding-bottom: NaN%;
+      }
         }
 
-        @layer s010-c1-p3000 {
+        @layer u1 {
+          ._hmTE0v\\:\\[\\&\\>\\*\\]\\:inset_0>* {
+            inset: 0;
+      }
+
           ._3fZ3gc\\:\\[\\&\\>\\*\\]\\:d_flex>* {
             display: flex;
       }
@@ -1194,9 +1195,7 @@ describe('static-css', () => {
           ._SGTpQz\\:\\[\\&\\>\\*\\]\\:pos_absolute>* {
             position: absolute;
       }
-        }
 
-        @layer s010-c1-p4000 {
           ._EjoHtw\\:\\[\\&\\>\\*\\]\\:w_100\\%>* {
             width: 100%;
       }
@@ -1204,33 +1203,47 @@ describe('static-css', () => {
           ._kZCYb_\\:\\[\\&\\>\\*\\]\\:h_100\\%>* {
             height: 100%;
       }
-        }
 
-        @layer s010-c4-p3000 {
-          @media (width >= 48rem) {
-            ._q3xf4A\\:md\\:pos_relative {
-              position: relative;
-      }
-      }
-        }
-
-        @layer s010-c5-p1000 {
-          @media (width >= 48rem) {
-            ._k-kWTu\\:md\\:\\[\\&\\>\\*\\]\\:inset_0>* {
-              inset: 0;
-      }
-      }
-        }
-
-        @layer s010-c5-p2000 {
           @media (width >= 48rem) {
             ._p6WVVL\\:md\\:\\[\\&\\>\\*\\]\\:ov_hidden>* {
               overflow: hidden;
       }
+            ._hSnCzV\\:md\\:before\\:content_\\"\\"::before {
+              content: "";
+      }
+            ._vusJpS\\:md\\:before\\:d_block::before {
+              display: block;
+      }
+            ._UcZw4h\\:md\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>img,._UcZw4h\\:md\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>video {
+              object-fit: cover;
+      }
+            ._OEc4P_\\:md\\:before\\:h_0::before {
+              height: 0;
+      }
+            ._h64Bfy\\:md\\:before\\:pb_NaN\\%::before {
+              padding-bottom: NaN%;
+      }
       }
         }
 
-        @layer s010-c5-p3000 {
+        @layer u2 {
+          @media (width >= 48rem) {
+            ._q3xf4A\\:md\\:pos_relative {
+              position: relative;
+      }
+            ._k-kWTu\\:md\\:\\[\\&\\>\\*\\]\\:inset_0>* {
+              inset: 0;
+      }
+            ._ua3rr9\\:md\\:\\[\\&\\>\\*\\]\\:w_100\\%>* {
+              width: 100%;
+      }
+            ._EuT1Bs\\:md\\:\\[\\&\\>\\*\\]\\:h_100\\%>* {
+              height: 100%;
+      }
+      }
+        }
+
+        @layer u3 {
           @media (width >= 48rem) {
             ._Dg_3Th\\:md\\:\\[\\&\\>\\*\\]\\:d_flex>* {
               display: flex;
@@ -1243,74 +1256,6 @@ describe('static-css', () => {
       }
             ._WqiaCC\\:md\\:\\[\\&\\>\\*\\]\\:pos_absolute>* {
               position: absolute;
-      }
-      }
-        }
-
-        @layer s010-c5-p4000 {
-          @media (width >= 48rem) {
-            ._ua3rr9\\:md\\:\\[\\&\\>\\*\\]\\:w_100\\%>* {
-              width: 100%;
-      }
-            ._EuT1Bs\\:md\\:\\[\\&\\>\\*\\]\\:h_100\\%>* {
-              height: 100%;
-      }
-      }
-        }
-
-        @layer s011-c2-p3000 {
-          ._vya0vI\\:before\\:content_\\"\\"::before {
-            content: "";
-      }
-
-          ._qGXZ6L\\:before\\:d_block::before {
-            display: block;
-      }
-        }
-
-        @layer s011-c3-p3000 {
-
-          ._nwhM1X\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>img,._nwhM1X\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>video {
-            object-fit: cover;
-      }
-        }
-
-        @layer s011-c2-p4000 {
-          ._LlFmNu\\:before\\:h_0::before {
-            height: 0;
-      }
-
-          ._XLvIYN\\:before\\:pb_NaN\\%::before {
-            padding-bottom: NaN%;
-      }
-        }
-
-        @layer s011-c6-p3000 {
-          @media (width >= 48rem) {
-            ._hSnCzV\\:md\\:before\\:content_\\"\\"::before {
-              content: "";
-      }
-            ._vusJpS\\:md\\:before\\:d_block::before {
-              display: block;
-      }
-      }
-        }
-
-        @layer s011-c7-p3000 {
-          @media (width >= 48rem) {
-            ._UcZw4h\\:md\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>img,._UcZw4h\\:md\\:\\[\\&\\>img\\,_\\&\\>video\\]\\:obj-f_cover>video {
-              object-fit: cover;
-      }
-      }
-        }
-
-        @layer s011-c6-p4000 {
-          @media (width >= 48rem) {
-            ._OEc4P_\\:md\\:before\\:h_0::before {
-              height: 0;
-      }
-            ._h64Bfy\\:md\\:before\\:pb_NaN\\%::before {
-              padding-bottom: NaN%;
       }
       }
         }
@@ -2059,9 +2004,9 @@ describe('static-css', () => {
       }
 
       @layer utilities {
-        @layer s010-c0-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Btm_AK\\:c_ButtonHighlight {
             color: ButtonHighlight;
       }
@@ -2234,21 +2179,16 @@ describe('static-css', () => {
       }
 
       @layer utilities {
-        @layer s010-c0-p3000, s020-c1-p3000, s030-c2-p3000;
+        @layer u0;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Ocpc8R\\:fs_3px {
             font-size: 3px;
       }
-        }
 
-        @layer s020-c1-p3000 {
           ._4TVktq\\:hover\\:fs_4px:is(:hover, [data-hover]) {
             font-size: 4px;
       }
-        }
-
-        @layer s030-c2-p3000 {
 
           [data-theme=dark] ._r4zVNZ\\:hover\\:dark\\:fs_5px:is(:hover, [data-hover]),.dark ._r4zVNZ\\:hover\\:dark\\:fs_5px:is(:hover, [data-hover]),._r4zVNZ\\:hover\\:dark\\:fs_5px:is(:hover, [data-hover]).dark,._r4zVNZ\\:hover\\:dark\\:fs_5px:is(:hover, [data-hover])[data-theme=dark] {
             font-size: 5px;
@@ -2316,9 +2256,9 @@ describe('static-css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000, s010-c1-p3000, s010-c2-p3000;
+        @layer u0, u1, u2;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Ocpc8R\\:fs_7xl {
             font-size: var(--font-sizes-7xl);
       }
@@ -2364,7 +2304,7 @@ describe('static-css', () => {
       }
         }
 
-        @layer s010-c1-p3000 {
+        @layer u1 {
           @container pb (inline-size >= 24rem) {
             ._4XMPHy\\:\\@pb\\/sm\\:fs_7xl {
               font-size: var(--font-sizes-7xl);
@@ -2402,7 +2342,7 @@ describe('static-css', () => {
       }
         }
 
-        @layer s010-c2-p3000 {
+        @layer u2 {
           @container pb (inline-size >= 28rem) {
             ._WFkQvz\\:\\@pb\\/md\\:fs_7xl {
               font-size: var(--font-sizes-7xl);
@@ -2457,9 +2397,9 @@ describe('static-css', () => {
 
     expect(result.css).toMatchInlineSnapshot(`
       "@layer utilities {
-        @layer s010-c0-p3000, s010-c2-p3000, s020-c1-p3000;
+        @layer u0, u1;
 
-        @layer s010-c0-p3000 {
+        @layer u0 {
           ._Ocpc8R\\:fs_7xl {
             font-size: var(--font-sizes-7xl);
       }
@@ -2469,7 +2409,15 @@ describe('static-css', () => {
       }
         }
 
-        @layer s010-c2-p3000 {
+        @layer u1 {
+          .mobile ._Z0R2SH\\:\\[\\.mobile_\\&\\]\\:fs_7xl {
+            font-size: var(--font-sizes-7xl);
+      }
+
+          .mobile ._Z0R2SH\\:\\[\\.mobile_\\&\\]\\:fs_8xl {
+            font-size: var(--font-sizes-8xl);
+      }
+
           @media (min-width: 24rem) {
             ._Q5Xn0-\\:\\[\\@media_\\(min-width\\:_24rem\\)\\]\\:fs_7xl {
               font-size: var(--font-sizes-7xl);
@@ -2477,16 +2425,6 @@ describe('static-css', () => {
             ._Q5Xn0-\\:\\[\\@media_\\(min-width\\:_24rem\\)\\]\\:fs_8xl {
               font-size: var(--font-sizes-8xl);
       }
-      }
-        }
-
-        @layer s020-c1-p3000 {
-          .mobile ._Z0R2SH\\:\\[\\.mobile_\\&\\]\\:fs_7xl {
-            font-size: var(--font-sizes-7xl);
-      }
-
-          .mobile ._Z0R2SH\\:\\[\\.mobile_\\&\\]\\:fs_8xl {
-            font-size: var(--font-sizes-8xl);
       }
         }
       }"

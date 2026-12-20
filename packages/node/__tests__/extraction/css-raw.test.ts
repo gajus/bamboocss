@@ -155,15 +155,13 @@ describe('{fn}.raw', () => {
       }
 
       @layer utilities {
-        @layer s010-c0-p1000, s010-c0-p2000, s010-c0-p3000, s010-c0-p4000;
+        @layer u0;
 
-        @layer s010-c0-p1000 {
+        @layer u0 {
           ._w1ddk4\\:bg_red\\.400 {
             background: var(--colors-red-400);
       }
-        }
 
-        @layer s010-c0-p2000 {
           ._0QmaUN\\:mx_3 {
             margin-inline: var(--spacing-3);
       }
@@ -171,9 +169,7 @@ describe('{fn}.raw', () => {
           ._0QmaUN\\:mx_10 {
             margin-inline: var(--spacing-10);
       }
-        }
 
-        @layer s010-c0-p3000 {
           ._Btm_AK\\:c_amber\\.100 {
             color: var(--colors-amber-100);
       }
@@ -193,9 +189,7 @@ describe('{fn}.raw', () => {
           ._AoNTSX\\:flex-d_row {
             flex-direction: row;
       }
-        }
 
-        @layer s010-c0-p4000 {
           ._8vGfGg\\:pt_4 {
             padding-top: var(--spacing-4);
       }

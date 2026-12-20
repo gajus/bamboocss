@@ -1456,9 +1456,11 @@ exports[`the precedence contract > is what the emitted stylesheet ranks to 1`] =
   "container-type": [
     "._4z0hpy\\:cq-t_inline-size",
   ],
-  "content": [
-    "._vya0vI\\:before\\:content_\\"\\"::before",
+  "content::after": [
     "._VMp-Vm\\:after\\:content_\\"x\\"::after",
+  ],
+  "content::before": [
+    "._vya0vI\\:before\\:content_\\"\\"::before",
   ],
   "display": [
     ".sva_eTYGMB__root",
@@ -1474,9 +1476,13 @@ exports[`the precedence contract > is what the emitted stylesheet ranks to 1`] =
     "@media (width >= 64rem) ._K394jO\\:lg\\:d_grid",
     "@media (width < 48rem) ._uvK75p\\:mdDown\\:d_none",
     "@media print ._8RAXad\\:print\\:d_none",
-    "._qGXZ6L\\:before\\:d_block::before",
-    "._t_1ecE\\:after\\:d_inline::after",
     "._zlufLt\\:\\[\\&\\[data-open\\]\\]\\:d_flex[data-open]",
+  ],
+  "display::after": [
+    "._t_1ecE\\:after\\:d_inline::after",
+  ],
+  "display::before": [
+    "._qGXZ6L\\:before\\:d_block::before",
   ],
   "flex-direction": [
     "._AoNTSX\\:flex-d_column",
@@ -1581,8 +1587,12 @@ exports[`the precedence contract > is what the emitted stylesheet ranks to 1`] =
   ],
   "width": [
     "@scope (.checkbox__root--size_md) to (.checkbox__root) .checkbox__control",
-    "._CVQ33l\\:before\\:w_4::before",
+  ],
+  "width::after": [
     "._pRkwT7\\:after\\:w_2::after",
+  ],
+  "width::before": [
+    "._CVQ33l\\:before\\:w_4::before",
   ],
 }
 `;

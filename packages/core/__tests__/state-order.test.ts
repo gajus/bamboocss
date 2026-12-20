@@ -65,11 +65,11 @@ describe('the states a rule is ordered by', () => {
   })
 
   /** Stacks sharing their outer key cannot be one object's keys, so these take one call each. */
-  const winnerOfCalls = (first: Dict, second: Dict) => {
+  const winnerOfCalls = (first: Dict, second: Dict, ranked = 'color') => {
     const processor = createRuleProcessor()
     processor.css(first)
     processor.css(second)
-    return cascadeOrder(processor.toCss()).color!.at(-1)
+    return cascadeOrder(processor.toCss())[ranked]!.at(-1)
   }
 
   test('a stack ranks by every state it requires, not its first', () => {
@@ -94,8 +94,8 @@ describe('the states a rule is ordered by', () => {
     // A pseudo-element ends a stack; the states before it still rank it.
     const hoveredBefore = { md: { _hover: { _before: { color: 'blue' } } } }
     const focusedBefore = { md: { _focus: { _before: { color: 'red' } } } }
-    expect(winnerOfCalls(hoveredBefore, focusedBefore)).toContain('hover\\:before\\:c_blue')
-    expect(winnerOfCalls(focusedBefore, hoveredBefore)).toContain('hover\\:before\\:c_blue')
+    expect(winnerOfCalls(hoveredBefore, focusedBefore, 'color::before')).toContain('hover\\:before\\:c_blue')
+    expect(winnerOfCalls(focusedBefore, hoveredBefore, 'color::before')).toContain('hover\\:before\\:c_blue')
   })
 
   test('a state is read by name, not found in the text', () => {

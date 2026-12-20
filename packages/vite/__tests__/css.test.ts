@@ -1300,17 +1300,18 @@ describe('an entry per page', () => {
  *
  * The compound is named in that atom's rule, with its declarations, so the two cannot compete, and
  * the compound has to move with its chunk though the atom stays. Noting the two together kept nearly
- * every compound in the entry sheet. What it does meet on an element still keeps it there.
+ * every compound in the entry sheet. What it competes with on an element still keeps it there.
  */
 describe('a compound class a lazy chunk writes', () => {
   const sheet =
     `@layer reset, base, tokens, utilities;` +
-    `@layer utilities{@layer s010-c0-p3000{` +
-    `.c_\\[\\#400\\]{color:#400}.w_\\[905px\\]{width:905px}.m_\\[906px\\]{margin:906px}}}` +
+    `@layer utilities{@layer u0{` +
+    `.c_\\[\\#400\\]{color:#400}.w_\\[905px\\]{width:905px}.m_\\[906px\\]{margin:906px}` +
+    `.is_\\[907px\\]{inline-size:907px}}}` +
     `:root{--made-with-bamboo:🌱}`
   const run = async (lazy: string) => {
     const session = createStaticCompilationSession()
-    for (const atom of ['c_[#400]', 'w_[905px]', 'm_[906px]']) {
+    for (const atom of ['c_[#400]', 'w_[905px]', 'm_[906px]', 'is_[907px]']) {
       session.prunableClasses.add(esc(atom))
       session.markClassUsed(atom)
     }
@@ -1322,9 +1323,9 @@ describe('a compound class a lazy chunk writes', () => {
       requiredClasses: new Set(session.usedClasses),
       restore() {},
     })
-    // The entry uses the compound's color, and the margin the lazy chunk may put beside it.
+    // The entry uses the compound's color, and the margin and inline size the lazy chunk may put beside it.
     session.classNamesOf = (_environment, moduleId) =>
-      moduleId === '/lazy.tsx' ? [lazy] : moduleId === '/entry.tsx' ? ['c_[#400] m_[906px]'] : []
+      moduleId === '/lazy.tsx' ? [lazy] : moduleId === '/entry.tsx' ? ['c_[#400] m_[906px] is_[907px]'] : []
     const generate = hookOf(bamboocssCssEarly({ session, pruneCss: true }).generateBundle)!
     const bundle: Record<string, { type: string; source?: string }> = {
       'a.css': { type: 'asset', fileName: 'a.css', names: [], source: sheet } as never,
@@ -1372,14 +1373,24 @@ describe('a compound class a lazy chunk writes', () => {
     const { emitFile, entrySheet, lazySheet } = await run('_cmplazy')
 
     expect(emitFile).toHaveBeenCalledOnce()
-    // Merged into one rule, as nothing else in the sublayer sets what its rules set.
-    expect(lazySheet).toMatch(/\._cmplazy\{color:#400;width:905px\}/)
+    expect(lazySheet).toMatch(/\._cmplazy\{color:#400\}/)
+    expect(lazySheet).toMatch(/\._cmplazy\{width:905px\}/)
     expect(entrySheet).not.toContain('_cmplazy')
     expect(entrySheet, "the entry's atom").toMatch(/\.c_\\\[\\#400\\\]\{color:#400\}/)
   })
 
-  test('stays beside a class it meets on an element that stays in the entry sheet', async () => {
-    const { emitFile, entrySheet } = await run('_cmplazy m_[906px]')
+  test('moves beside a class it meets on an element but sets nothing of', async () => {
+    const { emitFile, entrySheet, lazySheet } = await run('_cmplazy m_[906px]')
+
+    expect(emitFile).toHaveBeenCalledOnce()
+    expect(lazySheet).toContain('_cmplazy')
+    expect(entrySheet).not.toContain('_cmplazy')
+    expect(entrySheet, 'the margin it meets').toMatch(/\.m_\\\[906px\\\]\{margin:906px\}/)
+  })
+
+  test('stays beside a class it competes with on an element that stays in the entry sheet', async () => {
+    // `inline-size` resolves to `width` in a horizontal writing mode, and the two are in one layer.
+    const { emitFile, entrySheet } = await run('_cmplazy is_[907px]')
 
     expect(emitFile, 'nothing moved').not.toHaveBeenCalled()
     expect(entrySheet).toContain('_cmplazy')

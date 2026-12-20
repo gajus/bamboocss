@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import remapping from '@ampproject/remapping'
-import type { AtomOrigin } from '@bamboocss/core'
+import { propertiesCompete, selectorPlace, type AtomOrigin } from '@bamboocss/core'
 import { toHash } from '@bamboocss/shared'
 import { GenMapping, addMapping, toEncodedMap } from '@jridgewell/gen-mapping'
 import MagicString from 'magic-string'
@@ -548,25 +548,66 @@ export type ChunkOwnership = ReadonlyMap<string, string>
  */
 export type CoOccurrences = ReadonlyMap<string, ReadonlySet<string>>
 
+/** A rule naming a class: one of its selectors, and the properties the rule sets. */
+interface Setting {
+  selector: string
+  properties: readonly string[]
+}
+
+/** By class, the rules naming it in each layer of the utilities. */
+type Settings = ReadonlyMap<string, ReadonlyMap<string, readonly Setting[]>>
+
+/** Whether two properties compete, by their names in either order. */
+const competition = new Map<string, boolean>()
+const competing = (a: string, b: string) => {
+  const key = a < b ? `${a}\0${b}` : `${b}\0${a}`
+  let result = competition.get(key)
+  if (result === undefined) competition.set(key, (result = propertiesCompete(a, b)))
+  return result
+}
+
 /**
- * Which atoms must not leave the entry sheet, because moving them would change a winner.
+ * Whether two classes set one value of an element at one place (`selectorPlace`) of one layer, where
+ * order decides. Places are read last, as few properties compete.
+ */
+const compete = (
+  mine: ReadonlyMap<string, readonly Setting[]>,
+  theirs: ReadonlyMap<string, readonly Setting[]>,
+  placeOf: (selector: string) => string,
+) => {
+  for (const [layer, settings] of mine) {
+    const others = theirs.get(layer)
+    if (!others) continue
+    for (const setting of settings) {
+      for (const other of others) {
+        const meet = setting.properties.some((property) => other.properties.some((each) => competing(property, each)))
+        if (meet && placeOf(setting.selector) === placeOf(other.selector)) return true
+      }
+    }
+  }
+  return false
+}
+
+/**
+ * Which classes must not leave the entry sheet, because moving them would change a winner.
  *
- * Sublayers carry precedence *between* different specificity/condition/priority groups, but
- * two atoms that agree on all of those share a sublayer, and within one sublayer the winner is
- * still decided by source order — `cx(css({color}), css({color}))` is exactly that shape. The
- * entry sheet and a chunk sheet have no defined order relative to each other, so moving one
- * member of such a pair makes the winner depend on which file the browser parses first, which
- * varies with caching and preload.
+ * Layers carry precedence between rules of different specificity, condition and priority, but
+ * within one layer two rules setting one value of an element, as specific as each other and both
+ * matching, still resolve by source order: two sublayers whose order the layer no longer keeps set
+ * nothing in common, but the rules of one sublayer can, as `cx(css({ borderColor }), css({ borderTop
+ * }))` does. The entry sheet and a chunk sheet have no defined order relative to each other, so
+ * moving one member of such a pair makes the winner depend on which file the browser parses first,
+ * which varies with caching and preload.
  *
- * So a class is held back when some element carries it together with another class in the same
- * sublayer and the two would not travel to the same sheet. Everything else still splits: atoms
- * that never co-occur, and co-occurring atoms whose sublayers already order them.
- *
- * An atom has rules in one sublayer. A compound class has its atoms' rules, so it can have rules in
- * several, and shares one with another class where any of its sublayers is the other's.
+ * So a class is held back when some element carries it together with another class it competes with
+ * that way, and the two would not travel to the same sheet. Everything else still splits: classes
+ * that never co-occur, and co-occurring classes whose layers or specificity order them, or whose
+ * properties never meet (`propertiesCompete`). An atom has rules in one layer. A compound class has
+ * its atoms' rules, so it can have rules in several, and competes in each.
  */
 const unsafeToMove = (
-  bySublayer: ReadonlyMap<string, ReadonlySet<string>>,
+  settings: Settings,
+  placeOf: (selector: string) => string,
   ownership: ChunkOwnership,
   coOccurrences: CoOccurrences,
 ) => {
@@ -574,14 +615,13 @@ const unsafeToMove = (
   const destinationOf = (className: string) => ownership.get(className) ?? ''
 
   for (const [className, neighbours] of coOccurrences) {
-    const sublayers = bySublayer.get(className)
-    if (sublayers === undefined) continue
+    const mine = settings.get(className)
+    if (mine === undefined) continue
     for (const neighbour of neighbours) {
-      if (neighbour === className) continue
-      const theirs = bySublayer.get(neighbour)
-      if (!theirs || ![...theirs].some((sublayer) => sublayers.has(sublayer))) continue
-      // Same sublayer, so order decides between them. Safe only if they stay together.
-      if (destinationOf(className) === destinationOf(neighbour)) continue
+      if (neighbour === className || destinationOf(className) === destinationOf(neighbour)) continue
+      const theirs = settings.get(neighbour)
+      // Order decides between them. Safe only if they stay together.
+      if (!theirs || !compete(mine, theirs, placeOf)) continue
       held.add(className)
       held.add(neighbour)
     }
@@ -724,7 +764,10 @@ export const splitStaticCss = (
     return undefined
   }
 
+  /** The class a selector names, where it names one alone. Read once for both walks. */
+  const soleClasses = new Map<string, string | undefined>()
   const soleClassOf = (selector: string) => {
+    if (soleClasses.has(selector)) return soleClasses.get(selector)
     let only: string | undefined
     try {
       selectorParser((selectors) => {
@@ -737,28 +780,46 @@ export const splitStaticCss = (
     } catch {
       // An authored selector the parser cannot read is not a compiler-owned atom.
     }
+    soleClasses.set(selector, only)
     return only
   }
 
-  // Which sublayer each atom sits in, so co-occurring atoms that share one — and therefore
-  // still resolve by source order — can be kept together. Only needed when the caller knows
-  // what co-occurs; without that, nothing can be judged and the split stays as it was.
+  /** Where a selector naming one class is styled, read with the class written `.x`, as many share it. */
+  const placesByTemplate = new Map<string, string>()
+  const placeOf = (selector: string) => {
+    const template = selectorParser((selectors) => {
+      selectors.walkClasses((classNode) => {
+        classNode.value = 'x'
+      })
+    }).processSync(selector)
+    let place = placesByTemplate.get(template)
+    if (place === undefined) placesByTemplate.set(template, (place = selectorPlace(template)))
+    return place
+  }
+
+  // What each class sets where, so co-occurring classes that compete in one layer — and therefore
+  // still resolve by source order — can be kept together. Only needed when the caller knows what
+  // co-occurs; without that, nothing can be judged and the split stays as it was.
   const held = new Set<string>()
   if (coOccurrences?.size) {
-    const bySublayer = new Map<string, Set<string>>()
+    const settings = new Map<string, Map<string, Setting[]>>()
     root.walkRules((rule) => {
       if (!isUtilityRule(rule)) return
-      const sublayer = sublayerOf(rule)
-      if (sublayer === undefined) return
+      const layer = sublayerOf(rule)
+      if (layer === undefined) return
+      const properties: string[] = []
+      for (const node of rule.nodes) if (node.type === 'decl') properties.push(node.prop.toLowerCase())
       for (const selector of rule.selectors) {
         const className = soleClassOf(selector)
         if (className === undefined) continue
-        const sublayers = bySublayer.get(className)
-        if (sublayers) sublayers.add(sublayer)
-        else bySublayer.set(className, new Set([sublayer]))
+        let mine = settings.get(className)
+        if (!mine) settings.set(className, (mine = new Map()))
+        const each = mine.get(layer)
+        if (each) each.push({ selector, properties })
+        else mine.set(layer, [{ selector, properties }])
       }
     })
-    for (const className of unsafeToMove(bySublayer, ownership, coOccurrences)) held.add(className)
+    for (const className of unsafeToMove(settings, placeOf, ownership, coOccurrences)) held.add(className)
   }
 
   root.walkRules((rule) => {

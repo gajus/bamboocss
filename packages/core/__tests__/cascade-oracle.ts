@@ -31,6 +31,11 @@ export interface CascadeEntry {
   specificity: Specificity
   /** Document order among every declaration in the sheet. */
   order: number
+  /**
+   * The pseudo-element the selector styles, `::before`, or `''` for the element itself. A rule
+   * styling an element's `::before` and one styling the element never set one value.
+   */
+  target: string
 }
 
 /** Pseudo-classes whose specificity is that of their most specific argument. */
@@ -94,6 +99,24 @@ const specificityOfSelector = (selector: Selector): Specificity => {
     }
   }
   return total
+}
+
+/**
+ * The pseudo-element a selector styles: the last one written in it outside any argument, `''` for
+ * none. `::slotted()` and `::part()` match elements of their own, which a class can match too.
+ */
+export const targetOf = (selector: string) => {
+  let target = ''
+  selectorParser((root) => {
+    for (const node of root.nodes[0]?.nodes ?? []) {
+      if (node.type !== 'pseudo') continue
+      const name = node.value.toLowerCase()
+      if (!name.startsWith('::') && !ELEMENT_PSEUDOS.has(name)) continue
+      const bare = name.replace(/^::?/, '')
+      target = bare === 'slotted' || bare === 'part' ? '' : `::${bare}`
+    }
+  }).processSync(selector)
+  return target
 }
 
 /** The specificity of one complete selector, as the browser computes it. */
@@ -206,6 +229,7 @@ export const cascadeEntries = (css: string): { entries: CascadeEntry[]; layers: 
         important: decl.important,
         specificity: specificity(selector),
         order: index,
+        target: targetOf(selector),
       })
     }
   })
@@ -230,7 +254,8 @@ export const describeEntry = ({ atRules, selector, important }: CascadeEntry) =>
   `${atRules.length ? `${atRules.join(' ')} ` : ''}${selector}${important ? ' !important' : ''}`
 
 /**
- * For each property, every declaration setting it, ranked weakest first.
+ * For each property, every declaration setting it, ranked weakest first: for the element, as
+ * `color`, and for each pseudo-element of it on its own, as `color::before`.
  *
  * The layer is read, and left out of the description: it decides the order, and the order is
  * the claim. Two sheets that rank identically under this cannot disagree in a browser about
@@ -240,9 +265,10 @@ export const cascadeOrder = (css: string): Record<string, string[]> => {
   const { entries, layers } = cascadeEntries(css)
   const byProperty = new Map<string, CascadeEntry[]>()
   for (const entry of entries) {
-    const list = byProperty.get(entry.property) ?? []
+    const key = `${entry.property}${entry.target}`
+    const list = byProperty.get(key) ?? []
     list.push(entry)
-    byProperty.set(entry.property, list)
+    byProperty.set(key, list)
   }
 
   const result: Record<string, string[]> = {}

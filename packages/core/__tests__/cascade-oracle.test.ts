@@ -1,7 +1,8 @@
 import { createContext } from '@bamboocss/fixture'
 import { logger } from '@bamboocss/logger'
 import { describe, expect, test, vi } from 'vitest'
-import { cascadeOrder, specificity } from './cascade-oracle'
+import { Layers } from '../src/layers'
+import { cascadeOrder, specificity, targetOf } from './cascade-oracle'
 
 /**
  * The oracle itself, on stylesheets small enough to rank by hand.
@@ -68,6 +69,24 @@ describe('the cascade oracle', () => {
   test('leaves keyframe steps and descriptors out', () => {
     const css = `@keyframes spin{to{color:red}} @font-face{font-family:X} .a{color:red}`
     expect(cascadeOrder(css)).toEqual({ color: ['.a'] })
+  })
+
+  test('ranks what a rule styles of an element apart: the element, and each pseudo-element', () => {
+    const css = `.a::before{display:block} .b{display:flex} .c:before{display:none} .d::after{display:grid}`
+    expect(cascadeOrder(css)).toEqual({
+      display: ['.b'],
+      'display::after': ['.d::after'],
+      'display::before': ['.a::before', '.c:before'],
+    })
+  })
+
+  test('reads the pseudo-element a selector styles', () => {
+    expect(targetOf('.a')).toBe('')
+    expect(targetOf('.a:hover::before')).toBe('::before')
+    expect(targetOf('.a:after')).toBe('::after')
+    expect(targetOf('.a:is(.b, .c)::placeholder')).toBe('::placeholder')
+    expect(targetOf('.a::slotted(p)')).toBe('')
+    expect(targetOf('.a\\:before')).toBe('')
   })
 
   test('reports every property separately', () => {
@@ -170,5 +189,21 @@ describe('the precedence contract', () => {
     expect(order.color!.length).toBeGreaterThan(8)
 
     expect(order).toMatchSnapshot()
+  })
+
+  /**
+   * Sublayers whose order decides nothing share a layer (`Layers.layerSublayers`). Ranked as they
+   * were when each was a layer of its own, the corpus must come out the same.
+   */
+  test('is the ranking each sublayer gave as a layer of its own', () => {
+    vi.spyOn(logger, 'warn').mockImplementation(() => {})
+    const shared = cascadeOrder(emit())
+    const apart = vi
+      .spyOn(Layers.prototype as any, 'layerSublayers')
+      .mockImplementation((sublayers: unknown) => (sublayers as unknown[]).map((_, at) => at))
+    const separate = cascadeOrder(emit())
+    apart.mockRestore()
+
+    expect(shared).toEqual(separate)
   })
 })

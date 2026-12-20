@@ -249,13 +249,14 @@ chunk, and its preload helper fetches it before a lazily loaded chunk runs. A ut
 loads anyway, or one `staticCss` asked for, stays in the entry sheet, so nothing is downloaded twice.
 
 The split is safe because precedence does not depend on which sheet a rule is in: it lives in the cascade layers and the
-[sublayers of utilities](/docs/concepts/cascade-layers#sublayers-of-utilities), and every chunk sheet opens with the
-same layer and sublayer order as the entry sheet. A chunk sheet that loads first still ranks every utility above
-preflight and global styles.
+[layers inside utilities](/docs/concepts/cascade-layers#sublayers-of-utilities), and every chunk sheet opens with the
+same layer order as the entry sheet. A chunk sheet that loads first still ranks every utility above preflight and global
+styles.
 
-Within one sublayer, source order still decides, and a lazily loaded sheet joins the document when its chunk first
-loads, in whatever order the visitor opens routes. So two utilities a compiled class string puts on one element are
-never split across sheets, and the atoms a `cx()` joins with a class passed in at runtime, as a component's
+Within one layer, source order still decides between two rules setting one value as specifically, and a lazily loaded
+sheet joins the document when its chunk first loads, in whatever order the visitor opens routes. So two utilities a
+compiled class string puts on one element are never split across sheets where both set one value, as `border-color` and
+`border-top` do, and the atoms a `cx()` joins with a class passed in at runtime, as a component's
 `cx(styles, className)` does, stay in the entry sheet, ahead of every chunk sheet. Join classes through `cx()` for this
 to hold: the build does not see a join written as a template literal or with a helper such as `clsx`, and
 [`no-unlayered-override`](https://github.com/gajus/bamboocss/blob/main/packages/eslint-plugin/docs/rules/no-unlayered-override.md)
@@ -286,25 +287,22 @@ const card = '_aZm'
 
 ```css
 @layer utilities {
-  @layer s010-c0-p1000 {
+  @layer u0 {
     ._DJEIKl\:1su4f,
     ._aZm {
       padding: var(--spacing-4);
     }
-  }
-  @layer s020-c1-p3000 {
     ._yGFwzG\:P_12o:is(:hover, [data-hover]),
     ._aZm:is(:hover, [data-hover]) {
       box-shadow: var(--shadows-md);
     }
+    /* … and beside each of its other atoms */
   }
-  /* … and beside each of its other atoms */
 }
 ```
 
-An element carrying the compound gets the declarations it got with the atoms, in the same cascade sublayers, so it
-renders the same. Every class string the compiler writes from `css()`, patterns, `cx()` and recipe calls is written this
-way.
+An element carrying the compound gets the declarations it got with the atoms, in the same cascade layers, so it renders
+the same. Every class string the compiler writes from `css()`, patterns, `cx()` and recipe calls is written this way.
 
 A compound is named by a hash of its atoms, cut to the fewest characters that no other compound's hash starts with.
 Before compiling, the build reads every module of the project once and collects the compounds they write, so most names
@@ -316,11 +314,13 @@ build, so two applications built separately and loaded into the same page need d
 reads what its modules import once rather than once per module: on a production app with 10,000 modules, the shorter
 names made the stylesheet 14% smaller under brotli, and the build's compile work a third shorter.
 
-Then, in each sublayer, a compound's rules are merged into one, so an element matches a rule for each sublayer and
-condition rather than one for each declaration. A rule that also names an atom some element carries keeps the atom, and
-the compound leaves it only where that makes the sheet smaller: its declaration is then written twice, once for the atom
-and once in the compound's own rule, which pays off for a selector that repeats a condition such as `_dark`, or a rule
-several compounds share. A rule setting a property that its sublayer also sets under another condition is left as it is.
+Then, in each layer, a compound's rules are merged into one, so an element matches a rule for each layer and condition
+rather than one for each declaration. A rule that also names an atom some element carries keeps the atom, and the
+compound leaves it only where that makes the sheet smaller: its declaration is then written twice, once for the atom and
+once in the compound's own rule, which pays off for a selector that repeats a condition such as `_dark`, or a rule
+several compounds share. A rule setting a value that another rule of its layer sets as specifically, under another
+condition or through another property, is left where it is: an element carrying both `border-color` and `border-top`
+takes its top border's color from the later of the two.
 
 A rule listing a compound beside each of its atoms can grow long in a large app. Chromium ignores every selector of a
 rule past its 8,192nd simple selector, `.dark ._x` being two, so a rule holding more than half that is written as

@@ -145,15 +145,18 @@ compound's rules are merged into one at the first of them (`mergeCompoundRules`)
 and condition rather than per declaration. A rule naming an atom keeps the atom, and compounds leave it only where that
 writes fewer bytes than it frees, their selectors there against its declarations copied into their own rule: always
 leaving grew a documentation site's sheet 3.5% gzipped, and leaving by bytes took a production app's 2.3 MB sheet down
-15% gzipped and 7% under brotli. A rule holding `!important` stays, as does one setting a value another rule of its run
-sets as specifically, under another condition or through another property (`orderedRules`, reading overlap off
-`propertyFootprint`): an element carrying `border-color` and `border-top` takes the later. Checking one property under
-two conditions alone, as the pass did, changed the winner of 3,055 pairs of a production app's declarations an element
-could carry together, `border-top` moved past `border-color`, `gap` past `grid-gap`. Conditions are read per class off
-the selectors with each atom or compound written `&`: `.dark &` and `[data-theme=dark] &` written by one atom are one
-condition, `.light &` another. The prune keeps `.dark ._atom` whole, so a rule with a class beside its atom names an
-atom. A rule that stays is untouched, and a second pass writes no selector for a compound the sheet names already
-(`given`), which may have left its atoms' rules, so a sheet pruned twice comes out as once; the cascade oracle in
+15% gzipped and 7% under brotli. A rule holding `!important` stays. A merged rule goes where the first rule it merges
+was, so a rule merges only where none of the rules it would pass sets a value it sets as specifically, under another
+condition or through another property (`lastCompeting`, reading overlap off `propertyFootprint`): an element carrying
+`border-color` and `border-top` takes the later. Checking one property under two conditions alone, as the pass did,
+changed the winner of 3,055 pairs of a production app's declarations an element could carry together, `border-top` moved
+past `border-color`, `gap` past `grid-gap`; keeping every rule such a rule shared a run with cost that sheet 2,101
+selectors for the same winners. A rule kept for one it would pass may merge once either loses a selector, as when that
+one leaves, so the selectors kept so are merged again while that may be. Conditions are read per class off the selectors
+with each atom or compound written `&`: `.dark &` and `[data-theme=dark] &` written by one atom are one condition,
+`.light &` another. The prune keeps `.dark ._atom` whole, so a rule with a class beside its atom names an atom. A rule
+that stays is untouched, and a second pass writes no selector for a compound the sheet names already (`given`), which
+may have left its atoms' rules, so a sheet pruned twice comes out as once; the cascade oracle in
 `compound-classes.test.ts` checks a tied sublayer, and elements carrying the atoms too. A rule then holding more than
 4,096 simple selectors is written as several in a row, each naming the atoms the one did (`splitLongRule`, in
 `mergeCompoundRules`): Chromium skips every selector of a rule from its 8,192nd simple selector on, without a word, and
@@ -690,7 +693,7 @@ Brief description of the change and its impact.
    recalculation did not move. Chrome walks a sheet's layers for each list of rules it matches an element against, but
    only to the layer of the last rule that matched, and an element's rules sit mostly in the first few hundred. A layer
    holds rules only specificity keeps apart, so the prune's merge and the chunk split read the same overlap
-   (`orderedRules`, `unsafeToMove`) before moving one past another. Conditions the sorter ranks alike (`_dark`,
+   (`lastCompeting`, `unsafeToMove`) before moving one past another. Conditions the sorter ranks alike (`_dark`,
    `&[data-active]`) are ordered by the order each style object wrote them in, per property: the encoder notes it per
    owner (`written_orders`), and sublayers that objects order both ways are merged into one whose rules are placed to
    suit every object (`orderTiedSublayers`). A new path into `processAtomic` writes such orders unless it runs under

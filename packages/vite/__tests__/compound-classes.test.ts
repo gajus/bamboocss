@@ -1,7 +1,8 @@
 import { logger } from '@bamboocss/logger'
 import postcss from 'postcss'
 import { describe, expect, test, vi } from 'vitest'
-import { cascadeOrder } from '../../core/__tests__/cascade-oracle'
+import { cascadeEntries, cascadeOrder, compareCascade, describeEntry } from '../../core/__tests__/cascade-oracle'
+import chrome from '../../core/__tests__/chrome-shorthands.json' with { type: 'json' }
 import { bare } from '../src/class-name'
 import {
   compoundClassName,
@@ -950,6 +951,44 @@ const matched = (css: string, classes: ReadonlySet<string>) => {
   return ranked
 }
 
+const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
+/** The longhands Chrome sets for each shorthand, `border-top` setting three. */
+const longhands = new Map(
+  Object.entries(chrome.shorthands).map(([name, set]) => [kebab(name), (set as string[]).map(kebab)]),
+)
+
+/**
+ * `matched` by each longhand Chrome sets, so a shorthand ranks with the longhands it sets: an element
+ * carrying `border-top` and `border-color` takes its top border's color from the later.
+ */
+const matchedLonghands = (css: string, classes: ReadonlySet<string>) => {
+  const { entries, layers } = cascadeEntries(css)
+  const byLonghand = new Map<string, typeof entries>()
+  for (const entry of entries) {
+    for (const longhand of longhands.get(entry.property) ?? [entry.property]) {
+      const key = `${longhand}${entry.target}`
+      byLonghand.set(key, [...(byLonghand.get(key) ?? []), entry])
+    }
+  }
+  const ranked: Record<string, string[]> = {}
+  for (const key of [...byLonghand.keys()].sort()) {
+    const mine = byLonghand
+      .get(key)!
+      .sort((a, b) => compareCascade(a, b, layers))
+      .flatMap((entry) => {
+        let named = false
+        const written = describeEntry(entry).replace(/\.((?:\\.|[\w-])+)/g, (token, name: string) => {
+          if (!classes.has(bare(name))) return token
+          named = true
+          return '&'
+        })
+        return named ? [`${written} {${entry.property}}`] : []
+      })
+    if (mine.length) ranked[key] = mine
+  }
+  return ranked
+}
+
 describe('the stylesheet a compound is used with', () => {
   test('gives an element carrying it exactly what it gave one carrying its atoms, in the cascade', () => {
     const { compounds, fixture, folded } = foldCompound(
@@ -1405,7 +1444,8 @@ describe("a compound's rules in a sublayer", () => {
     )
   })
 
-  test('stay where another rule of their run sets a value of theirs, as `border-color` does of `border-top`', () => {
+  // The rule they merge into goes where the first of them was, so the others pass every rule between.
+  test('stay where a rule between theirs sets a value of theirs, as `border-color` does of `border-top`', () => {
     // An element carrying both compounds takes its top border's color from the later of the two rules.
     const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'], _cmpnd02: ['_cccccc:3'] })
     const rules = (other: string) =>
@@ -1417,6 +1457,81 @@ describe("a compound's rules in a sublayer", () => {
     expect(pruneStaticCss(rules('inline-size:0'), session)).toContain(
       '._cmpnd01{color:red;border-top:1px solid green}._cmpnd02{inline-size:0}',
     )
+  })
+
+  test('are merged where a rule setting a value of theirs stands before the first of them or after the last', () => {
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'], _cmpnd02: ['_cccccc:3'] })
+    const rival = '._cccccc\\:3{border-color:blue}'
+    const own = '._aaaaaa\\:1{color:red}._bbbbbb\\:2{border-top:1px solid green}'
+    const before = pruneStaticCss(sublayer(rival + own), session)
+    expect(before).toContain('._cmpnd02{border-color:blue}._cmpnd01{color:red;border-top:1px solid green}')
+    const after = pruneStaticCss(sublayer(own + rival), session)
+    expect(after).toContain('._cmpnd01{color:red;border-top:1px solid green}._cmpnd02{border-color:blue}')
+    // An element carrying both takes what one carrying their atoms took, by every longhand.
+    const atoms = new Set(['_aaaaaa:1', '_bbbbbb:2', '_cccccc:3'])
+    const both = new Set(['_cmpnd01', '_cmpnd02'])
+    expect(matchedLonghands(before, both)).toEqual(matchedLonghands(sublayer(rival + own), atoms))
+    expect(matchedLonghands(after, both)).toEqual(matchedLonghands(sublayer(own + rival), atoms))
+    expect(matchedLonghands(before, both)).not.toEqual(matchedLonghands(after, both))
+  })
+
+  test('are merged once a rule between theirs has left, so a copy pruned again comes back the same', () => {
+    // `_cmpnd02` leaves its `border-color` rule for one before both of `_cmpnd01`'s, which then pass nothing.
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'], _cmpnd02: ['_cccccc:3', '_dddddd:4'] })
+    const css = sublayer(
+      '._dddddd\\:4{color:red}._aaaaaa\\:1{display:flex}._cccccc\\:3{border-color:blue}' +
+        '._bbbbbb\\:2{border-top:1px solid green}',
+    )
+    const once = pruneStaticCss(css, session)
+    expect(once).toContain(
+      '@layer s1{._cmpnd02{color:red;border-color:blue}._cmpnd01{display:flex;border-top:1px solid green}}',
+    )
+    expect(pruneStaticCss(once, session)).toBe(once)
+    const atoms = new Set(['_aaaaaa:1', '_bbbbbb:2', '_cccccc:3', '_dddddd:4'])
+    expect(matchedLonghands(once, new Set(['_cmpnd01', '_cmpnd02']))).toEqual(matchedLonghands(css, atoms))
+  })
+
+  test('are merged once a rule between theirs no longer sets a value of theirs another way, though it stays', () => {
+    // `_cmpnd02` leaves the `border-top` rule `_cmpnd03` keeps, which then sets it under `.dark` alone,
+    // as `_cmpnd01` does, and no element carries two classes doing that: `_cmpnd01`'s rules pass nothing.
+    const session = sessionFor({
+      _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'],
+      _cmpnd02: ['_cccccc:3', '_dddddd:4'],
+      _cmpnd03: ['_eeeeee:5'],
+    })
+    const css = sublayer(
+      '.light ._cmpnd02{margin:0}.dark ._cmpnd01{color:red}' +
+        '.light ._cmpnd02,.dark ._cmpnd03{border-top:1px solid green}.dark ._cmpnd01{border-top:2px solid blue}',
+    )
+    const once = pruneStaticCss(css, session)
+    expect(once).toContain(
+      '@layer s1{.light ._cmpnd02{margin:0;border-top:1px solid green}' +
+        '.dark ._cmpnd01{color:red;border-top:2px solid blue}.dark ._cmpnd03{border-top:1px solid green}}',
+    )
+    expect(pruneStaticCss(once, session)).toBe(once)
+    const together = new Set(['_cmpnd01', '_cmpnd02'])
+    expect(matchedLonghands(once, together)).toEqual(matchedLonghands(css, together))
+  })
+
+  test('are merged once the rule they stayed in no longer styles the pseudo-element a rule between styles', () => {
+    // `_cmpnd02` leaves the last rule for one ahead, taking the `::before` the `_cmpnd03` rule styles too.
+    const session = sessionFor({
+      _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'],
+      _cmpnd02: ['_cccccc:3', '_dddddd:4'],
+      _cmpnd03: ['_eeeeee:5'],
+    })
+    const css = sublayer(
+      '._cmpnd01{color:red}._cmpnd03::before{border-top:1px solid green}._cmpnd02::before{margin:0}' +
+        '._cmpnd01,._cmpnd02::before{border-top:2px solid blue}',
+    )
+    const once = pruneStaticCss(css, session)
+    expect(once).toContain(
+      '@layer s1{._cmpnd01{color:red;border-top:2px solid blue}._cmpnd03::before{border-top:1px solid green}' +
+        '._cmpnd02::before{margin:0;border-top:2px solid blue}}',
+    )
+    expect(pruneStaticCss(once, session)).toBe(once)
+    const together = new Set(['_cmpnd01', '_cmpnd02'])
+    expect(matchedLonghands(once, together)).toEqual(matchedLonghands(css, together))
   })
 
   test('are merged past a rule setting their property more specifically, whose order decides nothing', () => {
@@ -1510,9 +1625,10 @@ describe("a compound's rules in a sublayer", () => {
     )
     const required = new Set(['_cmpnd01', '_cmpnd02', '_dddddd\\:4'])
     const once = pruneStaticCss(css, session, { requiredClasses: required })
+    // Each goes where the first of its rules was, ahead of the `:focus` margin as that rule was.
     expect(once).toContain(
-      '._cmpnd01:hover,._cmpnd02:hover{margin:0}._dddddd\\:4:focus{margin:1px}' +
-        '._cmpnd01:hover{color:red;gap:0}._cmpnd02:hover{padding:2px;gap:0}}',
+      '._cmpnd01:hover{margin:0;color:red;gap:0}._cmpnd02:hover{margin:0;padding:2px;gap:0}' +
+        '._dddddd\\:4:focus{margin:1px}}',
     )
     expect(pruneStaticCss(once, session, { requiredClasses: required })).toBe(once)
   })

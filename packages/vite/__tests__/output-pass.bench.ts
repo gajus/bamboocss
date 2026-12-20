@@ -91,6 +91,35 @@ if (
   throw new Error('Expected a compound of five atoms in one sublayer to have one rule.')
 }
 
+/**
+ * The same with a rule of another class between each compound's third rule and its fourth, setting
+ * `inline-size`, which an element in a horizontal writing mode takes as its `width`: a rule merged
+ * past it would change which an element carrying both takes, so each compound's last two stay where
+ * they are, and its first three merge.
+ */
+const RIVALLED =
+  `@layer reset, base, tokens, utilities;` +
+  `@layer utilities{${Array.from(
+    { length: ATOMS / 100 },
+    (_, layer) =>
+      `@layer s${layer}{${atoms
+        .slice(layer * 100, layer * 100 + 100)
+        .map(
+          (atom, index) =>
+            `.${esc(atom)}{width:${atom.slice(3, -3)}px}` +
+            (index % 5 === 2 ? `.rival-${layer}-${index}{inline-size:${index}px}` : ''),
+        )
+        .join('')}}`,
+  ).join('')}}` +
+  `:root{--made-with-bamboo:🌱}`
+if (
+  !/\._cmp\d{4}\{(?:[^{};]+;){2}[^{};]+\}/.test(
+    pruneStaticCss(RIVALLED, compounded, { requiredClasses: compoundedRequired }),
+  )
+) {
+  throw new Error('Expected the first three rules of a compound to be merged before the rule between.')
+}
+
 const generate = bamboocssCssEarly({ session, pruneCss: true }).generateBundle as {
   handler: (this: unknown, outputOptions: object, bundle: object, isWrite: boolean) => Promise<void>
 }
@@ -267,6 +296,14 @@ describe('early output pass, 3,000 atoms', () => {
     'prune, the same with elements carrying each atom too',
     () => {
       pruneStaticCss(LAYERED, carried, { requiredClasses: carriedRequired })
+    },
+    benchOptions,
+  )
+
+  bench(
+    "prune, the same in sublayers with a rule between each compound's rules setting a value of theirs",
+    () => {
+      pruneStaticCss(RIVALLED, compounded, { requiredClasses: compoundedRequired })
     },
     benchOptions,
   )

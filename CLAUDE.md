@@ -147,34 +147,39 @@ writes fewer bytes than it frees, their selectors there against its declarations
 leaving grew a documentation site's sheet 3.5% gzipped, and leaving by bytes took a production app's 2.3 MB sheet down
 15% gzipped and 7% under brotli. A rule holding `!important` stays. A merged rule goes where the first rule it merges
 was, so a rule merges only where none of the rules it would pass sets a value it sets as specifically, under another
-condition or through another property (`lastCompeting`, reading overlap off `propertyFootprint`): an element carrying
-`border-color` and `border-top` takes the later. Checking one property under two conditions alone, as the pass did,
-changed the winner of 3,055 pairs of a production app's declarations an element could carry together, `border-top` moved
-past `border-color`, `gap` past `grid-gap`; keeping every rule such a rule shared a run with cost that sheet 2,101
-selectors for the same winners. A rule kept for one it would pass may merge once either loses a selector, as when that
-one leaves, so the selectors kept so are merged again while that may be. Conditions are read per class off the selectors
+condition, through another property or through another merge key (`lastCompeting`, reading overlap off
+`propertyFootprint`): an element carrying `border-color` and `border-top` takes the later, and so does one carrying
+`srOnly` and `position`, two keys setting `position` that `cx` keeps both of. Checking one property under two conditions
+alone, as the pass did, changed the winner of 3,055 pairs of a production app's declarations an element could carry
+together, `border-top` moved past `border-color`, `gap` past `grid-gap`; keeping every rule such a rule shared a run
+with cost that sheet 2,101 selectors for the same winners; and reading two keys as one changed 189 more, `_before` and
+`&::before` both styling `::before`. The key behind a declaration is read off the atom a rule names, and in a rule
+naming compounds alone off what their atoms set, read before the prune takes any out and kept for the session
+(`mergeKeysOf`, `atomSettings`). A rule kept for one it would pass may merge once either changes, as when that one
+leaves, so a run that kept one is merged again while that changes it. Conditions are read per class off the selectors
 with each atom or compound written `&`: `.dark &` and `[data-theme=dark] &` written by one atom are one condition,
 `.light &` another. The prune keeps `.dark ._atom` whole, so a rule with a class beside its atom names an atom. A rule
 that stays is untouched, and a second pass writes no selector for a compound the sheet names already (`given`), which
-may have left its atoms' rules, so a sheet pruned twice comes out as once; the cascade oracle in
-`compound-classes.test.ts` checks a tied sublayer, and elements carrying the atoms too. A rule then holding more than
-4,096 simple selectors is written as several in a row, each naming the atoms the one did (`splitLongRule`, in
-`mergeCompoundRules`): Chromium skips every selector of a rule from its 8,192nd simple selector on, without a word, and
-WebKit splits only a rule at a sheet's top level, where no utility is. A sheet holding more than the 262,144 selectors
-Chromium files is warned of. The runtime `cx` merges by reading atoms, so a compound it may meet is registered with it:
-the module writing it calls `cxCompound` (served from `virtual:bamboo/compiled`, written by `generateCxRuntime`) before
-anything else runs, `cx` merges it as its atoms and writes it back whole where none was overridden, and its atoms keep
-rules of their own (`FoldResult.mergeable`). The native analysis tracks styles read only by intrinsic elements and
-unread local constants (`FoldAnalysis.sinks`, `packages/native-extractor/src/fold/sink.rs`). It also identifies local
-component bodies whose callers would all disappear (`FoldAnalysis.inlinedRoots`). The fold ignores those bodies' joins
-only after applying every proposed inline. A surviving join elsewhere can still require the same compound. A table's
-strings, one per combination — a recipe's lookup, a `cx()` or `css()` written out — are written as the compounds the
-combinations share (`compoundLeaves`): the atoms the same combinations hold are one compound, and a group whose
-combinations take in smaller groups' goes into theirs, the largest first and none overlapping, keeping only the
-combinations none of them is held in, so a string holds about a compound per variant. A compound per combination named a
-value's atoms once for every combination holding it, 5% of a production app's sheet. The dev server, and a build with
-`pruneCss: false`, write atoms. `packages/vite/__tests__/compound-classes.test.ts` checks each compounded string against
-its atoms with the cascade oracle, and the runtime merge against merging the atoms.
+may have left its atoms' rules, so a sheet pruned twice in one build comes out as once; another process, which never
+read the atoms, keeps more apart. The cascade oracle in `compound-classes.test.ts` checks a tied sublayer, and elements
+carrying the atoms too. A rule then holding more than 4,096 simple selectors is written as several in a row, each naming
+the atoms the one did (`splitLongRule`, in `mergeCompoundRules`): Chromium skips every selector of a rule from its
+8,192nd simple selector on, without a word, and WebKit splits only a rule at a sheet's top level, where no utility is. A
+sheet holding more than the 262,144 selectors Chromium files is warned of. The runtime `cx` merges by reading atoms, so
+a compound it may meet is registered with it: the module writing it calls `cxCompound` (served from
+`virtual:bamboo/compiled`, written by `generateCxRuntime`) before anything else runs, `cx` merges it as its atoms and
+writes it back whole where none was overridden, and its atoms keep rules of their own (`FoldResult.mergeable`). The
+native analysis tracks styles read only by intrinsic elements and unread local constants (`FoldAnalysis.sinks`,
+`packages/native-extractor/src/fold/sink.rs`). It also identifies local component bodies whose callers would all
+disappear (`FoldAnalysis.inlinedRoots`). The fold ignores those bodies' joins only after applying every proposed inline.
+A surviving join elsewhere can still require the same compound. A table's strings, one per combination — a recipe's
+lookup, a `cx()` or `css()` written out — are written as the compounds the combinations share (`compoundLeaves`): the
+atoms the same combinations hold are one compound, and a group whose combinations take in smaller groups' goes into
+theirs, the largest first and none overlapping, keeping only the combinations none of them is held in, so a string holds
+about a compound per variant. A compound per combination named a value's atoms once for every combination holding it, 5%
+of a production app's sheet. The dev server, and a build with `pruneCss: false`, write atoms.
+`packages/vite/__tests__/compound-classes.test.ts` checks each compounded string against its atoms with the cascade
+oracle, and the runtime merge against merging the atoms.
 
 **A class string one element of a page carries at most is written as its atoms, in a build.** Before its first compile,
 a build with compounds reads every module of the inventory into a render graph

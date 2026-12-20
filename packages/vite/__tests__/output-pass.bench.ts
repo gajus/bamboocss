@@ -14,7 +14,13 @@ import { createStaticCompilationSession, type StaticCompilationSession } from '.
  * the sheet alone, then naming and splitting against pruning alone.
  */
 const ATOMS = 3000
-const atoms = Array.from({ length: ATOMS }, (_, index) => `w_[${index}.5px]`)
+/**
+ * Named as the compiler names an atom, `_<key>:<value>`, all of one key, as widths written under one
+ * condition are: the prune reads off the key which atoms an element can carry together.
+ */
+const atoms = Array.from({ length: ATOMS }, (_, index) => `_wwwwww:${index.toString(36).padStart(5, '0')}`)
+/** The width an atom sets, in pixels. */
+const widthOf = (atom: string) => `${Number.parseInt(atom.slice(8), 36)}.5`
 const SHEET =
   `@layer reset, base, tokens, utilities;` +
   `@layer utilities{${atoms.map((atom, index) => `.${esc(atom)}{width:${index}.5px}`).join('')}}` +
@@ -78,7 +84,7 @@ const LAYERED =
     (_, layer) =>
       `@layer s${layer}{${atoms
         .slice(layer * 100, layer * 100 + 100)
-        .map((atom) => `.${esc(atom)}{width:${atom.slice(3, -3)}px}`)
+        .map((atom) => `.${esc(atom)}{width:${widthOf(atom)}px}`)
         .join('')}}`,
   ).join('')}}` +
   `:root{--made-with-bamboo:🌱}`
@@ -106,7 +112,7 @@ const RIVALLED =
         .slice(layer * 100, layer * 100 + 100)
         .map(
           (atom, index) =>
-            `.${esc(atom)}{width:${atom.slice(3, -3)}px}` +
+            `.${esc(atom)}{width:${widthOf(atom)}px}` +
             (index % 5 === 2 ? `.rival-${layer}-${index}{inline-size:${index}px}` : ''),
         )
         .join('')}}`,
@@ -180,7 +186,7 @@ const SPLIT_LAYERED =
     { length: ATOMS / 100 },
     (_, layer) =>
       `@layer u${layer}{${routeAtoms(layer)
-        .map((atom, index) => `.${esc(atom)}{${PROPERTIES[index % PROPERTIES.length]}:${atom.slice(3, -3)}px}`)
+        .map((atom, index) => `.${esc(atom)}{${PROPERTIES[index % PROPERTIES.length]}:${widthOf(atom)}px}`)
         .join('')}}`,
   ).join('')}}` +
   `:root{--made-with-bamboo:🌱}`

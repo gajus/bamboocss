@@ -399,33 +399,47 @@ const aliasCompoundClasses = (
  *
  * Two rules of one layer resolve against each other by source order only where an element matches
  * both and both set one value as specifically: one property, or two whose footprints meet
- * (`propertyFootprint`), of the element or of one pseudo-element of it. The compiler and the runtime
- * `cx` never write two classes setting a property under one condition on one element, and two that
- * something else writes, as a component joining class strings as text, are left to the order the
- * sheet gives them. Anything else may meet on an element: conditions the sorter ranks alike share
- * a sublayer (`orderTiedSublayers`), and a layer holds sublayers whose rules set one value only at
- * different specificities, so a `border-top` merged past a `border-color` of one specificity would
- * give an element carrying both the other color. A merged rule goes where the first of the rules it
- * merges was, so each of the others passes every rule between: a rule merges only where none of
- * those sets a value it sets as specifically, under another condition or through another property
- * (`lastCompeting`). Kept wherever such a rule shared its run, as the pass first kept them, rules
- * cost a production app's sheet 2,101 selectors for the same winners. A condition is read off the
- * selectors naming a class, the class written `&`:
- * `.dark &` and `[data-theme=dark] &`, which one atom writes together, are one, and `.light &` is
- * another. Important declarations share one layer whatever their property's priority, where a
- * shorthand and its longhand also resolve by source order, so a rule holding one stays as it is too.
+ * (`propertyFootprint`), of the element or of one pseudo-element of it. The compiler and the
+ * runtime `cx` never write two classes setting a property under one condition through one merge key
+ * on one element, as an atom's name holds its key and `cx` keeps the last class of each, and two
+ * that something else writes, as a component joining class strings as text, are left to the order
+ * the sheet gives them. Anything else may meet on an element: conditions the sorter ranks alike
+ * share a sublayer (`orderTiedSublayers`), a layer holds sublayers whose rules set one value only
+ * at different specificities, so a `border-top` merged past a `border-color` of one specificity
+ * would give an element carrying both the other color, and two keys can set one property under one
+ * condition, as `srOnly` and `position` both set `position`. A merged rule goes where the first of
+ * the rules it merges was, so each of the others passes every rule between: a rule merges only
+ * where none of those sets a value it sets as specifically, under another condition, through
+ * another property or through another key (`lastCompeting`). Kept wherever such a rule shared its
+ * run, as the pass first kept them, rules cost a production app's sheet 2,101 selectors for the
+ * same winners; read as one key, as the pass then read them, two keys changed which of two
+ * declarations an element carrying both took in 189 pairs of that sheet's, and told apart, they
+ * cost it 189 more selectors (0.2%) and 0.01% more under brotli. The key behind a declaration is
+ * read off the atom a rule names, or, in a rule naming compounds alone, off what their atoms set,
+ * read before any is pruned (`mergeKeysOf`). A condition is read off the selectors naming a class,
+ * the class written `&`: `.dark &` and `[data-theme=dark] &`, which one atom writes together, are
+ * one, and `.light &` is another. Important declarations share one layer whatever their property's
+ * priority, where a shorthand and its longhand also resolve by source order, so a rule holding one
+ * stays as it is too.
  *
- * Within a layer, and within each conditional block in it: a run of rules, between two blocks.
- * A rule that stays is left as it was. One kept for a rule it would pass may merge once either loses
- * a selector, as when that rule leaves for one ahead of them both, so the selectors kept so are
- * merged again while that may be, and pruning the sheet again, as a framework copying it into
- * another output does, merges nothing more.
+ * Within a layer, and within each conditional block in it: a run of rules, between two blocks. A
+ * rule that stays is left as it was. One kept for a rule it would pass may merge once either loses
+ * a selector, as when that rule leaves for one ahead of them both, so a run that kept one is merged
+ * again while that changes it. A run that kept none merges nothing more: each selector in it is in
+ * one rule, or in that and rules naming atoms it stayed in for the bytes, which it meets again. So
+ * pruning the sheet again in the same build, as a framework copying it into another output does,
+ * merges nothing more.
  *
  * Last, a rule of the utilities holding more simple selectors than Chromium files is written as
  * several (`splitLongRule`). Only a compound written beside its atoms makes a rule longer, and only
  * here, so no other rule is read for it.
  */
-const mergeCompoundRules = (root: postcss.Root, layer: string, compounds: ReadonlyMap<string, number>) => {
+const mergeCompoundRules = (
+  root: postcss.Root,
+  layer: string,
+  compounds: ReadonlyMap<string, number>,
+  behind: Behind,
+) => {
   const sublayers: postcss.AtRule[] = []
   root.walkAtRules('layer', (atRule) => {
     const parent = atRule.parent as postcss.AtRule | undefined
@@ -437,22 +451,21 @@ const mergeCompoundRules = (root: postcss.Root, layer: string, compounds: Readon
     /** Rules that may hold more simple selectors than Chromium files: one takes a character at least. */
     const long: postcss.Rule[] = []
     /**
-     * The runs to merge, by their place among the container's runs, and in each, the selectors that
-     * may merge: every one, then those a rule was left where it was for.
+     * The runs to merge, by their place among the container's runs: every one, then each a round
+     * changed where a selector was left for a rule its declarations would pass.
      */
-    let only: ReadonlyMap<number, ReadonlySet<string>> | undefined
+    let only: ReadonlySet<number> | undefined
     /** What each rule was read as, kept for a later round. */
     const reads: Reads = new Map()
     do {
       const edits: RunEdits = { before: new Map(), removed: new Set() }
-      const again = new Map<number, ReadonlySet<string>>()
+      const changed = new Set<number>()
       let run: postcss.Rule[] = []
       let at = 0
       const merge = () => {
-        const selecting = only?.get(at)
-        if (run.length > 1 && (!only || selecting)) {
-          const waiting = mergeRun(run, compounds, edits, reads, selecting)
-          if (waiting) again.set(at, waiting)
+        if (run.length > 1 && (!only || only.has(at))) {
+          const merged = edits.before.size
+          if (mergeRun(run, compounds, behind, edits, reads) && edits.before.size > merged) changed.add(at)
         }
         run = []
         at++
@@ -481,7 +494,7 @@ const mergeCompoundRules = (root: postcss.Root, layer: string, compounds: Readon
         container.removeAll()
         container.append(nodes)
       }
-      only = again
+      only = changed
     } while (only.size)
     for (const rule of long)
       if (rule.parent && rule.selector.length > MAX_RULE_SIMPLE_SELECTORS) splitLongRule(rule, compounds)
@@ -525,7 +538,141 @@ const footprintOf = (property: string) => {
   return footprint
 }
 
-/** The last rule read so far to set a key through each of two setters, a property under a condition. */
+/**
+ * The atoms of compounds, by their escape-free names, setting each property under each condition:
+ * `${property}\0${template}${context}` for each declaration of each rule naming an atom alone, the
+ * atom written `&` and the at-rules around the rule its context (`contextOf`). Read off every sheet
+ * a session prunes before anything in it is pruned, and kept for the session: once its atom is
+ * pruned, a rule whose selectors a compound was given beside the atom's names the compound alone,
+ * and a copy of the sheet another environment of the build prunes again names only the atoms an
+ * element carries. @see mergeKeysOf
+ */
+const atomSettings = new WeakMap<StaticCompilationSession, Map<string, Set<string>>>()
+
+const contexts = new WeakMap<postcss.Container | postcss.Document, string>()
+
+/** The at-rules a container stands in and is, outermost first, `\0@media (…)` for each. */
+const contextOf = (container: postcss.Container | postcss.Document | undefined): string => {
+  if (container?.type !== 'atrule') return ''
+  let context = contexts.get(container)
+  if (context === undefined) {
+    const atRule = container as postcss.AtRule
+    context = `${contextOf(atRule.parent)}\0@${atRule.name} ${atRule.params}`
+    contexts.set(container, context)
+  }
+  return context
+}
+
+/** Notes what each atom of a compound sets, off the rules of the utilities naming it alone. @see atomSettings */
+const readAtomSettings = (root: postcss.Root, session: StaticCompilationSession) => {
+  let settings = atomSettings.get(session)
+  if (!settings) atomSettings.set(session, (settings = new Map()))
+  const compounds = new Set<string>()
+  const atoms = new Set<string>()
+  for (const [name, list] of session.compoundAtoms) {
+    compounds.add(bare(name))
+    for (const atom of list) atoms.add(bare(atom))
+  }
+  root.walkAtRules('layer', (layer) => {
+    if (layer.params !== session.utilityLayer || !layer.nodes) return
+    layer.walkRules((rule) => {
+      let properties: string[] | undefined
+      const context = contextOf(rule.parent)
+      for (const selector of rule.selector.includes(',') ? rule.selectors : [rule.selector.trim()]) {
+        // Written `&` as `readSelector` writes it, so a rule naming a compound in its place reads the same.
+        let atom: string | undefined
+        let alone = true
+        const template = selector.replace(CLASS_TOKEN, (token, name: string) => {
+          const className = bare(name)
+          if (!compounds.has(className) && !className.includes(':')) return token
+          if (atom === undefined && atoms.has(className)) atom = className
+          else if (className !== atom) alone = false
+          return '&'
+        })
+        if (!atom || !alone) continue
+        properties ??= rule.nodes.flatMap((node) => (node.type === 'decl' ? [node.prop.toLowerCase()] : []))
+        for (const property of properties) {
+          const setting = `${property}\0${template}${context}`
+          const setters = settings.get(setting) ?? settings.set(setting, new Set()).get(setting)!
+          setters.add(atom)
+        }
+      }
+    })
+  })
+}
+
+/** What the declarations of a rule are read as set through. @see mergeKeysOf */
+interface Behind {
+  /** The escape-free atoms of a compound, by its escape-free name. */
+  atomsOf: (compound: string) => readonly string[]
+  /** @see atomSettings */
+  settings: ReadonlyMap<string, ReadonlySet<string>>
+}
+
+/** The merge key an atom's name holds, by which the runtime `cx` keeps one class of two: its name up to the colon. */
+const mergeKeyOf = (atom: string) => atom.slice(0, atom.indexOf(':'))
+
+/** Numbers a merge key no other rule's equals. @see mergeKeysOf */
+let unknownKeys = 0
+
+/**
+ * For each property a rule sets, the merge key of the atom behind it (`cxKey` in the runtime `cx`):
+ * of the atoms the rule names, where they have one and every compound it names holds one of them,
+ * and in a rule naming only compounds, of the atoms they all hold that set the property under a
+ * condition of the rule's, inside the same at-rules (`atomSettings`), where those have one.
+ * Otherwise — a rule the optimizer merged from two whose classes stand for atoms of two keys, a
+ * rule merged from two of one compound's atoms setting the property, or one naming compounds whose
+ * atoms the session never read — a key no other rule's equals, so the rule competes with every
+ * other setting the property.
+ */
+const mergeKeysOf = (
+  { selectors, properties, templates }: Pick<ReturnType<typeof describeRule>, 'selectors' | 'properties' | 'templates'>,
+  context: string,
+  compounds: ReadonlyMap<string, number>,
+  behind: Behind,
+) => {
+  const atoms: string[] = []
+  const holding: string[] = []
+  for (const { own } of selectors)
+    for (const className of own) (compounds.has(className) ? holding : atoms).push(className)
+  const keys = new Map<string, string>()
+  if (atoms.length) {
+    const key = mergeKeyOf(atoms[0]!)
+    // Each compound beside them stands for one of the atoms, and so for their key.
+    const one =
+      atoms.every((atom) => mergeKeyOf(atom) === key) &&
+      holding.every((compound) => behind.atomsOf(compound).some((atom) => atoms.includes(atom)))
+    for (const property of properties) keys.set(property, one ? key : `?${unknownKeys++}`)
+    return keys
+  }
+  let common: readonly string[] | undefined
+  for (const compound of holding) {
+    const its = behind.atomsOf(compound)
+    common = common ? common.filter((atom) => its.includes(atom)) : its
+    if (!common.length) break
+  }
+  for (const property of properties) {
+    let key: string | undefined
+    let one = true
+    for (const template of templates) {
+      const setters = behind.settings.get(`${property}\0${template}${context}`)
+      if (!setters) continue
+      for (const atom of common ?? []) {
+        if (!setters.has(atom)) continue
+        const its = mergeKeyOf(atom)
+        if (key === undefined) key = its
+        else if (its !== key) one = false
+      }
+    }
+    keys.set(property, key !== undefined && one ? key : `?${unknownKeys++}`)
+  }
+  return keys
+}
+
+/**
+ * The last rule read so far to set a key through each of two setters, a property under a condition
+ * through a merge key.
+ */
 interface Latest {
   setter: string
   index: number
@@ -553,13 +700,20 @@ const lastOther = (latest: Map<number, Latest>, key: number, setter: string) => 
 /**
  * For each rule of a run, the last rule before it whose order against it decides a value an element
  * takes, or -1: one holding a declaration that competes with one of its own at its place
- * (`propertyFootprint`, `placeOf`), `border-width` and `border-bottom`, or `color` under `.dark &` and
- * under `[data-dark] &`, which are as specific. One property under one condition is left out, as no
- * element carries it twice, and so are two declarations of one rule, which keep their order wherever
- * it goes. @see mergeCompoundRules
+ * (`propertyFootprint`, `placeOf`), `border-width` and `border-bottom`, or `color` under `.dark &`
+ * and under `[data-dark] &`, which are as specific. One property under one condition through one
+ * merge key is left out, as no element carries it twice, and so are two declarations of one rule,
+ * which keep their order wherever it goes. Two keys can set one property under one condition —
+ * `srOnly` and `position` both set `position`, `_before` and `&::before` both style `::before` —
+ * and an element can carry both, which the runtime `cx` keeps. @see mergeCompoundRules
  */
 const lastCompeting = (
-  read: readonly { properties: ReadonlySet<string>; conditions: readonly string[]; templates: ReadonlySet<string> }[],
+  read: readonly {
+    properties: ReadonlySet<string>
+    conditions: readonly string[]
+    templates: ReadonlySet<string>
+    keys?: ReadonlyMap<string, string>
+  }[],
 ) => {
   const placeNumbers = new Map<string, number>()
   const writing = new Map<number, Latest>()
@@ -567,7 +721,7 @@ const lastCompeting = (
   /** By place, what sets anything there, and what sets `all`. */
   const styling = new Map<number, Latest>()
   const resetting = new Map<number, Latest>()
-  return read.map(({ properties, conditions, templates }, index) => {
+  return read.map(({ properties, conditions, templates, keys }, index) => {
     const places = new Set<number>()
     for (const template of templates) {
       const place = placeOf(template)
@@ -579,7 +733,7 @@ const lastCompeting = (
     for (const property of properties) {
       const { reads, writes, resets } = footprintOf(property)
       for (const condition of conditions) {
-        const setter = `${property}\0${condition}`
+        const setter = `${property}\0${condition}\0${keys!.get(property)}`
         for (const place of places) {
           last = Math.max(last, lastOther(resetting, place, setter))
           if (resets) last = Math.max(last, lastOther(styling, place, setter))
@@ -592,7 +746,7 @@ const lastCompeting = (
     for (const property of properties) {
       const { reads, writes, resets } = footprintOf(property)
       for (const condition of conditions) {
-        const setter = `${property}\0${condition}`
+        const setter = `${property}\0${condition}\0${keys!.get(property)}`
         for (const place of places) {
           for (const key of writes) noteLatest(writing, place + key, setter, index)
           for (const key of reads) noteLatest(reading, place + key, setter, index)
@@ -649,7 +803,17 @@ const describeRule = (
     conditions = [...byClass.values()].map((set) => [...set].sort().join('\0'))
   }
   const atom = selectors.some(({ own }) => own.some((className) => !compounds.has(className)))
-  return { rule, selectors, properties, conditions, templates, atom, movable }
+  return {
+    rule,
+    selectors,
+    properties,
+    conditions,
+    templates,
+    atom,
+    movable,
+    /** Read only for a run that may merge. @see mergeKeysOf */
+    keys: undefined as ReadonlyMap<string, string> | undefined,
+  }
 }
 
 const readRule = (rule: postcss.Rule, compounds: ReadonlyMap<string, number>) => {
@@ -675,21 +839,18 @@ interface RunEdits {
 }
 
 /**
- * One run of rules of a layer inside the utilities, merged where it can be, or only its `selecting`
- * selectors: those a rule was left where it was for, where that rule or the one it would pass has
- * since changed, so that merging the run again may merge them. Nothing else can merge then: a
- * selector merged into one rule, or left where it was for the bytes, meets the same rules again.
- * @see mergeCompoundRules
+ * One run of rules of a layer inside the utilities, merged where it can be. Whether a selector was
+ * left in a rule for one its declarations would pass. @see mergeCompoundRules
  */
 const mergeRun = (
   rules: readonly postcss.Rule[],
   compounds: ReadonlyMap<string, number>,
+  behind: Behind,
   edits: RunEdits,
   reads: Reads,
-  selecting?: ReadonlySet<string>,
-): ReadonlySet<string> | undefined => {
+): boolean => {
   // A rule holding rules reads its selector into theirs.
-  if (rules.some((rule) => rule.nodes.some((node) => node.type !== 'decl' && node.type !== 'comment'))) return
+  if (rules.some((rule) => rule.nodes.some((node) => node.type !== 'decl' && node.type !== 'comment'))) return false
 
   const read = rules.map((rule) => {
     let entry = reads.get(rule)
@@ -698,24 +859,25 @@ const mergeRun = (
   })
 
   // A run naming no compound has nothing to merge, and its order nothing to read.
-  if (!read.some(({ selectors, movable }) => movable && selectors.some(({ compound }) => compound))) return
+  if (!read.some(({ selectors, movable }) => movable && selectors.some(({ compound }) => compound))) return false
+  const context = contextOf(rules[0]!.parent)
+  for (const entry of read) entry.keys ??= mergeKeysOf(entry, context, compounds, behind)
   const competing = lastCompeting(read)
   /** The rules each selector naming one compound would be merged from, by index. */
   const from = new Map<string, number[]>()
   /** What was read of each of those selectors. */
   const selectorReads = new Map<string, SelectorRead>()
-  /** Each selector left where it was in a rule for a rule it would pass, with both, by index. */
-  const waiting: { selector: string; index: number; past: number }[] = []
   let paired = false
+  let held = false
   read.forEach(({ selectors, movable }, index) => {
     if (!movable) return
     for (const each of selectors) {
       const { selector, compound } = each
-      if (!compound || (selecting && !selecting.has(selector))) continue
+      if (!compound) continue
       const indices = from.get(selector) ?? from.set(selector, []).get(selector)!
       // Merged before the first of its rules, this one would pass every rule between.
       if (indices.length && competing[index]! >= indices[0]!) {
-        waiting.push({ selector, index, past: competing[index]! })
+        held = true
         continue
       }
       indices.push(index)
@@ -724,7 +886,7 @@ const mergeRun = (
     }
   })
   // No compound is named in two rules it may merge from, as in a run merged already.
-  if (!paired) return
+  if (!paired) return held
 
   // Selectors merged from the same rules share the rule they are merged into. Leaving the rules that
   // name an atom is decided for all of them at once, as one rule's worth of declarations is written
@@ -766,7 +928,7 @@ const mergeRun = (
     const group = merged.get(key) ?? merged.set(key, { indices, selectors: [] }).get(key)!
     group.selectors.push(selector)
   }
-  if (!merged.size) return
+  if (!merged.size) return held
 
   // What leaves each rule: a selector stays in any rule it was not merged from, as one naming an atom.
   const moved = new Map<number, Set<string>>()
@@ -804,13 +966,7 @@ const mergeRun = (
       reads.delete(rule)
     }
   }
-  // A rule leaving moves what it sets ahead of the rules it was between, and a selector leaving one
-  // can leave it setting a value under one condition alone: either may let a selector waiting merge.
-  let again: Set<string> | undefined
-  for (const { selector, index, past } of waiting) {
-    if (moved.has(index) || moved.has(past)) (again ??= new Set()).add(selector)
-  }
-  return again
+  return held
 }
 
 /**
@@ -1042,6 +1198,8 @@ export const pruneStaticCss = (
     return false
   }
 
+  // What each atom sets, read before compounds are written beside the atoms and the atoms pruned.
+  if (prune && session.compoundAtoms.size) readAtomSettings(root, session)
   // Before pruning, which takes out an atom nothing names but a compound. Every compound the sheet
   // is required to give rules, too: the projection of what is used and the classes required can be
   // read off different environments' states.
@@ -1289,10 +1447,24 @@ export const pruneStaticCss = (
   if (prune && session.compoundAtoms.size) {
     const shortBy = new Map<string, number>()
     for (const [hashed, name] of session.compoundNames ?? []) shortBy.set(name, hashed.length - name.length)
+    const atomsByCompound = new Map([...session.compoundAtoms].map(([name, atoms]) => [bare(name), atoms]))
+    const bareAtoms = new Map<string, readonly string[]>()
     mergeCompoundRules(
       root,
       session.utilityLayer,
       new Map([...session.compoundAtoms.keys()].map((name) => [bare(name), shortBy.get(name) ?? 0])),
+      {
+        atomsOf: (compound) => {
+          let atoms = bareAtoms.get(compound)
+          if (!atoms) {
+            atoms = atomsByCompound.get(compound) ?? []
+            if (atoms.some((atom) => atom.includes('\\'))) atoms = atoms.map(bare)
+            bareAtoms.set(compound, atoms)
+          }
+          return atoms
+        },
+        settings: atomSettings.get(session) ?? new Map(),
+      },
     )
   }
   const written = root.toString()

@@ -1491,26 +1491,64 @@ describe("a compound's rules in a sublayer", () => {
     expect(matchedLonghands(once, new Set(['_cmpnd01', '_cmpnd02']))).toEqual(matchedLonghands(css, atoms))
   })
 
-  test('are merged once a rule between theirs no longer sets a value of theirs another way, though it stays', () => {
-    // `_cmpnd02` leaves the `border-top` rule `_cmpnd03` keeps, which then sets it under `.dark` alone,
-    // as `_cmpnd01` does, and no element carries two classes doing that: `_cmpnd01`'s rules pass nothing.
-    const session = sessionFor({
-      _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'],
-      _cmpnd02: ['_cccccc:3', '_dddddd:4'],
-      _cmpnd03: ['_eeeeee:5'],
-    })
+  // `srOnly` and `position` both set `position`, each through a merge key of its own, so the runtime
+  // `cx` keeps both on an element, which takes the later rule's.
+  test('stay where a rule between theirs sets their property under their condition through another merge key', () => {
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'] }, ['_cccccc:3'])
     const css = sublayer(
-      '.light ._cmpnd02{margin:0}.dark ._cmpnd01{color:red}' +
-        '.light ._cmpnd02,.dark ._cmpnd03{border-top:1px solid green}.dark ._cmpnd01{border-top:2px solid blue}',
+      '._aaaaaa\\:1{color:red}._cccccc\\:3{position:relative}._bbbbbb\\:2{position:absolute;width:1px}',
     )
     const once = pruneStaticCss(css, session)
     expect(once).toContain(
-      '@layer s1{.light ._cmpnd02{margin:0;border-top:1px solid green}' +
-        '.dark ._cmpnd01{color:red;border-top:2px solid blue}.dark ._cmpnd03{border-top:1px solid green}}',
+      '@layer s1{._cmpnd01{color:red}._cccccc\\:3{position:relative}._cmpnd01{position:absolute;width:1px}}',
     )
     expect(pruneStaticCss(once, session)).toBe(once)
-    const together = new Set(['_cmpnd01', '_cmpnd02'])
-    expect(matchedLonghands(once, together)).toEqual(matchedLonghands(css, together))
+    const atoms = new Set(['_aaaaaa:1', '_bbbbbb:2', '_cccccc:3'])
+    expect(matchedLonghands(once, new Set(['_cmpnd01', '_cccccc:3']))).toEqual(matchedLonghands(css, atoms))
+    // Set through their key, `position` comes from an atom `cx` never leaves on an element beside
+    // theirs, and they merge.
+    const own = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'] }, ['_bbbbbb:4'])
+    expect(pruneStaticCss(css.replace('_cccccc\\:3', '_bbbbbb\\:4'), own)).toContain(
+      '@layer s1{._cmpnd01{color:red;position:absolute;width:1px}._bbbbbb\\:4{position:relative}}',
+    )
+  })
+
+  test('are merged once a rule between theirs no longer sets a value of theirs another way, though it stays', () => {
+    // `_cmpnd02` leaves the `border-top` rule `_cmpnd03` keeps, which then sets it under `[data-dark]`
+    // alone, as `_cmpnd01` does. Through the merge key of `_cmpnd01`'s atom, `_bbbbbb`, which `cx`
+    // leaves on an element once, `_cmpnd01`'s rules pass nothing; through another, they would pass a
+    // rule an element can carry beside theirs, and stay apart.
+    const prune = (rival: string) => {
+      const session = sessionFor({
+        _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'],
+        _cmpnd02: ['_cccccc:3', '_dddddd:4'],
+        _cmpnd03: [rival],
+      })
+      const css = sublayer(
+        `[data-light] ._dddddd\\:4{margin:0}[data-dark] ._aaaaaa\\:1{color:red}` +
+          `[data-light] ._cccccc\\:3,[data-dark] .${rival.replace(':', '\\:')}{border-top:1px solid green}` +
+          `[data-dark] ._bbbbbb\\:2{border-top:2px solid blue}`,
+      )
+      const once = pruneStaticCss(css, session)
+      expect(pruneStaticCss(once, session)).toBe(once)
+      // An element carrying two compounds takes what one carrying their atoms took.
+      const carrying = (...compounds: string[]) => {
+        const atoms = new Set(compounds.flatMap((name) => session.compoundAtoms.get(name)!))
+        expect(matchedLonghands(once, new Set(compounds))).toEqual(matchedLonghands(css, atoms))
+      }
+      carrying('_cmpnd01', '_cmpnd02')
+      return { once, carrying }
+    }
+    expect(prune('_bbbbbb:5').once).toContain(
+      '@layer s1{[data-light] ._cmpnd02{margin:0;border-top:1px solid green}' +
+        '[data-dark] ._cmpnd01{color:red;border-top:2px solid blue}[data-dark] ._cmpnd03{border-top:1px solid green}}',
+    )
+    const { once, carrying } = prune('_eeeeee:5')
+    expect(once).toContain(
+      '@layer s1{[data-light] ._cmpnd02{margin:0;border-top:1px solid green}[data-dark] ._cmpnd01{color:red}' +
+        '[data-dark] ._cmpnd03{border-top:1px solid green}[data-dark] ._cmpnd01{border-top:2px solid blue}}',
+    )
+    carrying('_cmpnd01', '_cmpnd03')
   })
 
   test('are merged once the rule they stayed in no longer styles the pseudo-element a rule between styles', () => {
@@ -1560,8 +1598,11 @@ describe("a compound's rules in a sublayer", () => {
     expect(pruneStaticCss(css, session)).toContain(
       '.dark ._cmpnd01{background:black}.light ._cmpnd01{color:black}.dark ._cmpnd01{color:white}',
     )
+    // A sheet naming only compounds, whose atoms the session never read, says nothing of which atom
+    // sets each `color`, so the two rules count as setting it through two merge keys, as `_dark` and
+    // `'.dark &'` would, and the later is not merged past the earlier.
     expect(pruneStaticCss(css.replace('.light', '.dark'), session)).toContain(
-      '.dark ._cmpnd01{background:black;color:black;color:white}',
+      '.dark ._cmpnd01{background:black;color:black}.dark ._cmpnd01{color:white}',
     )
   })
 

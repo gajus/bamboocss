@@ -1405,6 +1405,37 @@ describe("a compound's rules in a sublayer", () => {
     )
   })
 
+  test('stay where another rule of their run sets a value of theirs, as `border-color` does of `border-top`', () => {
+    // An element carrying both compounds takes its top border's color from the later of the two rules.
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'], _cmpnd02: ['_cccccc:3'] })
+    const rules = (other: string) =>
+      sublayer(`._aaaaaa\\:1{color:red}._cccccc\\:3{${other}}._bbbbbb\\:2{border-top:1px solid green}`)
+    expect(pruneStaticCss(rules('border-color:blue'), session)).toContain(
+      '._cmpnd01{color:red}._cmpnd02{border-color:blue}._cmpnd01{border-top:1px solid green}',
+    )
+    // `inline-size` resolves to `width` in a horizontal writing mode, but sets nothing of a border.
+    expect(pruneStaticCss(rules('inline-size:0'), session)).toContain(
+      '._cmpnd01{color:red;border-top:1px solid green}._cmpnd02{inline-size:0}',
+    )
+  })
+
+  test('are merged past a rule setting their property more specifically, whose order decides nothing', () => {
+    // Specificity decides between the two, so the hover wins wherever it stands.
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'] }, ['_dddddd:4'])
+    const css = sublayer('._aaaaaa\\:1{margin:0}._dddddd\\:4:hover{color:blue}._bbbbbb\\:2{color:red}')
+    expect(pruneStaticCss(css, session)).toContain('._cmpnd01{margin:0;color:red}._dddddd\\:4:hover{color:blue}')
+  })
+
+  test('are merged past a rule styling another pseudo-element', () => {
+    const session = sessionFor({ _cmpnd01: ['_aaaaaa:1', '_bbbbbb:2'] }, ['_dddddd:4'])
+    const css = sublayer(
+      '._aaaaaa\\:1::before{content:""}._dddddd\\:4::after{content:"x"}._bbbbbb\\:2::before{color:red}',
+    )
+    expect(pruneStaticCss(css, session)).toContain(
+      '._cmpnd01::before{content:"";color:red}._dddddd\\:4::after{content:"x"}',
+    )
+  })
+
   // The prune keeps a selector naming a class beside an atom, `.dark ._atom`, so these name only
   // compounds, as a copy of a pruned sheet does.
   test('read a condition off the classes beside the compound, so nested themes keep their order', () => {

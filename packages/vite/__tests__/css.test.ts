@@ -1372,8 +1372,8 @@ describe('a compound class a lazy chunk writes', () => {
     const { emitFile, entrySheet, lazySheet } = await run('_cmplazy')
 
     expect(emitFile).toHaveBeenCalledOnce()
-    expect(lazySheet).toMatch(/\._cmplazy\{color:#400\}/)
-    expect(lazySheet).toMatch(/\._cmplazy\{width:905px\}/)
+    // Merged into one rule, as nothing else in the sublayer sets what its rules set.
+    expect(lazySheet).toMatch(/\._cmplazy\{color:#400;width:905px\}/)
     expect(entrySheet).not.toContain('_cmplazy')
     expect(entrySheet, "the entry's atom").toMatch(/\.c_\\\[\\#400\\\]\{color:#400\}/)
   })

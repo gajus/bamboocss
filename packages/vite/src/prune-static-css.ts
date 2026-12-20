@@ -1,3 +1,4 @@
+import { EVERY_PROPERTY, propertyFootprint, selectorPlace } from '@bamboocss/core'
 import { logger } from '@bamboocss/logger'
 import { truncateList } from '@bamboocss/shared'
 import postcss from 'postcss'
@@ -397,15 +398,19 @@ const aliasCompoundClasses = (
  * their own, unless they share every rule they merge, when they share the merged one too.
  *
  * Two rules of one sublayer resolve against each other by source order only where an element
- * matches both and both set one property. The compiler and the runtime `cx` never write two classes
- * setting a property under one condition on one element, and two that something else writes, as a
- * component joining class strings as text, are left to the order the sheet gives them. But
- * conditions the sorter ranks alike share a sublayer (`orderTiedSublayers`), where two can both
- * apply, so a rule setting a property its run also sets under another condition stays where it is.
- * A condition is read off the selectors naming a class, the class written `&`: `.dark &` and
- * `[data-theme=dark] &`, which one atom writes together, are one, and `.light &` is another.
- * Important declarations share one sublayer whatever their property's priority, where a shorthand
- * and its longhand also resolve by source order, so a rule holding one stays as it is too.
+ * matches both and both set one value as specifically: one property, or two whose footprints meet
+ * (`propertyFootprint`), of the element or of one pseudo-element of it. The compiler and the runtime
+ * `cx` never write two classes setting a property under one condition on one element, and two that
+ * something else writes, as a component joining class strings as text, are left to the order the
+ * sheet gives them. Anything else may meet on an element: conditions the sorter ranks alike share
+ * a sublayer (`orderTiedSublayers`), and so do properties of one priority whatever they set, so a
+ * `border-top` merged past a `border-color` would give an element carrying both the other color. So
+ * a rule setting a value that another rule of its run sets as specifically, under another condition
+ * or through another property, stays where it is (`orderedRules`). A condition is read off the
+ * selectors naming a class, the class written `&`: `.dark &` and `[data-theme=dark] &`, which one
+ * atom writes together, are one, and `.light &` is another. Important declarations share one
+ * sublayer whatever their property's priority, where a shorthand and its longhand also resolve by
+ * source order, so a rule holding one stays as it is too.
  *
  * Within a sublayer, and within each conditional block in it: a run of rules, between two blocks.
  * A rule that stays is left as it was, and a merged rule is the only one its selectors have in the
@@ -463,6 +468,116 @@ const mergeCompoundRules = (root: postcss.Root, layer: string, compounds: Readon
   for (const sublayer of sublayers) visit(sublayer)
 }
 
+const placesByTemplate = new Map<string, string>()
+
+/** Where the declarations of a selector meet others in the cascade (`selectorPlace`), read off its template. */
+const placeOf = (template: string) => {
+  let place = placesByTemplate.get(template)
+  if (place === undefined) {
+    // Each class written `.x` counts as a class does, which `&` alone would not inside `:is(&, &)`.
+    place = selectorPlace(template.replaceAll('&', '.x'))
+    if (placesByTemplate.size > 4096) placesByTemplate.clear()
+    placesByTemplate.set(template, place)
+  }
+  return place
+}
+
+/** Each key of a property's footprint as a number, for every run to share. */
+const keyNumbers = new Map<string, number>()
+/** Places are numbered per run, and a key's number is added to its place's times this. */
+const KEYS_PER_PLACE = 2 ** 20
+
+/** A property's footprint by key numbers, and whether it is `all`'s, which meets every key. */
+const footprints = new Map<string, { reads: number[]; writes: number[]; resets: boolean }>()
+const footprintOf = (property: string) => {
+  let footprint = footprints.get(property)
+  if (!footprint) {
+    const number = (key: string) => {
+      let at = keyNumbers.get(key)
+      if (at === undefined) keyNumbers.set(key, (at = keyNumbers.size))
+      return at
+    }
+    const { reads, writes } = propertyFootprint(property)
+    footprint = { reads: reads.map(number), writes: writes.map(number), resets: writes.includes(EVERY_PROPERTY) }
+    footprints.set(property, footprint)
+  }
+  return footprint
+}
+
+/** By key, what sets it in a run, a property under a condition, and the rule doing so, or -1 for several. */
+type Setters = Map<number, Map<string, number>>
+
+const note = (setters: Setters, key: number, setter: string, index: number) => {
+  let rules = setters.get(key)
+  if (!rules) setters.set(key, (rules = new Map()))
+  const seen = rules.get(setter)
+  rules.set(setter, seen === undefined || seen === index ? index : -1)
+}
+
+/** Whether something other than `setter` sets `key` in a rule other than the one at `index`. */
+const setElsewhere = (setters: Setters, key: number, setter: string, index: number) => {
+  const rules = setters.get(key)
+  if (rules) for (const [other, at] of rules) if (other !== setter && at !== index) return true
+  return false
+}
+
+/**
+ * The rules of a run whose order decides a value an element takes, by index: each holds a declaration
+ * another rule's competes with at its place (`propertyFootprint`, `placeOf`), `border-width` and
+ * `border-bottom`, or `color` under `.dark &` and under `[data-dark] &`, which are as specific. One
+ * property under one condition is left out, as no element carries it twice. @see mergeCompoundRules
+ */
+const orderedRules = (
+  read: readonly { properties: ReadonlySet<string>; conditions: readonly string[]; templates: ReadonlySet<string> }[],
+) => {
+  const placeNumbers = new Map<string, number>()
+  const places = read.map(({ templates }) => {
+    const numbers = new Set<number>()
+    for (const template of templates) {
+      const place = placeOf(template)
+      let at = placeNumbers.get(place)
+      if (at === undefined) placeNumbers.set(place, (at = placeNumbers.size))
+      numbers.add(at * KEYS_PER_PLACE)
+    }
+    return [...numbers]
+  })
+  const writing: Setters = new Map()
+  const reading: Setters = new Map()
+  /** By place, what sets anything there, and what sets `all`. */
+  const styling: Setters = new Map()
+  const resetting: Setters = new Map()
+  const visit = (each: (place: number, setter: string, property: string, index: number) => void) => {
+    read.forEach(({ properties, conditions }, index) => {
+      for (const property of properties) {
+        for (const condition of conditions) {
+          const setter = `${property}\0${condition}`
+          for (const place of places[index]!) each(place, setter, property, index)
+        }
+      }
+    })
+  }
+  visit((place, setter, property, index) => {
+    const { reads, writes, resets } = footprintOf(property)
+    for (const key of writes) note(writing, place + key, setter, index)
+    for (const key of reads) note(reading, place + key, setter, index)
+    note(resets ? resetting : styling, place, setter, index)
+  })
+  const ordered = new Set<number>()
+  visit((place, setter, property, index) => {
+    if (ordered.has(index)) return
+    const { reads, writes, resets } = footprintOf(property)
+    if (
+      setElsewhere(resetting, place, setter, index) ||
+      (resets && setElsewhere(styling, place, setter, index)) ||
+      writes.some((key) => setElsewhere(reading, place + key, setter, index)) ||
+      reads.some((key) => setElsewhere(writing, place + key, setter, index))
+    ) {
+      ordered.add(index)
+    }
+  })
+  return ordered
+}
+
 /** The rules a container gains before each of its rules, and the rules it loses. */
 interface RunEdits {
   before: Map<postcss.ChildNode, postcss.Rule[]>
@@ -516,25 +631,21 @@ const mergeRun = (rules: readonly postcss.Rule[], compounds: ReadonlyMap<string,
       selectors,
       properties: new Set(declarations.map((declaration) => declaration.prop.toLowerCase())),
       conditions,
+      templates,
       atom,
       movable: !declarations.some((declaration) => declaration.important),
     }
   })
 
-  // The conditions each property is set under in the run.
-  const setUnder = new Map<string, Set<string>>()
-  for (const { properties, conditions } of read) {
-    for (const property of properties) {
-      const set = setUnder.get(property) ?? setUnder.set(property, new Set()).get(property)!
-      for (const condition of conditions) set.add(condition)
-    }
-  }
+  // A run naming no compound has nothing to merge, and its order nothing to read.
+  if (!read.some(({ selectors, movable }) => movable && selectors.some(({ compound }) => compound))) return
+  const ordered = orderedRules(read)
   /** The rules each selector naming one compound would be merged from, by index. */
   const from = new Map<string, number[]>()
   /** How long each of those selectors would be with its compound going by its hash. */
   const hashedLengths = new Map<string, number>()
-  read.forEach(({ selectors, properties, movable }, index) => {
-    if (!movable || [...properties].some((property) => setUnder.get(property)!.size > 1)) return
+  read.forEach(({ selectors, movable }, index) => {
+    if (!movable || ordered.has(index)) return
     for (const { selector, compound, hashedLength } of selectors) {
       if (!compound) continue
       const indices = from.get(selector) ?? from.set(selector, []).get(selector)!

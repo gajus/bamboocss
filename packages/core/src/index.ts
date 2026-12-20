@@ -16,6 +16,13 @@ export {
 } from './naming-agreement'
 export { expandNestedCss } from './optimize'
 export { Patterns, type PatternNode } from './patterns'
+export {
+  EVERY_PROPERTY,
+  propertiesCompete,
+  propertyFootprint,
+  selectorPlace,
+  type PropertyFootprint,
+} from './property-overlap'
 export { pruneKeyframes } from './prune-keyframes'
 export { prunePreflight, prunesPreflight } from './prune-preflight'
 export { pruneTokenVars } from './prune-tokens'

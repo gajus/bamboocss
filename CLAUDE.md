@@ -145,12 +145,16 @@ are merged into one at the first of them (`mergeCompoundRules`), so an element m
 rather than per declaration. A rule naming an atom keeps the atom, and compounds leave it only where that writes fewer
 bytes than it frees, their selectors there against its declarations copied into their own rule: always leaving grew a
 documentation site's sheet 3.5% gzipped, and leaving by bytes took a production app's 2.3 MB sheet down 15% gzipped and
-7% under brotli. A rule holding `!important` or setting a property its run also sets under another condition stays, read
-per class off the selectors with each atom or compound written `&`: `.dark &` and `[data-theme=dark] &` written by one
-atom are one condition, `.light &` another. The prune keeps `.dark ._atom` whole, so a rule with a class beside its atom
-names an atom. A rule that stays is untouched, and a second pass writes no selector for a compound the sheet names
-already (`given`), which may have left its atoms' rules, so a sheet pruned twice comes out as once; the cascade oracle
-in `compound-classes.test.ts` checks a tied sublayer, and elements carrying the atoms too. A rule then holding more than
+7% under brotli. A rule holding `!important` stays, as does one setting a value another rule of its run sets as
+specifically, under another condition or through another property (`orderedRules`, reading overlap off
+`propertyFootprint`): an element carrying `border-color` and `border-top` takes the later. Checking one property under
+two conditions alone, as the pass did, changed the winner of 3,055 pairs of a production app's declarations an element
+could carry together, `border-top` moved past `border-color`, `gap` past `grid-gap`. Conditions are read per class off
+the selectors with each atom or compound written `&`: `.dark &` and `[data-theme=dark] &` written by one atom are one
+condition, `.light &` another. The prune keeps `.dark ._atom` whole, so a rule with a class beside its atom names an
+atom. A rule that stays is untouched, and a second pass writes no selector for a compound the sheet names already
+(`given`), which may have left its atoms' rules, so a sheet pruned twice comes out as once; the cascade oracle in
+`compound-classes.test.ts` checks a tied sublayer, and elements carrying the atoms too. A rule then holding more than
 4,096 simple selectors is written as several in a row, each naming the atoms the one did (`splitLongRule`, in
 `mergeCompoundRules`): Chromium skips every selector of a rule from its 8,192nd simple selector on, without a word, and
 WebKit splits only a rule at a sheet's top level, where no utility is. A sheet holding more than the 262,144 selectors

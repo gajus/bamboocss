@@ -18,5 +18,8 @@ layers inside `utilities` where it declared 2,337.
   in every writing mode.
 - Merging a compound's rules runs over a layer, and splitting a sheet per chunk keeps two classes an element carries
   together in one sheet only where they compete in one layer, rather than wherever they shared a sublayer.
-- On a production app, the stylesheet is 2.7% smaller, 2.1% gzipped and 1.5% under brotli, with 81 fewer rules, and the
-  browser has under a quarter of the layers to step through on each style recalculation.
+- On a production app, the stylesheet is 2.7% smaller, 2.1% gzipped and 1.5% under brotli, with 81 fewer rules. Chrome
+  looks each layer up by name among its siblings one at a time, when it reads a sheet's rules and again when it orders
+  every sheet's layers, which it does over whenever a sheet is added. Applying that app's sheet to its home page takes
+  2.3 ms (7%) less, and adding a tenth chunk sheet, each declaring every layer, takes 1.0 ms rather than 11.5. A full
+  style recalculation of the page is unchanged.

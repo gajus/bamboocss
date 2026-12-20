@@ -606,9 +606,10 @@ export class Layers {
    * place. Idempotent, so the layer root can be asked for more than once.
    *
    * The keys order every sublayer against every other, and most of those orders decide nothing:
-   * a sublayer of `color` rules and one of `margin` rules never set one value. Each layer the
-   * browser walks costs it, on every style recalculation, a step for each rule list an element is
-   * matched against, so a production app's 2,328 sublayers were 2,328 layers to step through. So
+   * a sublayer of `color` rules and one of `margin` rules never set one value. Chrome finds a
+   * layer by name among its siblings one at a time, when it reads a sheet's rules and again each
+   * time a sheet is added, so a production app's 2,337 sublayers cost about 2 ms of applying its
+   * sheet, and 11.5 ms of adding a tenth chunk sheet declaring them all. So
    * sublayers share a layer unless their order decides something (`layerSublayers`), and a layer
    * holds its sublayers' rules in their order. Names give the layer's position, `u12`, and
    * `important` for the important declarations' own, but in a minified sheet, where that is the

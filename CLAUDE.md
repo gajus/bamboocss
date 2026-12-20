@@ -683,18 +683,23 @@ Brief description of the change and its impact.
    one value of one element or of one pseudo-element of it, through one property, a shorthand and its longhand, a
    logical property and a physical one it can resolve to, or an alias (`propertyFootprint` in
    `packages/core/src/property-overlap.ts`, generated from Chromium's property data and checked against what Chrome sets
-   in `property-overlap.test.ts`). The browser steps through every layer on each style recalculation, and a production
-   app's 2,337 sublayers are 540 layers. A layer holds rules only specificity keeps apart, so the prune's merge and the
-   chunk split read the same overlap (`orderedRules`, `unsafeToMove`) before moving one past another. Conditions the
-   sorter ranks alike (`_dark`, `&[data-active]`) are ordered by the order each style object wrote them in, per
-   property: the encoder notes it per owner (`written_orders`), and sublayers that objects order both ways are merged
-   into one whose rules are placed to suit every object (`orderTiedSublayers`). A new path into `processAtomic` writes
-   such orders unless it runs under `withoutWrittenOrder`, as `staticCss` does.
-   `packages/core/__tests__/cascade-oracle.test.ts` models the browser's cascade and pins the winner of every competing
-   pair in a corpus; a change to where rules are written has to leave that snapshot untouched. Rules enter the postcss
-   tree as strings, which strips their positions, so the dev server's source map for the stylesheet is read off the
-   served text (`cssSourceMap` in `packages/vite/src/css-output-module.ts`) against call sites the encoder recorded
-   under `recordOrigins` — on only when Vite's `css.devSourcemap` is.
+   in `property-overlap.test.ts`). A production app's 2,337 sublayers are 540 layers. Chrome finds a layer by name among
+   its siblings one at a time (`FindDirectSubLayer`), when it reads a sheet's rules and again when it orders every
+   sheet's layers, which it redoes whenever a sheet is added: applying that app's sheet to its home page took 2.3 ms
+   (7%) less, and adding a tenth chunk sheet, each declaring every layer, 1.0 ms where it took 11.5. Its full style
+   recalculation did not move. Chrome walks a sheet's layers for each list of rules it matches an element against, but
+   only to the layer of the last rule that matched, and an element's rules sit mostly in the first few hundred. A layer
+   holds rules only specificity keeps apart, so the prune's merge and the chunk split read the same overlap
+   (`orderedRules`, `unsafeToMove`) before moving one past another. Conditions the sorter ranks alike (`_dark`,
+   `&[data-active]`) are ordered by the order each style object wrote them in, per property: the encoder notes it per
+   owner (`written_orders`), and sublayers that objects order both ways are merged into one whose rules are placed to
+   suit every object (`orderTiedSublayers`). A new path into `processAtomic` writes such orders unless it runs under
+   `withoutWrittenOrder`, as `staticCss` does. `packages/core/__tests__/cascade-oracle.test.ts` models the browser's
+   cascade and pins the winner of every competing pair in a corpus; a change to where rules are written has to leave
+   that snapshot untouched. Rules enter the postcss tree as strings, which strips their positions, so the dev server's
+   source map for the stylesheet is read off the served text (`cssSourceMap` in
+   `packages/vite/src/css-output-module.ts`) against call sites the encoder recorded under `recordOrigins` — on only
+   when Vite's `css.devSourcemap` is.
 3. Optimization → `packages/core/src/optimize.ts` dispatches; the PostCSS plugin order lives in
    `packages/core/src/plugins/optimize-postcss.ts`
    - LightningCSS path: `packages/plugin-lightningcss/src/optimize-lightningcss.ts`, reached through the `css:optimize`

@@ -1188,6 +1188,9 @@ pub struct NativeRenderGraphOptions {
     pub packages: Vec<String>,
     /// A library's build, whose every export its consumers render as many times as they do.
     pub library: Option<bool>,
+    /// The project's files `files` leaves out, as the build's entries outside `include` are: one
+    /// reaching into `files` is read for what it runs of them.
+    pub beyond: Option<Vec<String>>,
 }
 
 /// How many times a page runs each function of a project. See `renderGraph`.
@@ -1218,6 +1221,7 @@ pub fn render_graph(files: Vec<String>, options: NativeRenderGraphOptions) -> Na
             .collect(),
         packages: options.packages.into_iter().collect(),
         library: options.library.unwrap_or(false),
+        beyond: options.beyond.unwrap_or_default(),
     };
     NativeRenderGraph {
         graph: Arc::new(render::RenderGraph::build(&files, &graph_options)),

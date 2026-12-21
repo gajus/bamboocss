@@ -2667,6 +2667,9 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
    * module names a function of is given none to import it by. @see NativeFoldOptions.exportBindings
    */
   let libraryBuild = false
+  /** The build's root, and the folders its environments write to, which the render graph reads around. */
+  let viteRoot: string | undefined
+  let outDirs: string[] = []
   /**
    * How many times a page runs each function of the project, read once for each build, at its
    * first compile, by when the inventory has been scanned, for a production build to write a class
@@ -2849,6 +2852,35 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
   }
 
   /**
+   * The root's other files, beside the inventory, for the render graph to read those that reach
+   * into it: an entry outside `include` renders what it imports or globs as many times as it does,
+   * as a benchmark's harness renders each case a thousand times, and a component only it renders is
+   * no page.
+   *
+   * Less the folders the config writes to, and the one holding such a folder with its siblings,
+   * `dist` of `dist/client` and `dist/server`, taken to hold bundles alone. That only spares reading
+   * bundles, a production app's 18 MB of server bundles 76 ms, and changes no count: the graph keeps
+   * a file whose text names the inventory by a relative path, an alias, a `#` import or a glob,
+   * which a bundle never does, so builds of one app writing to folders apart, which read each
+   * other's bundles, keep the same files. @see NativeRenderGraphOptions.beyond
+   */
+  const filesBeyond = (context: CompilationGeneration['context']): string[] => {
+    const cwd = viteRoot ?? context.config.cwd
+    const output = new Set<string>()
+    for (const outDir of outDirs) {
+      const written = relative(cwd, outDir).split('\\').join('/')
+      const folders = written.split('/')
+      if (!written || written === '.' || folders[0] === '..' || isAbsolute(written)) continue
+      output.add(folders.length > 1 ? folders.slice(0, -1).join('/') : written)
+    }
+    return context.runtime.fs.glob({
+      include: ['**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,vue,svelte,astro,mdx}'],
+      exclude: ['**/node_modules/**', ...[...output].map((folder) => `${folder}/**`)],
+      cwd,
+    })
+  }
+
+  /**
    * Compile one module's text.
    *
    * The text is the bundler's: after every `enforce: 'pre'` plugin and Vite's own load. Every
@@ -2877,7 +2909,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     const writeCompounds = compoundClasses && pruneCss && command === 'build'
     if (writeCompounds && !renders) {
       const { files, packages } = host.sources()
-      renders = ctx.renderGraph(files, { packages, library: libraryBuild })
+      renders = ctx.renderGraph(files, { packages, library: libraryBuild, beyond: filesBeyond(ctx) })
     }
     if (writeCompounds && !compoundNames) {
       compoundNames = nameCompounds()
@@ -3105,6 +3137,12 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       keepsSideEffects = createSideEffectsCheck(build?.rolldownOptions?.treeshake ?? build?.rollupOptions?.treeshake)
       ssrManifest = Boolean(build?.ssrManifest)
       libraryBuild = Boolean(config.build?.lib)
+      viteRoot = config.root
+      // Vite 6 resolves each environment's options, with a folder of its own where it names one.
+      const environments = (config as { environments?: Record<string, { build?: { outDir?: string } }> }).environments
+      outDirs = [config.build?.outDir, ...Object.values(environments ?? {}).map((each) => each.build?.outDir)]
+        .filter((folder): folder is string => Boolean(folder))
+        .map((folder) => resolve(config.root, folder))
       vueJsx = names.includes('vite:vue-jsx')
       // React's plugins (`vite:react-babel`, `vite:react-swc`) and Preact's name it.
       solidJsx = names.includes('solid') ? !names.some((name) => /react/i.test(name)) : undefined

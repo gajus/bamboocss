@@ -13,6 +13,10 @@ import type { NativeRenderGraph, NativeRenderGraphOptions } from '../index'
  * The project: 200 pages, each rendering a list of its own items and four of 100 shared components,
  * which render one another, as an app's pages do, and an app loading each page with `lazy()`, written
  * in four ways apps write it. 1,401 modules, on disk where the graph reads them.
+ *
+ * Around it, as an app's root holds them beside `include`: 1,000 files naming nothing of it, as
+ * generated artifacts and tests do, which the graph reads and drops, and a harness globbing every
+ * page, which it reads and parses. @see NativeRenderGraphOptions.beyond
  */
 const require = createRequire(import.meta.url)
 const native = require('../index.cjs') as {
@@ -84,6 +88,30 @@ export default function App({ page }: { page: string }) {
 )
 const options: NativeRenderGraphOptions = { cwd: root, paths: [], packages: [] }
 
+const around: string[] = []
+const writeAround = (path: string, source: string) => {
+  const file = join(root, path)
+  mkdirSync(join(file, '..'), { recursive: true })
+  writeFileSync(file, source)
+  around.push(file)
+}
+for (let index = 0; index < 1000; index++) {
+  writeAround(
+    `generated/q${index}.ts`,
+    `/* @generated */\nimport type { ConcreteRequest } from 'relay-runtime'\n` +
+      `const node: ConcreteRequest = { kind: 'Request', fragment: { kind: 'Fragment', name: 'Q${index}', selections: ${JSON.stringify(
+        Array.from({ length: 12 }, (_, field) => ({ kind: 'ScalarField', name: `field${field}`, alias: null })),
+      )} }, params: { id: 'q${index}', name: 'Q${index}', operationKind: 'query', text: null } }\nexport default node\n`,
+  )
+}
+writeAround(
+  'harness.tsx',
+  `const pages = import.meta.glob<{ default: (props: { items: string[] }) => unknown }>('./src/pages/*/Page.tsx', { eager: true })
+export const render = (id: string, n: number) => Array.from({ length: n }, () => pages[\`./src/pages/\${id}/Page.tsx\`]!.default({ items: [] }))\n`,
+)
+// As the plugin lists the root: the inventory among the rest.
+const optionsAround: NativeRenderGraphOptions = { ...options, beyond: [...files, ...around] }
+
 describe('render graph', () => {
   bench(
     'cold: read and parse 1,401 modules',
@@ -98,6 +126,23 @@ describe('render graph', () => {
     'warm: read and hash 1,401 modules',
     () => {
       native.renderGraph(files, options)
+    },
+    { warmupIterations: 3, time: 3000 },
+  )
+
+  bench(
+    'cold: and read the 1,001 files around them',
+    () => {
+      native.__poisonCaches()
+      native.renderGraph(files, optionsAround)
+    },
+    { warmupIterations: 3, time: 3000 },
+  )
+
+  bench(
+    'warm: and read the 1,001 files around them',
+    () => {
+      native.renderGraph(files, optionsAround)
     },
     { warmupIterations: 3, time: 3000 },
   )

@@ -527,11 +527,12 @@ export class BambooContext extends Generator {
    * How many times a page runs each function of `files`, read off them, for `compileModules` to
    * write a class string one element of a page carries as its atoms rather than as a compound
    * class. Specifiers resolve as `compileModules` resolves them; a bare one only where it names one
-   * of `packages`. See `native-extractor/src/render.rs`.
+   * of `packages`. Of `beyond`, the project's other files, those reaching into `files` are read for
+   * what they run of them. See `native-extractor/src/render.rs`.
    */
   renderGraph = (
     files: readonly string[],
-    options: { packages: readonly string[]; library?: boolean },
+    options: { packages: readonly string[]; library?: boolean; beyond?: readonly string[] },
   ): NativeRenderGraph => {
     const { baseUrl, paths = {} } = this.project.resolutionOptions
     return this.loadNativeExtractor().renderGraph(
@@ -542,6 +543,7 @@ export class BambooContext extends Generator {
         paths: Object.entries(paths).map(([pattern, values]) => ({ pattern, paths: values })),
         packages: [...options.packages],
         library: options.library,
+        beyond: options.beyond?.map((file) => this.runtime.path.abs(this.config.cwd, file)),
       },
     )
   }

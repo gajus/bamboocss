@@ -108,6 +108,11 @@ export interface NativeRenderGraphOptions {
   packages: string[]
   /** A library's build, whose every export its consumers render as many times as they do. */
   library?: boolean
+  /**
+   * The project's files `files` leaves out, as the build's entries outside `include` are: one
+   * reaching into `files` is read for what it runs of them.
+   */
+  beyond?: string[]
 }
 
 export function renderGraph(files: string[], options: NativeRenderGraphOptions): NativeRenderGraph

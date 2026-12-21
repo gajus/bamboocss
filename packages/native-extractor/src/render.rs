@@ -14,13 +14,27 @@
 //! module's top level. Each of those roots is walked on its own, as a page of its own, so a header
 //! every page renders once runs once.
 //!
+//! What an `import.meta.glob` reads of each module it matches, every export or the one its `import`
+//! option names, runs an unknown number of times, as what a bare `import()` loads does: the record
+//! it returns may be read anywhere, as a harness rendering each case it lists a thousand times reads
+//! it. A glob that is not `eager` hands over a loader for each, which loads it as a page of its own,
+//! as `lazy()` does.
+//!
+//! The inventory need not hold all that runs it: a benchmark's harness outside `include` globs its
+//! cases and renders each a thousand times. So the root's other files are read too, those whose
+//! text names the inventory, or another such file, by a relative path, an alias, a `#` import or a
+//! glob, for what they run of it; no module of theirs is reported. A package's name is not followed
+//! there: a server's bundle names a workspace package it leaves external, and the builds of an app,
+//! each leaving out the folders it writes to, read each other's bundles, so following it would have
+//! them count apart.
+//!
 //! A count only decides how a class string is written, never which styles an element gets: the
 //! atoms and the compound standing for them have rules in the same sublayers. A count that is wrong
 //! costs bytes, in the sheet or in the page.
 
 use std::{
     cell::RefCell,
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -169,6 +183,64 @@ fn unwrap<'e, 'a>(mut expression: &'e Expression<'a>) -> &'e Expression<'a> {
             _ => return expression,
         };
     }
+}
+
+/// The glob an `import.meta.glob(…)` call reads, where its patterns are written out: a string, or
+/// an array of them. Vite refuses any other, and so does the graph, which follows none.
+fn glob_of(call: &CallExpression<'_>) -> Option<Glob> {
+    let Expression::StaticMemberExpression(member) = unwrap(&call.callee) else {
+        return None;
+    };
+    if !matches!(unwrap(&member.object), Expression::ImportMeta(_))
+        || member.property.name != "glob"
+    {
+        return None;
+    }
+    let literal = |expression: &Expression<'_>| match unwrap(expression) {
+        Expression::StringLiteral(literal) => Some(literal.value.to_string()),
+        Expression::TemplateLiteral(template) if template.expressions.is_empty() => template
+            .quasis
+            .first()
+            .and_then(|quasi| quasi.value.cooked.as_ref())
+            .map(ToString::to_string),
+        _ => None,
+    };
+    let patterns = match call.arguments.first()?.as_expression().map(unwrap)? {
+        Expression::ArrayExpression(array) => array
+            .elements
+            .iter()
+            .map(|element| element.as_expression().and_then(literal))
+            .collect::<Option<Vec<_>>>()?,
+        other => vec![literal(other)?],
+    };
+    let mut glob = Glob {
+        patterns,
+        ..Glob::default()
+    };
+    if let Some(Expression::ObjectExpression(options)) = call
+        .arguments
+        .get(1)
+        .and_then(|a| a.as_expression())
+        .map(unwrap)
+    {
+        for property in &options.properties {
+            let ObjectPropertyKind::ObjectProperty(property) = property else {
+                continue;
+            };
+            let key = match &property.key {
+                PropertyKey::StaticIdentifier(key) => key.name.as_str(),
+                PropertyKey::StringLiteral(key) => key.value.as_str(),
+                _ => continue,
+            };
+            match (key, unwrap(&property.value)) {
+                ("eager", Expression::BooleanLiteral(value)) => glob.eager = value.value,
+                ("import", value) => glob.import = literal(value),
+                ("base", value) => glob.base = literal(value),
+                _ => {}
+            }
+        }
+    }
+    Some(glob)
 }
 
 fn is_wrapper(kind: AstKind<'_>) -> bool {
@@ -411,6 +483,22 @@ enum Target {
     /// An export of a module a loader loads, `lazy(() => import('./Page'))`: a page of its own.
     Lazy(u32, String),
     Module(u32),
+    /// What an `import.meta.glob` hands over of each module it matches, by the glob's index.
+    Glob(u32),
+}
+
+/// An `import.meta.glob` call: the modules it matches, and what it hands over of each.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Glob {
+    /// The patterns it names, each as written: one starting with `!` leaves out what it matches.
+    patterns: Vec<String>,
+    /// The folder `base` names, which relative patterns start from in place of the module's own.
+    base: Option<String>,
+    /// The export `import` names, `import: 'default'`, which is all it reads of each module.
+    import: Option<String>,
+    /// `eager`: the modules are imported with the module calling it, rather than each by a loader
+    /// it hands over, `() => import('./Page')`, as a router loads a page of its own.
+    eager: bool,
 }
 
 /// What one module tells the graph.
@@ -428,6 +516,8 @@ pub(crate) struct ModuleFacts {
     exports: Vec<(String, Target)>,
     /// The modules `export *` re-exports every export of, by the specifier's index.
     stars: Vec<u32>,
+    /// The `import.meta.glob` calls the module makes, by their index.
+    globs: Vec<Glob>,
     /// How many elements' classes each function writes, at the top level first, then by index.
     sites: Vec<u32>,
 }
@@ -1086,6 +1176,17 @@ fn collect(filename: &str, source: &str) -> ModuleFacts {
                     _ => continue,
                 }
             }
+            // Each module a glob matches hands over what it reads of it, which whatever reads the
+            // record it returns may run, as many times as that reads it: a harness rendering each
+            // case it lists a thousand times, a router rendering a page once.
+            AstKind::CallExpression(call) => {
+                if let Some(glob) = glob_of(call) {
+                    let index = u32::try_from(collector.facts.globs.len()).unwrap_or(u32::MAX);
+                    collector.facts.globs.push(glob);
+                    collector.site(node.id(), Weight::Unknown, Target::Glob(index));
+                }
+                continue;
+            }
             _ => continue,
         };
         let specifier = collector.specifier(source);
@@ -1246,6 +1347,284 @@ fn scanned_specifiers(source: &str) -> Vec<String> {
     specifiers
 }
 
+/// The globs a file the graph does not parse calls `import.meta.glob` with, read off its text where
+/// the patterns are written out, past a type argument: `import.meta.glob<Module>('./case/*.tsx')`,
+/// with the folder its `base` names. Each is taken to import what it matches with the module and to
+/// hand over every export of it, the most it can.
+fn scanned_globs(source: &str) -> Vec<Glob> {
+    const CALL: &str = "import.meta.glob";
+    let bytes = source.as_bytes();
+    let skip_space = |mut at: usize| {
+        while bytes.get(at).is_some_and(u8::is_ascii_whitespace) {
+            at += 1;
+        }
+        at
+    };
+    let string = |at: usize| -> Option<(String, usize)> {
+        let quote = *bytes.get(at)?;
+        if !matches!(quote, b'"' | b'\'' | b'`') {
+            return None;
+        }
+        let length = bytes[at + 1..]
+            .iter()
+            .position(|&byte| byte == quote || byte == b'\n' || byte == b'\\' || byte == b'$')?;
+        if bytes[at + 1 + length] != quote {
+            return None;
+        }
+        let text = std::str::from_utf8(&bytes[at + 1..at + 1 + length]).ok()?;
+        Some((text.to_string(), at + 2 + length))
+    };
+    let mut globs = Vec::new();
+    for (start, _) in source.match_indices(CALL) {
+        let mut at = start + CALL.len();
+        if bytes
+            .get(at)
+            .is_some_and(|&byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$')
+        {
+            continue;
+        }
+        at = skip_space(at);
+        if bytes.get(at) == Some(&b'<') {
+            let mut depth = 0usize;
+            while let Some(&byte) = bytes.get(at) {
+                at += 1;
+                match byte {
+                    b'<' => depth += 1,
+                    // The arrow of a function type, `{ default: () => Element }`, closes nothing.
+                    b'>' if bytes.get(at - 2) != Some(&b'=') => {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            at = skip_space(at);
+        }
+        if bytes.get(at) != Some(&b'(') {
+            continue;
+        }
+        at = skip_space(at + 1);
+        let mut patterns = Vec::new();
+        if bytes.get(at) == Some(&b'[') {
+            at = skip_space(at + 1);
+            while let Some((pattern, next)) = string(at) {
+                patterns.push(pattern);
+                at = skip_space(next);
+                if bytes.get(at) == Some(&b',') {
+                    at = skip_space(at + 1);
+                }
+            }
+            if bytes.get(at) != Some(&b']') {
+                continue;
+            }
+            at += 1;
+        } else if let Some((pattern, next)) = string(at) {
+            patterns.push(pattern);
+            at = next;
+        }
+        if patterns.is_empty() {
+            continue;
+        }
+        // The options, as far as their first `}`: `{ eager: true, base: './src/pages' }`.
+        let mut base = None;
+        at = skip_space(at);
+        if bytes.get(at) == Some(&b',') && bytes.get(skip_space(at + 1)) == Some(&b'{') {
+            let open = skip_space(at + 1);
+            let close = bytes[open..]
+                .iter()
+                .position(|&byte| byte == b'}')
+                .map_or(bytes.len(), |length| open + length);
+            let options = &source[open..close];
+            for (key, _) in options.match_indices("base") {
+                let word = |at: Option<&u8>| {
+                    at.is_some_and(|&byte| {
+                        byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$'
+                    })
+                };
+                let after = open + key + 4;
+                if word(key.checked_sub(1).and_then(|at| options.as_bytes().get(at)))
+                    || word(bytes.get(after))
+                {
+                    continue;
+                }
+                let colon =
+                    skip_space(after + usize::from(matches!(bytes.get(after), Some(b'"' | b'\''))));
+                if bytes.get(colon) == Some(&b':')
+                    && let Some((value, _)) = string(skip_space(colon + 1))
+                {
+                    base = Some(value);
+                    break;
+                }
+            }
+        }
+        globs.push(Glob {
+            patterns,
+            base,
+            eager: true,
+            ..Glob::default()
+        });
+    }
+    globs
+}
+
+/// A pattern's alternatives, each `{…}` holding a `,` written out: `./{a,b}/*.tsx` is `./a/*.tsx`
+/// and `./b/*.tsx`. Past 256 of them the rest are left out.
+fn expand_braces(pattern: &str) -> Vec<String> {
+    let mut expanded = Vec::new();
+    let mut pending = vec![pattern.to_string()];
+    while let Some(pattern) = pending.pop() {
+        if expanded.len() + pending.len() >= 256 {
+            break;
+        }
+        match braces(&pattern) {
+            Some((open, close, alternatives)) => {
+                pending.extend(alternatives.into_iter().map(|alternative| {
+                    format!("{}{alternative}{}", &pattern[..open], &pattern[close + 1..])
+                }))
+            }
+            None => expanded.push(pattern),
+        }
+    }
+    expanded
+}
+
+/// The first `{…}` of a pattern that holds a `,` of its own: where it opens and closes, and the
+/// alternatives between.
+fn braces(pattern: &str) -> Option<(usize, usize, Vec<&str>)> {
+    let bytes = pattern.as_bytes();
+    let mut from = 0;
+    while let Some(open) = bytes[from..]
+        .iter()
+        .position(|&byte| byte == b'{')
+        .map(|at| at + from)
+    {
+        let mut depth = 0usize;
+        let mut commas = Vec::new();
+        let mut close = None;
+        for (at, &byte) in bytes.iter().enumerate().skip(open) {
+            match byte {
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(at);
+                        break;
+                    }
+                }
+                b',' if depth == 1 => commas.push(at),
+                _ => {}
+            }
+        }
+        let close = close?;
+        if commas.is_empty() {
+            from = open + 1;
+            continue;
+        }
+        let mut alternatives = Vec::with_capacity(commas.len() + 1);
+        let mut start = open + 1;
+        for end in commas.into_iter().chain([close]) {
+            alternatives.push(&pattern[start..end]);
+            start = end + 1;
+        }
+        return Some((open, close, alternatives));
+    }
+    None
+}
+
+/// Whether `path` is one `pattern` matches: `**` any number of folders, `*` any run of characters
+/// of one name, `?` one character, `[…]` one of a set, `[!…]` one outside it. Both are absolute
+/// and spelled with `/`, and the pattern's braces are written out already. @see expand_braces
+fn glob_match(pattern: &str, path: &str) -> bool {
+    let literal = pattern
+        .find(['*', '?', '['])
+        .map_or(pattern, |at| &pattern[..at]);
+    if !path.starts_with(literal) {
+        return false;
+    }
+    let pattern: Vec<&str> = pattern.split('/').collect();
+    let path: Vec<&str> = path.split('/').collect();
+    segments_match(&pattern, &path)
+}
+
+fn segments_match(pattern: &[&str], path: &[&str]) -> bool {
+    match pattern.split_first() {
+        None => path.is_empty(),
+        Some((&"**", rest)) => (0..=path.len()).any(|skip| segments_match(rest, &path[skip..])),
+        Some((segment, rest)) => path.split_first().is_some_and(|(name, path)| {
+            name_matches(segment.as_bytes(), name.as_bytes()) && segments_match(rest, path)
+        }),
+    }
+}
+
+/// Whether one name of a path matches one segment of a pattern.
+fn name_matches(pattern: &[u8], name: &[u8]) -> bool {
+    let (mut at, mut of) = (0, 0);
+    // Where to go on from after a mismatch: past the last `*`, and the name's character it took last.
+    let mut resume: Option<(usize, usize)> = None;
+    while let Some(&byte) = name.get(of) {
+        let step = match pattern.get(at) {
+            Some(b'*') => {
+                resume = Some((at + 1, of));
+                at += 1;
+                continue;
+            }
+            Some(b'?') => Some(1),
+            Some(b'[') => match set_holds(&pattern[at..], byte) {
+                Some((true, length)) => Some(length),
+                Some((false, _)) => None,
+                None => (byte == b'[').then_some(1),
+            },
+            Some(&expected) => (expected == byte).then_some(1),
+            None => None,
+        };
+        match (step, resume) {
+            (Some(length), _) => {
+                at += length;
+                of += 1;
+            }
+            (None, Some((after, taken))) => {
+                at = after;
+                of = taken + 1;
+                resume = Some((after, taken + 1));
+            }
+            (None, None) => return false,
+        }
+    }
+    pattern[at..].iter().all(|&byte| byte == b'*')
+}
+
+/// Whether the set opening `pattern`, `[a-z]` or `[!.]`, holds `byte`, and how long it is; `None`
+/// where it does not close, and its `[` is a character like any other.
+fn set_holds(pattern: &[u8], byte: u8) -> Option<(bool, usize)> {
+    let mut at = 1;
+    let outside = matches!(pattern.get(at), Some(b'!' | b'^'));
+    if outside {
+        at += 1;
+    }
+    let mut held = false;
+    let mut first = true;
+    loop {
+        let &start = pattern.get(at)?;
+        if start == b']' && !first {
+            break;
+        }
+        first = false;
+        match (pattern.get(at + 1), pattern.get(at + 2)) {
+            (Some(b'-'), Some(&end)) if end != b']' => {
+                held |= (start..=end).contains(&byte);
+                at += 3;
+            }
+            _ => {
+                held |= start == byte;
+                at += 1;
+            }
+        }
+    }
+    Some((held != outside, at + 1))
+}
+
 fn is_script(path: &str) -> bool {
     Path::new(path)
         .extension()
@@ -1302,13 +1681,114 @@ pub(crate) fn cache_hits() -> u64 {
 }
 
 /// Read each file and collect its facts, on as many threads as there are cores.
+fn read_all(files: &[String]) -> Vec<Option<Arc<ModuleFacts>>> {
+    read_each(files, |file, source| {
+        if is_script(file) {
+            let hash = content_hash(source);
+            return match FACTS.get(file) {
+                Some(facts) if facts.hash == hash => facts,
+                _ => {
+                    let facts = Arc::new(collect(file, source));
+                    FACTS.insert(file.to_string(), Arc::clone(&facts));
+                    facts
+                }
+            };
+        }
+        let mut facts = ModuleFacts::default();
+        for specifier in scanned_specifiers(source) {
+            let index = u32::try_from(facts.specifiers.len()).unwrap_or(u32::MAX);
+            facts.specifiers.push(specifier);
+            facts
+                .edges
+                .push((None, Target::Module(index), Weight::Unknown));
+        }
+        for glob in scanned_globs(source) {
+            let index = u32::try_from(facts.globs.len()).unwrap_or(u32::MAX);
+            facts.globs.push(glob);
+            facts
+                .edges
+                .push((None, Target::Glob(index), Weight::Unknown));
+        }
+        Arc::new(facts)
+    })
+}
+
+/// The files of `options.beyond` that reach into `files`: each naming a module of them, matching one
+/// with a glob, or naming a file that does, as an entry outside `include` imports a page that
+/// renders them. Read off their text, as the graph reads a file it does not parse, so that a bundle
+/// a build left in the project, which names none of them, is never parsed.
+fn reaching(files: &[String], options: &GraphOptions) -> Vec<String> {
+    let own: HashSet<&str> = files.iter().map(String::as_str).collect();
+    let beyond: Vec<String> = options
+        .beyond
+        .iter()
+        .map(|file| normalize_path(file))
+        .filter(|file| !own.contains(file.as_str()) && !is_beside_the_app(file))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if beyond.is_empty() {
+        return Vec::new();
+    }
+    let scanned = read_each(&beyond, |_, source| {
+        (scanned_specifiers(source), scanned_globs(source))
+    });
+    let all: Vec<&String> = files.iter().chain(&beyond).collect();
+    let by_path: HashMap<String, usize> = all
+        .iter()
+        .enumerate()
+        .map(|(index, path)| ((*path).clone(), index))
+        .collect();
+    let resolver = Resolver::new(options, &by_path);
+    let named: Vec<Vec<usize>> = beyond
+        .iter()
+        .zip(&scanned)
+        .map(|(file, scanned)| {
+            let Some((specifiers, globs)) = scanned else {
+                return Vec::new();
+            };
+            let mut named: Vec<usize> = specifiers
+                .iter()
+                .filter_map(|specifier| resolver.resolve_from(file, specifier, false))
+                .collect();
+            for glob in globs {
+                named.extend(resolver.matched(file, glob, &all));
+            }
+            named
+        })
+        .collect();
+    let mut kept = vec![false; beyond.len()];
+    loop {
+        let mut changed = false;
+        for (index, named) in named.iter().enumerate() {
+            if !kept[index]
+                && named
+                    .iter()
+                    .any(|&to| to < files.len() || kept[to - files.len()])
+            {
+                kept[index] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    beyond
+        .into_iter()
+        .zip(kept)
+        .filter_map(|(file, kept)| kept.then_some(file))
+        .collect()
+}
+
+/// Read each file and make of its text what `read` does, on as many threads as there are cores;
+/// `None` for a file that cannot be read.
 #[expect(
     clippy::disallowed_methods,
     reason = "the graph keys each module by a hash of what it read here, which the fold compares with the module it folds: nothing read here is an evaluation's dependency"
 )]
-fn read_all(files: &[String]) -> Vec<Option<Arc<ModuleFacts>>> {
-    let slots: Vec<Mutex<Option<Arc<ModuleFacts>>>> =
-        files.iter().map(|_| Mutex::new(None)).collect();
+fn read_each<T: Send>(files: &[String], read: impl Fn(&str, &str) -> T + Sync) -> Vec<Option<T>> {
+    let slots: Vec<Mutex<Option<T>>> = files.iter().map(|_| Mutex::new(None)).collect();
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism()
         .map_or(1, std::num::NonZeroUsize::get)
@@ -1325,29 +1805,9 @@ fn read_all(files: &[String]) -> Vec<Option<Arc<ModuleFacts>>> {
                     let Ok(source) = std::fs::read_to_string(file) else {
                         continue;
                     };
-                    let facts = if is_script(file) {
-                        let hash = content_hash(&source);
-                        match FACTS.get(file) {
-                            Some(facts) if facts.hash == hash => facts,
-                            _ => {
-                                let facts = Arc::new(collect(file, &source));
-                                FACTS.insert(file.clone(), Arc::clone(&facts));
-                                facts
-                            }
-                        }
-                    } else {
-                        let mut facts = ModuleFacts::default();
-                        for specifier in scanned_specifiers(&source) {
-                            let index = u32::try_from(facts.specifiers.len()).unwrap_or(u32::MAX);
-                            facts.specifiers.push(specifier);
-                            facts
-                                .edges
-                                .push((None, Target::Module(index), Weight::Unknown));
-                        }
-                        Arc::new(facts)
-                    };
+                    let value = read(file, &source);
                     if let Ok(mut slot) = slots[index].lock() {
-                        *slot = Some(facts);
+                        *slot = Some(value);
                     }
                 }
             });
@@ -1368,6 +1828,10 @@ pub(crate) struct GraphOptions {
     pub(crate) packages: HashSet<String>,
     /// A library's build, whose every export is its consumers' to render, as many times as they do.
     pub(crate) library: bool,
+    /// The project's other files: those `files` leaves out. One reaching into `files` is read for
+    /// what it runs of them, a harness rendering each case it lists a thousand times, and counts
+    /// none of its own classes. @see reaching
+    pub(crate) beyond: Vec<String>,
 }
 
 /// The folder of a package's `package.json`, and what it declares.
@@ -1381,7 +1845,91 @@ struct Resolver<'g> {
     project: crate::evaluator::ProjectEvaluator<'static>,
 }
 
-impl Resolver<'_> {
+impl<'g> Resolver<'g> {
+    fn new(options: &'g GraphOptions, files: &'g HashMap<String, usize>) -> Self {
+        Resolver {
+            options,
+            files,
+            scopes: RefCell::new(HashMap::new()),
+            project: crate::evaluator::ProjectEvaluator::new(
+                std::iter::empty(),
+                &[],
+                Some(&crate::NativeProjectOptions {
+                    cwd: Some(options.cwd.to_string_lossy().into_owned()),
+                    base_url: options
+                        .base_url
+                        .as_ref()
+                        .map(|base| base.to_string_lossy().into_owned()),
+                    paths: Vec::new(),
+                    tokens: None,
+                    jsx: false,
+                    class_prefix: None,
+                }),
+                Arc::new(crate::evaluator::TokenTable::new(Vec::new())),
+            ),
+        }
+    }
+
+    /// The files of `paths` a glob of the module `importer` matches, by their index. A pattern
+    /// starts from the module's folder, or the one `base` names; from the project's root, `/src/…`;
+    /// or from where the project's `paths` map an alias, `@/pages/*.tsx`. Vite resolves an alias
+    /// through its own config, which the graph does not read: a glob naming one the project's
+    /// `paths` do not map matches nothing here.
+    fn matched(&self, importer: &str, glob: &Glob, paths: &[&String]) -> Vec<usize> {
+        let mut matches: Vec<String> = Vec::new();
+        let mut leaves: Vec<String> = Vec::new();
+        for pattern in &glob.patterns {
+            let (into, pattern) = match pattern.strip_prefix('!') {
+                Some(pattern) => (&mut leaves, pattern),
+                None => (&mut matches, pattern.as_str()),
+            };
+            if let Some(pattern) = self.glob_pattern(importer, glob.base.as_deref(), pattern) {
+                into.extend(expand_braces(&pattern));
+            }
+        }
+        if matches.is_empty() {
+            return Vec::new();
+        }
+        paths
+            .iter()
+            .enumerate()
+            .filter(|(_, path)| {
+                matches.iter().any(|pattern| glob_match(pattern, path))
+                    && !leaves.iter().any(|pattern| glob_match(pattern, path))
+            })
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// A pattern of a glob of the module `importer`, as an absolute path.
+    fn glob_pattern(&self, importer: &str, base: Option<&str>, pattern: &str) -> Option<String> {
+        let root = &self.options.cwd;
+        let folder = match base {
+            Some(base) => match base.strip_prefix('/') {
+                Some(base) => root.join(base),
+                None => Path::new(importer).parent()?.join(base),
+            },
+            None => Path::new(importer).parent()?.to_path_buf(),
+        };
+        let path = if pattern.starts_with("./") || pattern.starts_with("../") {
+            folder.join(pattern)
+        } else if let Some(pattern) = pattern.strip_prefix('/') {
+            root.join(pattern)
+        } else {
+            let (_, targets, capture) = self
+                .options
+                .paths
+                .iter()
+                .filter_map(|(key, targets)| {
+                    wildcard_match(key, pattern).map(|capture| (key, targets, capture))
+                })
+                .max_by_key(|(key, _, _)| path_mapping_priority(key))?;
+            let base = self.options.base_url.as_ref().unwrap_or(root);
+            base.join(targets.first()?.replace('*', capture))
+        };
+        Some(normalize_path(&path.to_string_lossy()))
+    }
+
     fn module(&self, base: &Path) -> Option<usize> {
         path_candidates(base).into_iter().find_map(|candidate| {
             self.files
@@ -1419,6 +1967,15 @@ impl Resolver<'_> {
     }
 
     fn resolve(&self, importer: &str, specifier: &str) -> Option<usize> {
+        self.resolve_from(importer, specifier, true)
+    }
+
+    /// Where a specifier leads, and through a package's name only where `packages`: what a file
+    /// outside the inventory names of it, read off its text, is followed every other way. A bundle
+    /// names a package it leaves external, as a server's may name a workspace design system, and
+    /// nothing of the project's source any other way, so it is kept for none of the builds of an
+    /// app, which each read the others' bundles and leave out their own.
+    fn resolve_from(&self, importer: &str, specifier: &str, packages: bool) -> Option<usize> {
         let importer = Path::new(importer);
         if specifier.starts_with('.') {
             return self.module(&importer.parent()?.join(specifier));
@@ -1453,6 +2010,9 @@ impl Resolver<'_> {
             && let Some(found) = self.module(&base_url.join(specifier))
         {
             return Some(found);
+        }
+        if !packages {
+            return None;
         }
         let segments = if specifier.starts_with('@') { 2 } else { 1 };
         let package = specifier
@@ -1511,10 +2071,18 @@ impl RenderGraph {
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
-        let read = read_all(&files);
+        let beyond = reaching(&files, options);
         let mut paths: Vec<&String> = Vec::new();
         let mut facts: Vec<Arc<ModuleFacts>> = Vec::new();
-        for (file, collected) in files.iter().zip(read) {
+        for (file, collected) in files.iter().zip(read_all(&files)) {
+            if let Some(collected) = collected {
+                paths.push(file);
+                facts.push(collected);
+            }
+        }
+        // The project's own modules, whose classes the graph counts and whose runs it reports.
+        let own = paths.len();
+        for (file, collected) in beyond.iter().zip(read_all(&beyond)) {
             if let Some(collected) = collected {
                 paths.push(file);
                 facts.push(collected);
@@ -1534,27 +2102,7 @@ impl RenderGraph {
             total += 1 + module.functions.len();
         }
 
-        let resolver = Resolver {
-            options,
-            files: &by_path,
-            scopes: RefCell::new(HashMap::new()),
-            project: crate::evaluator::ProjectEvaluator::new(
-                std::iter::empty(),
-                &[],
-                Some(&crate::NativeProjectOptions {
-                    cwd: Some(options.cwd.to_string_lossy().into_owned()),
-                    base_url: options
-                        .base_url
-                        .as_ref()
-                        .map(|base| base.to_string_lossy().into_owned()),
-                    paths: Vec::new(),
-                    tokens: None,
-                    jsx: false,
-                    class_prefix: None,
-                }),
-                Arc::new(crate::evaluator::TokenTable::new(Vec::new())),
-            ),
-        };
+        let resolver = Resolver::new(options, &by_path);
         let resolved: Vec<Vec<Option<usize>>> = facts
             .iter()
             .zip(&paths)
@@ -1566,10 +2114,22 @@ impl RenderGraph {
                     .collect()
             })
             .collect();
+        let globbed: Vec<Vec<Vec<usize>>> = facts
+            .iter()
+            .zip(&paths)
+            .map(|(module, path)| {
+                module
+                    .globs
+                    .iter()
+                    .map(|glob| resolver.matched(path, glob, &paths))
+                    .collect()
+            })
+            .collect();
 
         let linker = Linker {
             facts: &facts,
             resolved: &resolved,
+            globbed: &globbed,
             base: &base,
             exports: RefCell::new(HashMap::new()),
             every: RefCell::new(HashMap::new()),
@@ -1594,7 +2154,14 @@ impl RenderGraph {
         for (module, collected) in facts.iter().enumerate() {
             for (from, target, weight) in &collected.edges {
                 let from = from.map_or(base[module], |index| base[module] + 1 + index as usize);
-                let lazy = matches!(target, Target::Lazy(..));
+                let lazy = match target {
+                    Target::Lazy(..) => true,
+                    Target::Glob(index) => collected
+                        .globs
+                        .get(*index as usize)
+                        .is_some_and(|glob| !glob.eager),
+                    _ => false,
+                };
                 for to in linker.targets(module, target, *weight) {
                     edge(from, to, *weight, lazy);
                 }
@@ -1611,7 +2178,7 @@ impl RenderGraph {
         let counts = walk(&roots, total, &in_edges, &out_edges);
         // A module the graph scanned rather than parsed counts no classes.
         let mut sites = vec![0u32; total];
-        for (module, collected) in facts.iter().enumerate() {
+        for (module, collected) in facts.iter().enumerate().take(own) {
             for (slot, &count) in collected.sites.iter().enumerate() {
                 sites[base[module] + slot] = count;
             }
@@ -1622,8 +2189,8 @@ impl RenderGraph {
             .chain(loaded.into_iter().filter(|node| !roots.contains(node)))
             .collect();
         let wide = wide(&pages, &sites, &page_edges);
-        let mut modules = HashMap::with_capacity(facts.len());
-        for (module, collected) in facts.iter().enumerate() {
+        let mut modules = HashMap::with_capacity(own);
+        for (module, collected) in facts.iter().enumerate().take(own) {
             let functions = collected
                 .functions
                 .iter()
@@ -1656,6 +2223,8 @@ impl RenderGraph {
 struct Linker<'l> {
     facts: &'l [Arc<ModuleFacts>],
     resolved: &'l [Vec<Option<usize>>],
+    /// The modules each glob of a module matches, by the glob's index.
+    globbed: &'l [Vec<Vec<usize>>],
     base: &'l [usize],
     exports: RefCell<HashMap<(usize, String), Option<usize>>>,
     every: RefCell<HashMap<usize, Vec<usize>>>,
@@ -1684,7 +2253,7 @@ impl Linker<'_> {
                 self.module_of(module, *specifier)
                     .and_then(|target| self.export(target, imported, depth + 1))
             }
-            Some((_, Target::Module(_))) => None,
+            Some((_, Target::Module(_) | Target::Glob(_))) => None,
             None if name != "default" => facts.stars.iter().find_map(|&star| {
                 self.module_of(module, star)
                     .and_then(|target| self.export(target, name, depth + 1))
@@ -1733,6 +2302,21 @@ impl Linker<'_> {
                 .map(|target| self.exported(target))
                 .unwrap_or_default(),
             Target::Module(_) => Vec::new(),
+            Target::Glob(index) => {
+                let (Some(glob), Some(matched)) = (
+                    self.facts[module].globs.get(*index as usize),
+                    self.globbed[module].get(*index as usize),
+                ) else {
+                    return Vec::new();
+                };
+                matched
+                    .iter()
+                    .flat_map(|&target| match &glob.import {
+                        Some(name) => self.export(target, name, 0).into_iter().collect(),
+                        None => self.exported(target),
+                    })
+                    .collect()
+            }
         }
     }
 }
@@ -2040,6 +2624,7 @@ mod tests {
             paths: Vec::new(),
             packages: HashSet::new(),
             library: false,
+            beyond: Vec::new(),
         };
         let graph = RenderGraph::build(&paths, &options);
         (dir, graph)
@@ -2373,6 +2958,7 @@ mod tests {
             paths: Vec::new(),
             packages: HashSet::new(),
             library: true,
+            beyond: Vec::new(),
         };
         let graph = RenderGraph::build(&[path], &options);
         assert!(!count(&dir, &graph, "card.tsx", card, "function Card").at_most_once());
@@ -2399,5 +2985,296 @@ mod tests {
             ),
             vec!["./a", "./b", "./c"]
         );
+    }
+
+    /// A graph of `own`, with `beyond` the project's other files, and `paths` its path mapping.
+    fn graph_beyond(
+        own: &[(&str, &str)],
+        beyond: &[(&str, &str)],
+        paths: Vec<(String, Vec<String>)>,
+    ) -> (tempfile_dir::Dir, RenderGraph) {
+        let dir = tempfile_dir::Dir::new();
+        let own: Vec<String> = own
+            .iter()
+            .map(|(name, source)| dir.write(name, source))
+            .collect();
+        let beyond: Vec<String> = beyond
+            .iter()
+            .map(|(name, source)| dir.write(name, source))
+            .collect();
+        let options = GraphOptions {
+            cwd: dir.path.clone(),
+            base_url: None,
+            paths,
+            packages: HashSet::new(),
+            library: false,
+            beyond,
+        };
+        let graph = RenderGraph::build(&own, &options);
+        (dir, graph)
+    }
+
+    // No classes, so that no page writes a share of them to count as rendering on many views.
+    const CASE_A: &str = "export default function A() { return <b /> }\n";
+    const CASE_B: &str = "export default function B() { return <i /> }\n";
+    /// What the benchmark's harness does: each case it globs rendered `n` times.
+    const HARNESS: &str = "const renders = import.meta.glob<{ default: (i: number) => unknown }>('./case/*/index.tsx', { eager: true })\nexport function render(id, n) { const render = renders[`./case/${id}/index.tsx`].default; return Array.from({ length: n }, (_, i) => render(i)) }\n";
+
+    #[test]
+    fn each_module_a_glob_matches_runs_as_often_as_whatever_reads_what_it_hands_over() {
+        let (dir, graph) = graph(&[
+            ("harness.tsx", HARNESS),
+            ("case/a/index.tsx", CASE_A),
+            ("case/b/index.tsx", CASE_B),
+        ]);
+        assert!(!count(&dir, &graph, "case/a/index.tsx", CASE_A, "function A").at_most_once());
+        assert!(!count(&dir, &graph, "case/b/index.tsx", CASE_B, "function B").at_most_once());
+    }
+
+    #[test]
+    fn a_file_outside_the_inventory_is_read_where_it_reaches_into_it() {
+        let own = [("case/a/index.tsx", CASE_A), ("case/b/index.tsx", CASE_B)];
+        // As the benchmark's lanes are: `include` holds the cases, not the harness rendering them.
+        let (dir, graph) = graph_beyond(&own, &[], Vec::new());
+        assert_eq!(
+            count(&dir, &graph, "case/a/index.tsx", CASE_A, "function A"),
+            ONCE
+        );
+        let (dir, graph) = graph_beyond(&own, &[("harness.tsx", HARNESS)], Vec::new());
+        assert!(!count(&dir, &graph, "case/a/index.tsx", CASE_A, "function A").at_most_once());
+        assert!(!count(&dir, &graph, "case/b/index.tsx", CASE_B, "function B").at_most_once());
+        // Through a file of its own: the entry lists what a page of the project renders.
+        let card = "export function Card() { return <div className={css({})} /> }\n";
+        let page = "import { Card } from './card'\nexport function Page() { return <main><Card /></main> }\n";
+        let entry =
+            "import { Page } from './page'\nexport const pages = [1, 2, 3].map(() => <Page />)\n";
+        let (dir, graph) = graph_beyond(
+            &[("card.tsx", card)],
+            &[("page.tsx", page), ("entry.tsx", entry)],
+            Vec::new(),
+        );
+        assert_eq!(count(&dir, &graph, "card.tsx", card, "function Card"), MANY);
+        // Its own classes count for nothing: it is not the project's.
+        assert!(
+            graph
+                .module(&dir.path.join("page.tsx").to_string_lossy(), page)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn only_a_file_outside_the_inventory_reaching_into_it_is_read() {
+        let dir = tempfile_dir::Dir::new();
+        let card = dir.write("card.tsx", "export function Card() { return <div /> }\n");
+        let page = dir.write(
+            "page.tsx",
+            "import { Card } from './card'\nexport const Page = () => <Card />\n",
+        );
+        let entry = dir.write("entry.tsx", "import { Page } from './page.tsx'\n");
+        let harness = dir.write("harness.ts", HARNESS);
+        dir.write("case/a/index.tsx", CASE_A);
+        // A bundle a build left behind names nothing of the project's.
+        let bundle = dir.write(
+            "dist/entry.js",
+            "import { jsx } from 'react/jsx-runtime'\nexport const x = jsx('div', {})\n",
+        );
+        let config = dir.write(
+            "vite.config.ts",
+            "import { defineConfig } from 'vite'\nexport default defineConfig({})\n",
+        );
+        let options = GraphOptions {
+            cwd: dir.path.clone(),
+            base_url: None,
+            paths: Vec::new(),
+            packages: HashSet::new(),
+            library: false,
+            beyond: vec![
+                page.clone(),
+                entry.clone(),
+                harness.clone(),
+                bundle,
+                config,
+                card.clone(),
+            ],
+        };
+        let mut reached = reaching(&[normalize_path(&card)], &options);
+        reached.sort();
+        let mut expected = vec![normalize_path(&entry), normalize_path(&page)];
+        expected.sort();
+        assert_eq!(reached, expected);
+    }
+
+    #[test]
+    fn a_file_outside_the_inventory_naming_it_by_a_package_alone_is_not_read() {
+        // A server's bundle names a workspace design system it leaves external, and the client's
+        // build reads it where the server's, writing it, does not: kept, the two would count apart.
+        let dir = tempfile_dir::Dir::new();
+        dir.write(
+            "node_modules/@acme/ds/package.json",
+            r#"{ "name": "@acme/ds", "exports": "./index.tsx" }"#,
+        );
+        let button = dir.write(
+            "node_modules/@acme/ds/index.tsx",
+            "export function Button() { return <button /> }\n",
+        );
+        let bundle = dir.write(
+            "dist-server/entry.js",
+            "import { Button } from '@acme/ds'\nexport const x = [1, 2].map(() => Button())\n",
+        );
+        let options = GraphOptions {
+            cwd: dir.path.clone(),
+            base_url: None,
+            paths: Vec::new(),
+            packages: std::iter::once("@acme/ds".to_string()).collect(),
+            library: false,
+            beyond: vec![bundle.clone()],
+        };
+        let own = [normalize_path(&button)];
+        let files: HashMap<String, usize> = std::iter::once((own[0].clone(), 0)).collect();
+        let resolver = Resolver::new(&options, &files);
+        assert_eq!(
+            resolver.resolve(&normalize_path(&bundle), "@acme/ds"),
+            Some(0),
+            "the inventory's own modules follow the name"
+        );
+        assert!(reaching(&own, &options).is_empty());
+    }
+
+    #[test]
+    fn a_glob_reading_one_export_of_each_module_hands_over_that_one() {
+        let case = "export default function A() { return <b /> }\nexport function Helper() { return <i /> }\n";
+        let harness = "const cases = import.meta.glob('./case/*.tsx', { eager: true, import: 'default' })\nexport const all = Object.values(cases)\n";
+        let (dir, graph) = graph(&[("harness.tsx", harness), ("case/a.tsx", case)]);
+        assert!(!count(&dir, &graph, "case/a.tsx", case, "function A").at_most_once());
+        assert_eq!(
+            count(&dir, &graph, "case/a.tsx", case, "function Helper"),
+            ONCE
+        );
+    }
+
+    #[test]
+    fn a_glob_leaves_out_what_a_negated_pattern_matches() {
+        let harness = "const cases = import.meta.glob(['./case/*/index.tsx', '!./case/b/*'], { eager: true })\nexport const all = Object.values(cases)\n";
+        let (dir, graph) = graph(&[
+            ("harness.tsx", harness),
+            ("case/a/index.tsx", CASE_A),
+            ("case/b/index.tsx", CASE_B),
+        ]);
+        assert!(!count(&dir, &graph, "case/a/index.tsx", CASE_A, "function A").at_most_once());
+        assert_eq!(
+            count(&dir, &graph, "case/b/index.tsx", CASE_B, "function B"),
+            ONCE
+        );
+    }
+
+    #[test]
+    fn a_glob_starts_from_the_root_an_alias_or_its_base() {
+        let own = [
+            ("src/case/a/index.tsx", CASE_A),
+            ("src/case/b/index.tsx", CASE_B),
+        ];
+        let paths = vec![("@/*".to_string(), vec!["src/*".to_string()])];
+        for glob in [
+            "import.meta.glob('/src/case/*/index.tsx', { eager: true })",
+            "import.meta.glob('@/case/*/index.tsx', { eager: true })",
+            "import.meta.glob('./*/index.tsx', { eager: true, base: './src/case' })",
+            "import.meta.glob('./*/index.tsx', { eager: true, base: '/src/case' })",
+            "import.meta.glob('./src/case/{a,b}/index.[jt]sx', { eager: true })",
+            "import.meta.glob('./src/**/index.tsx', { eager: true })",
+        ] {
+            let harness =
+                format!("const cases = {glob}\nexport const all = Object.values(cases)\n");
+            let (dir, graph) = graph_beyond(&own, &[("harness.tsx", &harness)], paths.clone());
+            for (name, source, needle) in [
+                ("src/case/a/index.tsx", CASE_A, "function A"),
+                ("src/case/b/index.tsx", CASE_B, "function B"),
+            ] {
+                assert!(
+                    !count(&dir, &graph, name, source, needle).at_most_once(),
+                    "{glob}: {name}"
+                );
+            }
+        }
+        // An alias the project does not map matches nothing the graph can tell.
+        let harness = "const cases = import.meta.glob('~/case/*/index.tsx', { eager: true })\n";
+        let (dir, graph) = graph_beyond(&own, &[("harness.tsx", harness)], paths);
+        assert_eq!(
+            count(&dir, &graph, "src/case/a/index.tsx", CASE_A, "function A"),
+            ONCE
+        );
+    }
+
+    #[test]
+    fn a_glob_handing_over_loaders_loads_pages_of_their_own() {
+        let header = "export function Header() { return <header className={css({})} /> }\n";
+        let pages = small_pages();
+        for (eager, expected) in [(false, ONCE), (true, MANY)] {
+            let router = format!(
+                "import {{ Header }} from './header'\nconst pages = import.meta.glob('./pages/*.tsx', {{ eager: {eager} }})\nexport const app = <div><Header /></div>\n"
+            );
+            let mut files: Vec<(&str, &str)> =
+                vec![("router.tsx", &router), ("header.tsx", header)];
+            files.extend(
+                pages
+                    .iter()
+                    .map(|(name, source)| (name.as_str(), source.as_str())),
+            );
+            let (dir, graph) = graph(&files);
+            // A page its loader loads writes its own share; one it imports adds to the router's.
+            assert_eq!(
+                count(&dir, &graph, "header.tsx", header, "function Header"),
+                expected,
+                "eager: {eager}"
+            );
+            let (name, source) = &pages[0];
+            assert!(!count(&dir, &graph, name, source, "function P0").at_most_once());
+        }
+    }
+
+    #[test]
+    fn a_glob_is_read_off_the_text_of_a_file_the_graph_does_not_parse() {
+        let globs = scanned_globs(
+            "const a = import.meta.glob<{ default: () => Element }>(\"./a/*.tsx\", { eager: true })\nconst b = import.meta.glob(['./b/*.ts', `!./b/skip.ts`], { database: 'x', 'base': '/src' })\nconst c = import.meta.globber('./c')\nconst d = import.meta.glob(pattern)\n",
+        );
+        let read: Vec<(Vec<String>, Option<String>)> = globs
+            .into_iter()
+            .map(|glob| (glob.patterns, glob.base))
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                (vec!["./a/*.tsx".to_string()], None),
+                (
+                    vec!["./b/*.ts".to_string(), "!./b/skip.ts".to_string()],
+                    Some("/src".to_string())
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_pattern_matches_as_vite_globs_one() {
+        let matches = |pattern: &str, path: &str| {
+            expand_braces(pattern)
+                .iter()
+                .any(|pattern| glob_match(pattern, path))
+        };
+        assert!(matches("/p/case/*/index.tsx", "/p/case/a/index.tsx"));
+        assert!(!matches("/p/case/*/index.tsx", "/p/case/a/b/index.tsx"));
+        assert!(matches("/p/**/index.tsx", "/p/index.tsx"));
+        assert!(matches("/p/**/index.tsx", "/p/a/b/index.tsx"));
+        assert!(matches("/p/**/*.tsx", "/p/a/b/card.tsx"));
+        assert!(!matches("/p/**/*.tsx", "/p/a/b/card.ts"));
+        assert!(matches("/p/card.?sx", "/p/card.tsx"));
+        assert!(matches("/p/[a-c]*.tsx", "/p/button.tsx"));
+        assert!(!matches("/p/[!a-c]*.tsx", "/p/button.tsx"));
+        assert!(matches("/p/[!a-c]*.tsx", "/p/dialog.tsx"));
+        assert!(matches("/p/{a,b/c}/*.tsx", "/p/b/c/x.tsx"));
+        assert!(matches("/p/*.{ts,tsx}", "/p/x.ts"));
+        assert!(!matches("/p/*.{ts,tsx}", "/p/x.js"));
+        assert!(matches("/p/{x}.tsx", "/p/{x}.tsx"));
+        assert!(matches("/p/a*b*c.tsx", "/p/aXbYbZc.tsx"));
+        assert!(!matches("/p/a*b*c.tsx", "/p/aXbYbZ.tsx"));
+        assert!(matches("/p/[.tsx", "/p/[.tsx"));
     }
 }

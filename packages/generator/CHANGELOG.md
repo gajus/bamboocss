@@ -1,5 +1,20 @@
 # @bamboocss/generator
 
+## 1.68.0
+
+### Patch Changes
+
+- Updated dependencies [48d8125]
+- Updated dependencies [c1757f3]
+- Updated dependencies [1ee4b34]
+- Updated dependencies [3b36bff]
+  - @bamboocss/token-dictionary@1.68.0
+  - @bamboocss/core@1.68.0
+  - @bamboocss/shared@1.68.0
+  - @bamboocss/is-valid-prop@1.68.0
+  - @bamboocss/logger@1.68.0
+  - @bamboocss/types@1.68.0
+
 ## 1.67.13
 
 ### Patch Changes

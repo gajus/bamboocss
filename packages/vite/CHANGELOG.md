@@ -1,5 +1,135 @@
 # @bamboocss/vite
 
+## 1.68.0
+
+### Patch Changes
+
+- d01387b: A production build writes the class strings of a recipe's lookup table, and of a `cx()` or `css()` written
+  out per combination of its conditions, as a compound per variant value rather than a compound per combination.
+  - The atoms the same combinations hold are one compound: the base every combination holds, and each value of a variant
+    or each condition's answer. An atom two values share goes into the compound of each, so an element carries about one
+    class per variant.
+  - A compound per combination named each value's rules in the stylesheet once for every combination holding it. On a
+    production app the stylesheet is 5.1% smaller under brotli and 6.7% smaller gzipped, and its pages 0.06% larger
+    under brotli. On a documentation site the stylesheet is 2.2% smaller and its pages 0.09% larger.
+  - An element gets the same rules as before: a compound matches the rules of the atoms it stands for.
+
+- c1757f3: Utility sublayers whose order decides nothing share one cascade layer, so a production app's stylesheet
+  declares 540 layers inside `utilities` where it declared 2,337.
+  - Each utility rule still goes into a sublayer keyed by its specificity, condition and property priority, and most of
+    the orders those keys give decide nothing: a rule setting `color` and one setting `margin` never compete. Two
+    sublayers now go into different layers only where they hold rules of the same specificity that set one value of one
+    element or one pseudo-element of it: the same property, a shorthand and its longhand, a logical property and a
+    physical one it can resolve to, or an alias. Where one is more specific, specificity decides as the order did, and
+    they share a layer.
+  - Layers are named by position, `@layer u0, u1, …, important;`, and a minified sheet names the important layer by its
+    position too. Nothing resolves differently: the cascade model that pins the winner of every competing pair in a
+    corpus ranks the layers as it ranked the sublayers, and in a production app's sheet Chrome's longhands take the same
+    winners in every writing mode.
+  - Merging a compound's rules runs over a layer, and splitting a sheet per chunk keeps two classes an element carries
+    together in one sheet only where they compete in one layer, rather than wherever they shared a sublayer.
+  - On a production app, the stylesheet is 2.7% smaller, 2.1% gzipped and 1.5% under brotli, with 81 fewer rules. Chrome
+    looks each layer up by name among its siblings one at a time, when it reads a sheet's rules and again when it orders
+    every sheet's layers, which it does over whenever a sheet is added. Applying that app's sheet to its home page takes
+    2.3 ms (7%) less, and adding a tenth chunk sheet, each declaring every layer, takes 1.0 ms rather than 11.5. A full
+    style recalculation of the page is unchanged.
+
+- c5c089b: A production build's stylesheet is smaller where compound classes share rules with atoms that elements carry
+  on their own. A compound now leaves such a rule, into its own merged rule for that sublayer, wherever that writes
+  fewer bytes than it frees: its selectors there, against the atom's declaration written a second time. A selector
+  repeating a condition, as `_dark` writes `.dark &` and `[data-theme=dark] &`, frees the most, as does a merged rule
+  several compounds share. Replayed through a production app's 2.3 MB sheet, this took it down 12%, 15% gzipped and 7%
+  under brotli, with 23% fewer selectors; a documentation site's came out 0.3% smaller, where moving every compound out
+  of such rules had grown it 3.5%. An element carrying a compound still matches what its atoms gave it, in the same
+  cascade order, and a sheet pruned a second time, as a framework copying it into another output does, still comes out
+  the same.
+- bca5374: A production build no longer changes which declaration wins on an element carrying two classes that set one
+  property under one condition through different `cx` merge keys, as `srOnly` and `position` both set `position`, and
+  `_before` and `&::before` both style `::before`.
+  - Merging a compound's rules into one moved its declarations past rules of other classes in between, and it took one
+    property under one condition to be set by one class of an element at most. The runtime `cx` keeps one class per
+    merge key, not per property, so an element can carry two classes setting `position`, and the merge reversed 189
+    pairs of such declarations in a production app's sheet.
+  - A rule now merges past a rule setting its property under its condition only where both set it through the same key.
+    The key is read off the atom a rule names, and in a rule naming compounds alone, off what their atoms set in the
+    sheet before the prune removed them, so a sheet pruned twice in one build still comes out as once.
+  - The app's sheet keeps 189 more selectors (0.2%), 0.03% more bytes gzipped and 0.01% more under brotli, and its prune
+    takes about a fifth longer, 0.5 s against 0.42.
+
+- 1ee4b34: A production build no longer changes which declaration wins on an element carrying two classes that set one
+  value through different properties, as `borderTop` and `borderColor` both set the top border's color.
+  - Merging a compound's rules into one moved its declarations to the first of them, past rules of other classes in
+    between. It kept a rule in place only where its run set the same property under another condition, so `border-top`
+    moved past `border-color`, `gap` past `grid-gap`, and the later of each pair, which won, became the earlier.
+    Replayed through a production app's sheet, the pass reversed 3,055 pairs of competing rules that `cx` does not keep
+    off one element.
+  - The merged rule still goes where the first of the rules it merges was, and a rule now merges only where none of the
+    rules it would pass on the way holds a declaration competing with one of its own as specifically, on the same
+    element or pseudo-element: the same property under another condition, as before, or a shorthand and its longhand, a
+    logical property and a physical one it can resolve to, or an alias and the property it stands for. One property
+    under one condition through one `cx` merge key still merges, since no element carries two classes setting it.
+  - What competes is read from Chromium's property data (`propertiesCompete` and `propertyFootprint` in
+    `@bamboocss/core`), and checked against the longhands Chrome sets for each of 230 shorthands. The app's sheet holds
+    107 more selectors (0.1%) than merging without it, for the rules that stay, and 0.04% more bytes under brotli.
+    Keeping every rule that shared its run with a competing one instead would have cost it 2,208.
+
+- 37ff26c: Name each compound class in an application's production build with as few characters as tell it apart, rather
+  than a 7-character hash.
+  - Before compiling, the build reads every module of the project once, in batches, and collects the compounds they
+    write. Each goes by the fewest characters of its hash that no other compound's starts with.
+  - On a production app with 13,173 compounds, most names are three characters. Its stylesheet is 14.2% smaller under
+    brotli and 29% smaller gzipped, with the same rules and selectors, its JavaScript 0.8% smaller and its pages 0.5%. A
+    documentation site's stylesheet is 5.3% smaller under brotli and 5.5% gzipped, and its pages 1.9%.
+  - Each module's compile reuses what that read made of it, and a batch reads what its modules import once rather than
+    once per module: compiling that app's 10,028 modules took 10.2 s, read and all, where it took 15.7 s.
+  - A server bundle built apart by `vite build --ssr` reads the same modules and names each compound alike. A module
+    outside `include` writes the hash, as does a library build, whose classes meet other builds' on a page. The dev
+    server and a build with `pruneCss: false` are unchanged.
+  - A name tells compounds apart only within its own build, so two applications built separately and loaded into the
+    same page need different `prefix` values.
+
+- 487b856: A production build writes a rule listing more than 4,096 simple selectors as several in a row with the same
+  declarations. Chromium ignores every selector of a rule past its 8,192nd simple selector, without an error, and
+  listing each compound class beside each of its atoms had made a rule of 7,023 selectors in one production app's sheet,
+  close enough that its growth would have left elements unstyled in Chrome alone. WebKit splits such a rule itself, but
+  only at the top level of a sheet, and every utility is inside a layer.
+
+  The build also warns of a stylesheet holding more than 262,144 selectors, past which Chromium ignores every rule.
+
+- dfc6f80: Write a class string that only one element of a page carries as its atoms rather than as a compound class, in
+  a production build with compound classes.
+
+  A compound adds a selector beside each of its atoms to a stylesheet that every page loads, and saves only the element
+  carrying it a few bytes. Before compiling, the build reads which components each module renders and how often: once
+  for each element naming one, many times inside a list's callback, and as often as the most of any branch for elements
+  a condition chooses between. A string reaching only elements rendered at most once a page is then written as its
+  atoms.
+  - A component handed to a prop or render callback, or a string handed to a prop other than `className`, keeps the
+    compound.
+  - A component `lazy()`, `loadable()` or `dynamic()` loads is counted where it is rendered, however the loader's
+    function picks the export: `() => import('./Card')`, `.then((m) => ({ default: m.Card }))`,
+    `async () => ({ default: (await import('./Card')).Card })`, a body awaiting the module into a name before its
+    `return`, or loadable's `resolveComponent`. A loader choosing between modules, or importing through a helper, keeps
+    the compounds of every export of what it loads.
+  - A page writing more than 3% of the project's element classes, such as a layout or one of a site's few pages, keeps
+    its compounds, since its classes are written into every view's HTML.
+  - On a production app with 884 pages, the sheet is 11.7% smaller under brotli and 14% smaller gzipped. Its pages' HTML
+    is 0.68% larger under brotli. A documentation site's output is unchanged.
+  - Reading the graph takes about 0.4 s for 10,000 modules, once per build. The dev server, and a build with
+    `pruneCss: false`, are unchanged.
+
+- Updated dependencies [f1dce44]
+- Updated dependencies [c1757f3]
+- Updated dependencies [1ee4b34]
+- Updated dependencies [3b36bff]
+- Updated dependencies [dfc6f80]
+  - @bamboocss/config@1.68.0
+  - @bamboocss/core@1.68.0
+  - @bamboocss/shared@1.68.0
+  - @bamboocss/node@1.68.0
+  - @bamboocss/logger@1.68.0
+  - @bamboocss/types@1.68.0
+
 ## 1.67.13
 
 ### Patch Changes

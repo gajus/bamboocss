@@ -1,5 +1,54 @@
 # @bamboocss/core
 
+## 1.68.0
+
+### Patch Changes
+
+- c1757f3: Utility sublayers whose order decides nothing share one cascade layer, so a production app's stylesheet
+  declares 540 layers inside `utilities` where it declared 2,337.
+  - Each utility rule still goes into a sublayer keyed by its specificity, condition and property priority, and most of
+    the orders those keys give decide nothing: a rule setting `color` and one setting `margin` never compete. Two
+    sublayers now go into different layers only where they hold rules of the same specificity that set one value of one
+    element or one pseudo-element of it: the same property, a shorthand and its longhand, a logical property and a
+    physical one it can resolve to, or an alias. Where one is more specific, specificity decides as the order did, and
+    they share a layer.
+  - Layers are named by position, `@layer u0, u1, …, important;`, and a minified sheet names the important layer by its
+    position too. Nothing resolves differently: the cascade model that pins the winner of every competing pair in a
+    corpus ranks the layers as it ranked the sublayers, and in a production app's sheet Chrome's longhands take the same
+    winners in every writing mode.
+  - Merging a compound's rules runs over a layer, and splitting a sheet per chunk keeps two classes an element carries
+    together in one sheet only where they compete in one layer, rather than wherever they shared a sublayer.
+  - On a production app, the stylesheet is 2.7% smaller, 2.1% gzipped and 1.5% under brotli, with 81 fewer rules. Chrome
+    looks each layer up by name among its siblings one at a time, when it reads a sheet's rules and again when it orders
+    every sheet's layers, which it does over whenever a sheet is added. Applying that app's sheet to its home page takes
+    2.3 ms (7%) less, and adding a tenth chunk sheet, each declaring every layer, takes 1.0 ms rather than 11.5. A full
+    style recalculation of the page is unchanged.
+
+- 1ee4b34: A production build no longer changes which declaration wins on an element carrying two classes that set one
+  value through different properties, as `borderTop` and `borderColor` both set the top border's color.
+  - Merging a compound's rules into one moved its declarations to the first of them, past rules of other classes in
+    between. It kept a rule in place only where its run set the same property under another condition, so `border-top`
+    moved past `border-color`, `gap` past `grid-gap`, and the later of each pair, which won, became the earlier.
+    Replayed through a production app's sheet, the pass reversed 3,055 pairs of competing rules that `cx` does not keep
+    off one element.
+  - The merged rule still goes where the first of the rules it merges was, and a rule now merges only where none of the
+    rules it would pass on the way holds a declaration competing with one of its own as specifically, on the same
+    element or pseudo-element: the same property under another condition, as before, or a shorthand and its longhand, a
+    logical property and a physical one it can resolve to, or an alias and the property it stands for. One property
+    under one condition through one `cx` merge key still merges, since no element carries two classes setting it.
+  - What competes is read from Chromium's property data (`propertiesCompete` and `propertyFootprint` in
+    `@bamboocss/core`), and checked against the longhands Chrome sets for each of 230 shorthands. The app's sheet holds
+    107 more selectors (0.1%) than merging without it, for the rules that stay, and 0.04% more bytes under brotli.
+    Keeping every rule that shared its run with a competing one instead would have cost it 2,208.
+
+- Updated dependencies [48d8125]
+- Updated dependencies [3b36bff]
+  - @bamboocss/token-dictionary@1.68.0
+  - @bamboocss/shared@1.68.0
+  - @bamboocss/is-valid-prop@1.68.0
+  - @bamboocss/logger@1.68.0
+  - @bamboocss/types@1.68.0
+
 ## 1.67.13
 
 ### Patch Changes

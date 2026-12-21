@@ -1,5 +1,15 @@
 # @bamboocss/reporter
 
+## 1.68.1
+
+### Patch Changes
+
+- @bamboocss/core@1.68.1
+- @bamboocss/generator@1.68.1
+- @bamboocss/logger@1.68.1
+- @bamboocss/shared@1.68.1
+- @bamboocss/types@1.68.1
+
 ## 1.68.0
 
 ### Patch Changes

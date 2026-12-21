@@ -1,5 +1,17 @@
 # @bamboocss/dev
 
+## 1.68.1
+
+### Patch Changes
+
+- Updated dependencies [e337042]
+  - @bamboocss/node@1.68.1
+  - @bamboocss/logger@1.68.1
+  - @bamboocss/preset-bamboo@1.68.1
+  - @bamboocss/preset-base@1.68.1
+  - @bamboocss/shared@1.68.1
+  - @bamboocss/types@1.68.1
+
 ## 1.68.0
 
 ### Minor Changes

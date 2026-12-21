@@ -1,5 +1,7 @@
 # @bamboocss/shared
 
+## 1.68.1
+
 ## 1.68.0
 
 ### Patch Changes

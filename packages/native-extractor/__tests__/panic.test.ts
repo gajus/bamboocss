@@ -64,6 +64,7 @@ describe('a panic in the native extractor', () => {
     ['recipeVariants', () => native.recipeVariants({ button: ['size', 'tone'] })],
     ['renderGraph', () => native.renderGraph([], { paths: [], packages: [] })],
     ['reached', () => renders.reached([], [])],
+    ['imported', () => renders.imported([])],
   ])('is thrown from %s as an error, and the next call runs', (_, call) => {
     native.__panicNext()
 

@@ -104,6 +104,11 @@ export declare class NativeRenderGraph {
    * components it renders, whichever pages of the client's hold them.
    */
   reached(files: string[], through: string[]): string[]
+  /**
+   * `files` and every file they import, themselves or by what they import: what a bundler compiles
+   * for them, whatever it keeps of each.
+   */
+  imported(files: string[]): string[]
 }
 
 export interface NativeRenderGraphOptions {

@@ -189,6 +189,8 @@ export const optimizeStaticCssAssets = (
     environment?: string
     prune?: boolean
     requiredClasses?: ReadonlySet<string>
+    /** Classes to keep the rules of beside those in use. @see StaticCompilationSession.classesToCome */
+    toCome?: ReadonlySet<string>
     sourcemap?: StaticCompilationSession['sourcemap']
     /** Assets to leave alone, and to record the ones handled here in. */
     handled?: WeakSet<object>
@@ -202,6 +204,7 @@ export const optimizeStaticCssAssets = (
     environment,
     prune = true,
     requiredClasses,
+    toCome,
     sourcemap = session.sourcemap,
     handled,
     handledNames,
@@ -226,7 +229,7 @@ export const optimizeStaticCssAssets = (
     // Validation always runs: disabling reachability pruning cannot make a live class with no
     // extracted rule safe. The unpruned asset remains byte-identical because the parsed result
     // is used only when pruning is enabled.
-    const pruned = pruneStaticCss(source, session, { environment, prune, requiredClasses })
+    const pruned = pruneStaticCss(source, session, { environment, prune, requiredClasses, toCome })
     if (!prune) {
       results.push({
         original,

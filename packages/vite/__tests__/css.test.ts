@@ -6,11 +6,16 @@ import { Builder } from '@bamboocss/node'
 import * as bambooConfig from '@bamboocss/config'
 import { esc } from '@bamboocss/shared'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
-import { asError, bamboocssCss, bamboocssCssEarly, VIRTUAL_CSS_ID } from '../src/css'
+import { asError, bamboocssCss, bamboocssCssEarly, bamboocssCssSettled, VIRTUAL_CSS_ID } from '../src/css'
 import { optimizeStaticCssAssets } from '../src/css-output-module'
 import { createCompilationHost } from '../src/compilation-host'
 import { createLazyCssOutputModule } from '../src/lazy-modules'
-import { createStaticCompilationSession, type EmittedSheet, type StaticCompilationSession } from '../src/static-session'
+import {
+  createStaticCompilationSession,
+  type EmittedSheet,
+  remainingEnvironments,
+  type StaticCompilationSession,
+} from '../src/static-session'
 
 /**
  * The css plugin is the integration: without it nothing emits a stylesheet and every class
@@ -1049,11 +1054,11 @@ describe("a server's discarded copy of the sheet", () => {
 /**
  * A server environment that writes the sheet, rather than discarding it.
  *
- * A framework rendering pages from one links each chunk's sheets itself — Astro does, from what
- * the chunk imports, and inlines them — so the sheet is split there as in the browser.
- * `@vitejs/plugin-rsc` links a server module's sheets only when the module imports CSS itself,
- * so a server component loaded with `import()` would have had its utilities in a sheet no page
- * links. Under it the server environment keeps the sheet whole.
+ * A framework rendering pages from one links each chunk's sheets itself, so the sheet is split there
+ * as in the browser. `@vitejs/plugin-rsc` links a server module's sheets only when the module imports
+ * CSS itself, so a server component loaded with `import()` would have had its utilities in a sheet no
+ * page links. Under it the server environment keeps the sheet whole, and under Astro, which does the
+ * same.
  */
 describe('a server environment that writes the sheet', () => {
   const sheet =
@@ -1095,7 +1100,7 @@ describe('a server environment that writes the sheet', () => {
     session.classNamesOf = (_environment, moduleId) => (moduleId === '/lazy.tsx' ? ['h_[345.6789px]'] : [])
     return session
   }
-  const run = async (plugins: string[], session = sessionOf()) => {
+  const run = async (plugins: string[], session = sessionOf(), dir?: string) => {
     const generate = hookOf(bamboocssCssEarly({ session, pruneCss: true }).generateBundle)!
     const bundle: Record<string, { type: string; source?: string; viteMetadata?: { importedCss: Set<string> } }> =
       bundleOf()
@@ -1106,16 +1111,16 @@ describe('a server environment that writes the sheet', () => {
 
     await generate.call(
       { environment: writing(plugins), emitFile, getFileName: (reference: string) => reference } as never,
-      {} as never,
+      { dir } as never,
       bundle as never,
-      false as never,
+      (dir !== undefined) as never,
     )
     const entrySheet = Object.values(bundle).find((output) => output.source?.includes('--made-with-bamboo'))
     return { emitFile, entrySheet: entrySheet?.source ?? '', lazy: bundle['lazy.js']!, session }
   }
 
-  test("is split for a framework that links each chunk's sheets, as Astro does", async () => {
-    const { emitFile, entrySheet, lazy } = await run(['astro:build', 'vite:css'])
+  test("is split for a framework that links each chunk's sheets", async () => {
+    const { emitFile, entrySheet, lazy } = await run(['pages:build', 'vite:css'])
 
     expect(emitFile, "the lazy chunk's sheet").toHaveBeenCalledOnce()
     expect(lazy.viteMetadata?.importedCss, 'attached where the framework reads it').toContain('assets/lazy.css')
@@ -1125,7 +1130,7 @@ describe('a server environment that writes the sheet', () => {
   // For a guard to say so if a copy of the entry sheet turns up without it.
   test('records what the split moved, and where to', async () => {
     const session = sessionOf()
-    await run(['astro:build'], session)
+    await run(['pages:build'], session)
     expect(session.splitClasses?.get('h_[345.6789px]')).toEqual({ environment: 'ssr', chunks: ['lazy.js'] })
 
     // Forgotten once that environment passes again without moving it.
@@ -1139,6 +1144,82 @@ describe('a server environment that writes the sheet', () => {
     expect(emitFile, 'no chunk sheet').not.toHaveBeenCalled()
     expect(lazy.viteMetadata?.importedCss.size).toBe(0)
     expect(entrySheet, "the lazy chunk's atom stays where every page links it").toContain('345.6789px')
+  })
+
+  /**
+   * Astro links a page the sheets of the chunks holding a CSS module, by the names they have as the
+   * server is bundled, and builds its client after. A chunk's sheet of ours was linked by nothing, and
+   * a sheet finalized once the client had compiled was linked by the name it had before.
+   */
+  describe('whose pages link that sheet, as Astro has them', () => {
+    const linked = () => {
+      const session = sessionOf()
+      session.linksServerSheets = true
+      session.prunableClasses.add(esc('w_[3.1px]'))
+      session.expectedEnvironments = new Set(['ssr', 'astro', 'client'])
+      session.participatingEnvironments.add('ssr')
+      return session
+    }
+
+    test('is kept whole', async () => {
+      const { emitFile, entrySheet, lazy } = await run(['astro:build'], linked())
+
+      expect(emitFile, 'no chunk sheet').not.toHaveBeenCalled()
+      expect(lazy.viteMetadata?.importedCss.size).toBe(0)
+      expect(entrySheet).toContain('345.6789px')
+      expect(entrySheet, 'a rule nothing uses').not.toContain('3.1px')
+    })
+
+    test('is final as it is written, whatever is still to compile', async () => {
+      const { session } = await run(['astro:build'], linked(), '/out/server')
+      expect(session.deferredSheets).toEqual([])
+      // Where another framework's is pruned again once the run is complete.
+      const other = await run(['pages:build'], Object.assign(linked(), { linksServerSheets: false }), '/out/server')
+      expect(other.session.deferredSheets).toHaveLength(1)
+    })
+
+    test('holds the rules of what only the client compiles', async () => {
+      const session = linked()
+      session.classesToCome = () => new Set(['w_[3.1px]'])
+      const { entrySheet } = await run(['astro:build'], session)
+
+      expect(entrySheet).toContain('3.1px')
+      expect([...session.prunedClasses], 'nor is it lost to the check at the end of that build').toEqual([])
+    })
+
+    test('has the name its pages link where Vite emits it in a hook of its own', async () => {
+      const session = linked()
+      const bundle = bundleOf()
+      const { 'a.css': asset, ...chunks } = bundle
+      const context = { environment: writing(['astro:build']) }
+      const late: Record<string, object> = chunks
+      await hookOf(bamboocssCssEarly({ session, pruneCss: true }).generateBundle)!.call(
+        context as never,
+        {} as never,
+        late as never,
+        false as never,
+      )
+      late['a.css'] = asset
+      const settled = bamboocssCssSettled({ session, pruneCss: true })
+      await hookOf(settled.generateBundle)!.call(context as never, {} as never, late as never, false as never)
+
+      const name = (asset as { fileName: string }).fileName
+      expect(name).toMatch(/^a\.b-[\w-]+\.css$/)
+      expect(asset.source).toContain('345.6789px')
+      expect(asset.source).not.toContain('3.1px')
+    })
+
+    test("completes its run with the client's build, as Astro declares others it never makes", () => {
+      const session = linked()
+      session.completedEnvironments.add('ssr')
+      expect(remainingEnvironments(session, 'ssr')).toEqual(['astro', 'client'])
+      expect(remainingEnvironments(session, 'client')).toEqual([])
+      session.completedEnvironments.add('client')
+      expect(remainingEnvironments(session)).toEqual([])
+
+      session.linksServerSheets = false
+      expect(remainingEnvironments(session)).toEqual(['astro'])
+    })
   })
 
   /**

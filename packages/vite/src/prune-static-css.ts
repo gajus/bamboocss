@@ -1305,7 +1305,14 @@ export const pruneStaticCss = (
     environment,
     prune = true,
     requiredClasses,
-  }: { environment?: string; prune?: boolean; requiredClasses?: ReadonlySet<string> } = {},
+    toCome = [],
+  }: {
+    environment?: string
+    prune?: boolean
+    requiredClasses?: ReadonlySet<string>
+    /** Classes to keep the rules of beside those in use. @see StaticCompilationSession.classesToCome */
+    toCome?: Iterable<string>
+  } = {},
 ): string => {
   if (!css.includes(SENTINEL)) return css
 
@@ -1314,7 +1321,7 @@ export const pruneStaticCss = (
   // Canonicalised once. Both sets are built elsewhere in selector form; the sheet may spell a
   // class either way, so every comparison below is on the escape-free name.
   const prunable = new Set([...session.prunableClasses].map(bare))
-  const used = new Set([...session.usedClasses].map(bare))
+  const used = new Set([...session.usedClasses, ...toCome].map(bare))
   // What each atom sets, read before compounds are written beside the atoms and the atoms pruned.
   if (prune && session.compoundAtoms.size) readAtomSettings(root, session)
   // Before pruning, which takes out an atom nothing names but a compound. Every compound the sheet

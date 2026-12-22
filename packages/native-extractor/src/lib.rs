@@ -1208,6 +1208,14 @@ impl NativeRenderGraph {
         panic_if_asked();
         self.graph.reached(&files, &through)
     }
+
+    /// `files` and every file they import, themselves or by what they import: what a bundler
+    /// compiles for them.
+    #[napi(catch_unwind)]
+    pub fn imported(&self, files: Vec<String>) -> Vec<String> {
+        panic_if_asked();
+        self.graph.imported(&files)
+    }
 }
 
 /// How many times a page runs each function of `files`, for `compileModules` to write a class

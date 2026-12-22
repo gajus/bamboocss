@@ -7,7 +7,7 @@ import type { ImportMapOutput } from '@bamboocss/types'
 import { emittedModuleCandidates, specifierAfterComments, truncateList } from '@bamboocss/shared'
 import type { Plugin } from 'vite'
 import { bamboocssCompiledRuntime } from './compiled-runtime'
-import { asError, bamboocssCss, bamboocssCssEarly, isStylesheetUrl, VIRTUAL_CSS_ID } from './css'
+import { asError, bamboocssCss, bamboocssCssEarly, bamboocssCssSettled, isStylesheetUrl, VIRTUAL_CSS_ID } from './css'
 import { extractedFileKey, normalizeFsPath } from './fs-path'
 import { bare } from './class-name'
 import { createCompilationHost, type CompilationGeneration } from './compilation-host'
@@ -88,8 +88,8 @@ export interface BambooVitePluginOptions {
    * the rest in the entry sheet: a lazily loaded chunk, and where every page is an entry of its
    * own, as in an MPA or under Vike, a chunk only some pages import. Builds only, and only where
    * Vite's own `build.cssCodeSplit` is on. A server environment splits only what it imports
-   * lazily, and under `@vitejs/plugin-rsc` keeps the sheet whole, as the plugin links a server
-   * module's stylesheets only when the module imports CSS itself.
+   * lazily, and keeps the sheet whole under `@vitejs/plugin-rsc` and Astro, which link a server
+   * chunk's stylesheets only where a module of it imports CSS itself.
    *
    * A rule several chunks use is copied into each of their sheets, so that a page downloads what
    * its own chunks use rather than what every page's do. It stays in the entry sheet where every
@@ -685,6 +685,11 @@ type PreparedAnalysis = {
 
 /** A module the naming pre-pass folds as it is on disk: a script, not a single-file component. */
 const SCRIPT_MODULE = /\.[cm]?[jt]sx?$/
+
+const ASTRO_FILE = /\.astro$/i
+
+/** A script Astro bundles: one written with no attribute. Any other goes to the page as it is. */
+const ASTRO_SCRIPT = /<script\s*>([\s\S]*?)<\/script\s*>/g
 
 /** How many modules one native call of the naming pre-pass reads, through one evaluator. */
 const NAMING_BATCH = 500
@@ -2785,6 +2790,8 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
   let renders: ReturnType<CompilationGeneration['context']['renderGraph']> | undefined
   /** A rebuild has started that has compiled nothing yet, which is when `renders` is read again. */
   let rendersStale = false
+  /** The files in the module graph of a server environment whose pages link its sheet, by key. */
+  const pageModules = new Set<string>()
   /**
    * The name each compound of the build goes by where it is shorter than its hash, read at the run's
    * first compile off the folds of every module of the inventory, and kept through every rebuild: an
@@ -2968,6 +2975,64 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     return names
   }
 
+  /** The render graph of the project's files, read at the first need of one and again in each rebuild. */
+  const readRenders = (context: CompilationGeneration['context']) => {
+    if (!renders || rendersStale) {
+      const { files, packages } = host.sources()
+      renders = context.renderGraph(files, { packages, library: libraryBuild, beyond: filesBeyond(context) })
+      rendersStale = false
+    }
+    return renders
+  }
+
+  /**
+   * Whether `file` is code only the client's build of an Astro site compiles: a `client:only`
+   * component, what that imports and no server does, or the script of an `.astro` file, which is all
+   * of one that build sees.
+   *
+   * It is written as atoms. The sheet its pages link is written before it is compiled, so what that
+   * has to hold is read ahead (`classesToCome`), off the file rather than off what the framework's
+   * compiler makes of it. That can part a join: Vue writes a component's own `cx(base, css({ … }))` as
+   * `cx(unref(base), …)`, which is left to run. A compound is named by what a join comes to, where its
+   * atoms are among those of its parts however it is written.
+   */
+  const onlyInBrowser = (file: string, consumer: string | undefined) =>
+    staticSession.linksServerSheets === true &&
+    consumer === 'client' &&
+    (ASTRO_FILE.test(file) || !pageModules.has(extractedFileKey(file)))
+
+  /**
+   * The atoms of every style in what the pages import and no server compiled. @see onlyInBrowser
+   *
+   * A Vue or Svelte component is read as extraction reads it: its script, then what its template
+   * evaluates. Nothing here says a script an integration injects is on a page: `buildEnd` fails over
+   * one whose classes the sheet lacks.
+   */
+  staticSession.classesToCome = () => {
+    const classNames = new Set<string>()
+    if (!ctx) return classNames
+    const read = (code: string | undefined, file: string) => {
+      if (!code) return
+      try {
+        const { folded } = compileWith(code, file, false, undefined, { atoms: true, parts: true })
+        for (const entry of folded.flatMap((call) => call.classNames)) {
+          for (const token of entry.split(/\s+/)) if (token) classNames.add(token)
+        }
+      } catch {
+        // Its transform says why.
+      }
+    }
+    for (const file of readRenders(ctx).imported([...pageModules])) {
+      if (ASTRO_FILE.test(file)) {
+        const scripts = ctx.project.getSourceText(file)?.matchAll(ASTRO_SCRIPT) ?? []
+        ;[...scripts].forEach(([, code], index) => read(code, `${file}.${index}.ts`))
+      } else if (!pageModules.has(extractedFileKey(file))) {
+        read(SCRIPT_MODULE.test(file) ? ctx.project.getSourceText(file) : ctx.parsedSourceText(file), file)
+      }
+    }
+    return classNames
+  }
+
   /** What a compile asks the native analysis for. */
   const compileOptions = (writeCompounds: boolean, references: boolean) => ({
     compoundClasses: writeCompounds,
@@ -3038,6 +3103,8 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     parsePath: string,
     reportSurvivors: boolean,
     owe?: (statement: string) => void,
+    /** Atoms where a build writes compounds, and the `parts` of each `cx()` left as they are. @see onlyInBrowser */
+    { atoms = false, parts = false }: { atoms?: boolean; parts?: boolean } = {},
   ): FoldResult => {
     if (!ctx || !foldSourceImpl || !styleCompiler) throw new Error('bamboo: the compiler is not initialized')
     // A single-file component's script exists nowhere on disk: the framework plugin hands it
@@ -3046,12 +3113,8 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     if (parsePath.includes('.__bamboo__.')) ctx.project.overlaySource(parsePath, code)
     // A build writes components out where they are used; the dev server keeps them, as it keeps atoms.
     // @see BambooVitePluginOptions.inlineComponents
-    const writeCompounds = compoundClasses && pruneCss && command === 'build'
-    if (writeCompounds && (!renders || rendersStale)) {
-      const { files, packages } = host.sources()
-      renders = ctx.renderGraph(files, { packages, library: libraryBuild, beyond: filesBeyond(ctx) })
-      rendersStale = false
-    }
+    const writeCompounds = compoundClasses && pruneCss && command === 'build' && !atoms
+    if (writeCompounds) readRenders(ctx)
     if (writeCompounds && !compoundNames) {
       compoundNames = nameCompounds()
       staticSession.compoundNames = compoundNames
@@ -3069,7 +3132,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     const result = foldSourceImpl({
       ctx,
       code,
-      analysis,
+      analysis: parts ? { ...analysis, calls: analysis.calls.filter(({ kind }) => kind !== 'cx') } : analysis,
       filePath: parsePath,
       styleCompiler,
       maxRecipeStates,
@@ -3284,6 +3347,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       outDirs = [config.build?.outDir, ...Object.values(environments ?? {}).map((each) => each.build?.outDir)]
         .filter((folder): folder is string => Boolean(folder))
         .map((folder) => resolve(config.root, folder))
+      staticSession.linksServerSheets = command === 'build' && names.some((name) => name.startsWith('astro:'))
       vueJsx = names.includes('vite:vue-jsx')
       // React's plugins (`vite:react-babel`, `vite:react-swc`) and Preact's name it.
       solidJsx = names.includes('solid') ? !names.some((name) => /react/i.test(name)) : undefined
@@ -3359,6 +3423,10 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
         // the in-memory committer must run after every peer close hook has succeeded.
         plugins.unshift(outputWriteObserver)
         plugins.push(memoryOutputCommitter)
+        const emitting = plugins.findIndex((plugin) => plugin?.name === 'vite:css-post')
+        if (staticSession.linksServerSheets && emitting !== -1 && !plugins.includes(settledSheets)) {
+          plugins.splice(emitting + 1, 0, settledSheets)
+        }
       }
     },
 
@@ -3596,6 +3664,9 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
               staticSession.lateSheetEnvironments.has(environment))
           // `?url`: what the markup links is this environment's own copy.
           linksOwnSheet = moduleIds.some(isStylesheetUrl)
+          if (staticSession.linksServerSheets && consumerOf(this) === 'server') {
+            for (const id of moduleIds) if (!id.startsWith('\0')) pageModules.add(extractedFileKey(id.split('?')[0]!))
+          }
         }
 
         // This candidate is complete enough to judge, but is not published until every
@@ -3685,24 +3756,60 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
           return []
         }
         const consumer = consumerByEnvironment.get(environment) ?? consumerOf(this)
-        const environments = !writesOwnSheet
-          ? [...liveOutputSlotsByEnvironment.keys()]
-          : consumer === 'client' || linksOwnSheet
-            ? []
-            : [...liveOutputSlotsByEnvironment.keys()].filter(
-                (other) => other !== environment && consumerByEnvironment.get(other) !== 'server',
-              )
-        const records = environments.map((other) => new Set(lostTo(other)))
-        const pruned = new Set(records.flatMap((record) => [...record]))
         // A compound is lost to a sheet that was given others and not it: it has no rules there.
+        const isLostTo = (record: ReadonlySet<string>, className: string) =>
+          record.has(bare(className)) ||
+          (staticSession.compoundAtoms.has(className) && compoundLostIn(record, className))
+        // Astro's pages link the sheet of the server that renders them, whole since it was written, so
+        // one server answers for no other's. Its client answers for what it compiled itself: a sheet has
+        // to hold that, though which pages it is on is not known here. @see classesToCome
+        if (staticSession.linksServerSheets && consumer === 'client' && !writesOwnSheet) {
+          const writing = new Set<string>()
+          for (const sheet of [...staticSession.emittedSheets.values()].flat()) {
+            if (!sheet.browser) writing.add(sheet.environment)
+          }
+          const sheets = [...writing].map((other) => new Set(lostTo(other)))
+          const unstyled = new Map<string, string[]>()
+          for (const artifact of sheets.length ? state.transformArtifactsByModule.values() : []) {
+            const classNames = [...countClasses(artifact, new Set())].filter((className) =>
+              sheets.every((lost) => isLostTo(lost, className)),
+            )
+            if (classNames.length) unstyled.set(displayPath(root, artifact.file), classNames)
+          }
+          if (unstyled.size) {
+            throw new Error(
+              `bamboocss: ${unstyled.size} file(s) of the client's build use classes that no stylesheet of the ` +
+                `site has rules for, and elements carrying them would render unstyled:\n\n` +
+                `${truncateList(
+                  [...unstyled].map(
+                    ([file, classNames]) =>
+                      `  ${file} (${truncateList(classNames, { unit: 'class', separator: ', ' })})`,
+                  ),
+                  { unit: 'file', separator: '\n' },
+                )}\n\n` +
+                `An Astro page links the stylesheet its server build wrote before the client's build compiled ` +
+                `these. Bamboo reads ahead the scripts and the \`client:only\` components your pages import, but ` +
+                `not a script an integration injects.\n\n` +
+                `Import each file from a \`<script>\` of a page or a layout, or set ` +
+                `\`bamboocss({ pruneCss: false })\` to ship the whole extracted stylesheet.`,
+            )
+          }
+        }
+        const environments = staticSession.linksServerSheets
+          ? []
+          : !writesOwnSheet
+            ? [...liveOutputSlotsByEnvironment.keys()]
+            : consumer === 'client' || linksOwnSheet
+              ? []
+              : [...liveOutputSlotsByEnvironment.keys()].filter(
+                  (other) => other !== environment && consumerByEnvironment.get(other) !== 'server',
+                )
+        const records = environments.map((other) => new Set(lostTo(other)))
         const lost =
           !watching && staticSession.deferredSheets.length
             ? []
-            : [...staticSession.usedClasses].filter(
-                (className) =>
-                  pruned.has(bare(className)) ||
-                  (staticSession.compoundAtoms.has(className) &&
-                    records.some((record) => compoundLostIn(record, className))),
+            : [...staticSession.usedClasses].filter((className) =>
+                records.some((record) => isLostTo(record, className)),
               )
         if (lost.length) {
           throw new Error(
@@ -3914,7 +4021,9 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
         // or by a framework re-driving the same update.
         if (memoized?.reportedSurvivors) return memoized.result
 
-        const folded = compileWith(code, parsePath, true, (statement) => (owedExports = statement))
+        const folded = compileWith(code, parsePath, true, (statement) => (owedExports = statement), {
+          atoms: onlyInBrowser(filePath, consumerOf(this)),
+        })
         if (memoKey) foldMemoByContent.set(memoKey, { result: folded, reportedSurvivors: true })
         return folded
       })
@@ -4071,6 +4180,8 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
 
     return { code: result.code, map: result.map, meta }
   }
+
+  const settledSheets = bamboocssCssSettled({ session: staticSession, pruneCss })
 
   const outputWriteObserver: Plugin = {
     name: 'bamboocss:output-write-observer',

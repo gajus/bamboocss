@@ -2,6 +2,6 @@ import { defineConfig } from '@bamboocss/dev'
 
 export default defineConfig({
   preflight: true,
-  include: ['./src/**/*.{astro,tsx}'],
+  include: ['./src/**/*.{astro,ts,tsx}'],
   outdir: 'styled-system',
 })

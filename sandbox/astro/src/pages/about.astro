@@ -1,0 +1,16 @@
+---
+import Layout from '../layouts/Layout.astro'
+import Clock from '../components/Clock'
+import { css } from '../../styled-system/css'
+---
+
+<Layout title="About">
+  <main class={css({ maxWidth: '610px', padding: '12px' })}>
+    <p data-note>Only this page has these styles.</p>
+    <Clock client:only="solid-js" />
+  </main>
+</Layout>
+
+<script>
+  import '../scripts/notes'
+</script>

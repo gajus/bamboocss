@@ -245,6 +245,22 @@ from 107.7 to 73.7 KB at the median, in 6 files for 5, and from 125.7 to 94.4 KB
 home page, of 49 sheets for 40, paints later than it did, but a typical page gains one sheet, so none is folded back for
 that. `sandbox/runtime-perf/__tests__/split-pages.test.ts` builds pages under both bundlers and each of those policies.
 
+**An Astro site has one sheet, whole and final as each server writes it** (`session.linksServerSheets`, set where a Vite
+plugin's name starts with `astro:`). Astro notes the sheets each page links from its own `generateBundle` while a server
+environment is bundled, by the names they have then and only those of chunks holding a CSS module, and builds its client
+last. So in 1.68.3 a sheet split off for a page's own chunk was linked by nothing, one pruned again once the client had
+compiled was linked by a name no file had, and what only the client compiles had no rules, each in a green build.
+`session.classesToCome` reads that ahead: every module the pages import that no server compiled
+(`RenderGraph::imported`, which follows modules rather than what runs, as a bundler compiles all of an index), and the
+scripts of each `.astro` file. A framework's compiler can part a join, as Vue's reads `cx(base, css({ … }))` as
+`cx(unref(base), …)`, so those are read as atoms with each `cx()` left apart, and the client writes them as atoms too
+(`onlyInBrowser`). Its `buildEnd` fails over a class no server's sheet has, which is how a script an integration injects
+is found. Astro declares environments it never builds, so `remainingEnvironments` counts none once the client completes;
+until it did, no check at the end of a run ever ran there. With `cssCodeSplit` off Vite emits the sheet from
+`vite:css-post`'s own hook and Astro notes it in the next, so `bamboocssCssSettled` is spliced between the two.
+`sandbox/runtime-perf/__tests__/linked-server-sheets.test.ts` builds a stand-in for Astro under both bundlers, and CI's
+Astro job a real site, whose `check-styled.mjs` asks each page's own sheets for its rules.
+
 **An application's build names each compound as briefly as the project allows.** At its first compile, a build with
 compounds folds every script of the inventory as it is on disk, 500 to a native call (`nameCompounds` in `plugin.ts`),
 and names each compound `_` and the fewest characters of its hash no other's starts with (`shortCompoundNames`), three

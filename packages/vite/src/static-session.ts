@@ -251,6 +251,13 @@ export interface StaticCompilationSession {
   projectStyles?: ProjectStyles
   /** What the last output of each environment holds, as its early output pass saw it. */
   bundledModules: Map<string, BundledModules>
+  /**
+   * Whether the pages a server environment renders link that environment's own sheet, by the name it
+   * has as that environment is bundled. Astro's do: it notes each page's sheets then, before it builds
+   * its client, so the sheet has to be whole as it is written, and nothing can add to it or rename it
+   * after. @see classesToCome
+   */
+  linksServerSheets?: boolean
   /** Environments that have entered this shared plugin instance at least once. */
   participatingEnvironments: Set<string>
   /** Environments whose latest generation reached its observable output commit point. */
@@ -378,6 +385,13 @@ export interface StaticCompilationSession {
    */
   writtenBeyond?: (environment: string) => WrittenBeyond
   /**
+   * The classes of what the pages of the servers built so far import and only a browser's build
+   * compiles, where those pages link the servers' sheets. @see linksServerSheets
+   *
+   * Installed by the compiler, which owns the transform artifacts.
+   */
+  classesToCome?: () => ReadonlySet<string>
+  /**
    * The files whose compiled calls named `className`, for a report of a class with no rule.
    *
    * Installed by the compiler, which owns the transform artifacts.
@@ -501,12 +515,18 @@ export const createStaticCompilationSession = (): StaticCompilationSession => {
  * those judgements are skipped for the run: the guards assert less, and a sheet written before
  * then stays pruned against what the run knew when it was written, without a rule reached only
  * by an environment that compiled after it, which the process says as it exits.
+ *
+ * Astro declares such environments, for its dev server and its images, and a site with no page
+ * rendered on demand has one more. It builds its client last, whatever it built before.
  */
 export const remainingEnvironments = (
   session: StaticCompilationSession,
   /** A generation currently proving it can complete this `buildEnd`. */
   completingEnvironment?: string,
 ): string[] => {
+  if (session.linksServerSheets) {
+    if (completingEnvironment === 'client' || session.completedEnvironments.has('client')) return []
+  }
   const participating = new Set(session.expectedEnvironments ?? [])
   for (const environment of session.participatingEnvironments) participating.add(environment)
   return [...participating].filter((name) => name !== completingEnvironment && !session.completedEnvironments.has(name))

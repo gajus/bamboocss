@@ -1522,7 +1522,27 @@ fn scanned_specifiers(source: &str) -> Vec<String> {
         }
         index = start + length;
     }
+    specifiers.extend(script_sources(source));
     specifiers
+}
+
+/// What each `<script src="…">` of a component file names, which Astro and Vue bundle as they do an
+/// import.
+fn script_sources(source: &str) -> impl Iterator<Item = String> + '_ {
+    source.match_indices("<script").filter_map(|(start, tag)| {
+        let rest = &source[start + tag.len()..];
+        let attributes = &rest[..rest.find('>')?];
+        attributes.match_indices("src").find_map(|(at, name)| {
+            if !attributes[..at].ends_with(|before: char| before.is_ascii_whitespace()) {
+                return None;
+            }
+            let value = attributes[at + name.len()..].trim_start();
+            let value = value.strip_prefix('=')?.trim_start();
+            let quote = value.chars().next().filter(|&c| c == '"' || c == '\'')?;
+            let (specifier, _) = value[1..].split_once(quote)?;
+            Some(specifier.to_string())
+        })
+    })
 }
 
 /// The globs a file the graph does not parse calls `import.meta.glob` with, read off its text where
@@ -2240,6 +2260,8 @@ pub(crate) struct RenderGraph {
     base: Vec<usize>,
     /// The functions each node runs, and the top level of each module it reads a value of.
     reads: Vec<Vec<u32>>,
+    /// The modules each imports, by any import, or matches with a glob.
+    imports: Vec<Vec<usize>>,
 }
 
 impl RenderGraph {
@@ -2305,6 +2327,27 @@ impl RenderGraph {
     /// The module a node is of.
     fn module_of(&self, node: usize) -> usize {
         self.base.partition_point(|&start| start <= node) - 1
+    }
+
+    /// `files` and every file they import, themselves or by what they import: what a bundler compiles
+    /// for them, by module, whatever it keeps of each. An index re-exporting fifty components brings
+    /// all of them, where `reached` brings the ones something runs.
+    pub(crate) fn imported(&self, files: &[String]) -> Vec<String> {
+        let files: HashSet<String> = files.iter().map(|file| normalize_path(file)).collect();
+        let mut seen: Vec<bool> = self.paths.iter().map(|path| files.contains(path)).collect();
+        let mut pending: Vec<usize> = (0..seen.len()).filter(|&module| seen[module]).collect();
+        while let Some(module) = pending.pop() {
+            for &to in &self.imports[module] {
+                if !std::mem::replace(&mut seen[to], true) {
+                    pending.push(to);
+                }
+            }
+        }
+        let imported = self.paths.iter().zip(seen);
+        imported
+            .filter(|&(_, seen)| seen)
+            .map(|(path, _)| path.clone())
+            .collect()
     }
 
     pub(crate) fn build(files: &[String], options: &GraphOptions) -> Self {
@@ -2482,11 +2525,20 @@ impl RenderGraph {
             reads.sort_unstable();
             reads.dedup();
         }
+        let imports = resolved
+            .into_iter()
+            .zip(globbed)
+            .map(|(imported, matched)| {
+                let matched = matched.into_iter().flatten();
+                imported.into_iter().flatten().chain(matched).collect()
+            })
+            .collect();
         Self {
             modules,
             paths: paths.into_iter().cloned().collect(),
             base,
             reads,
+            imports,
         }
     }
 }
@@ -3347,6 +3399,20 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_script_tag_naming_a_file_is_read_as_an_import_of_it() {
+        assert_eq!(
+            scanned_specifiers(concat!(
+                "<script src=\"../scripts/menu.ts\"></script>\n",
+                "<script lang=\"ts\"\n  src = './setup' />\n",
+                "<script data-src=\"./not\" src={computed}></script>\n",
+                "<script>open()</script><img src=\"./photo.png\">\n",
+                "<script",
+            )),
+            vec!["../scripts/menu.ts", "./setup"]
+        );
+    }
+
     /// A graph of `own`, with `beyond` the project's other files, and `paths` its path mapping.
     fn graph_beyond(
         own: &[(&str, &str)],
@@ -3857,6 +3923,68 @@ mod tests {
             let files = [("shell.tsx", shell), ("page.tsx", page)];
             assert_eq!(reached(&files, &["shell.tsx"]), found, "{shell}");
         }
+    }
+
+    #[test]
+    fn a_file_imports_every_module_a_bundler_compiles_for_it() {
+        let files = [
+            (
+                "page.astro",
+                "---\nimport Only from './only'\n---\n<Only client:only=\"react\" />\n<script>\nimport { open } from './menu'\nopen()\n</script>\n<script src=\"./tracked.ts\"></script>\n",
+            ),
+            (
+                "only.tsx",
+                "import { Card } from './index'\nimport './beside'\nimport type { Kind } from './types'\nconst Lazy = lazy(() => import('./lazy'))\nexport default () => <Card />\n",
+            ),
+            (
+                "index.ts",
+                "export * from './card'\nexport { Other } from './other'\n",
+            ),
+            ("card.tsx", "export const Card = () => <b />\n"),
+            ("other.tsx", "export const Other = () => <i />\n"),
+            ("beside.ts", "document.title = 'x'\n"),
+            ("types.ts", "export type Kind = 'a'\n"),
+            (
+                "lazy.tsx",
+                "const cases = import.meta.glob('./cases/*.tsx')\nexport default () => <u />\n",
+            ),
+            ("cases/one.tsx", "export default () => <s />\n"),
+            ("menu.ts", "export const open = () => {}\n"),
+            ("tracked.ts", "export {}\n"),
+            (
+                "elsewhere.tsx",
+                "import Only from './only'\nexport const E = () => <Only />\n",
+            ),
+        ];
+        let (dir, graph) = graph(&files);
+        let page = dir.path.join("page.astro").to_string_lossy().into_owned();
+        let mut found: Vec<String> = graph
+            .imported(&[page])
+            .into_iter()
+            .map(|path| {
+                Path::new(&path)
+                    .file_name()
+                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+            })
+            .collect();
+        found.sort();
+        // Not the types, which no bundler loads, nor what imports the component elsewhere.
+        assert_eq!(
+            found,
+            [
+                "beside.ts",
+                "card.tsx",
+                "index.ts",
+                "lazy.tsx",
+                "menu.ts",
+                "one.tsx",
+                "only.tsx",
+                "other.tsx",
+                "page.astro",
+                "tracked.ts"
+            ]
+        );
+        assert!(graph.imported(&["/elsewhere/x.ts".to_string()]).is_empty());
     }
 
     #[test]

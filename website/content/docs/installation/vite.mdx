@@ -280,12 +280,14 @@ renders a component, such as an `import.meta.env.SSR` branch of a module both bu
 sheet that page does not link.
 
 Builds only, and only where Vite's `build.cssCodeSplit` is on, which it is unless you turned it off or are building a
-library. A framework that renders pages from a server environment links each chunk's sheets itself, as Astro does, so a
-server environment splits only what it imports lazily. Vike links the sheets of a page's server code too, but for one
-hashed as the client's is. So a server that writes its assets after the client's build, as Vike's does, writes the
-client's entry sheet under the client's name, and a page loads it once. `@vitejs/plugin-rsc` links them only for a
-server module that imports CSS itself, so under it the server environment keeps one sheet, and a server component loaded
-with `import()` has its utilities in the sheet every page links. Set `splitCss: false` to keep one sheet everywhere.
+library. A framework that renders pages from a server environment links each chunk's sheets itself, so a server
+environment splits only what it imports lazily. Astro does not link a sheet split off this way, so an
+[Astro site](/docs/installation/astro#one-stylesheet-for-the-site) keeps one sheet. Vike links the sheets of a page's
+server code too, but for one hashed as the client's is. So a server that writes its assets after the client's build, as
+Vike's does, writes the client's entry sheet under the client's name, and a page loads it once. `@vitejs/plugin-rsc`
+links them only for a server module that imports CSS itself, so under it the server environment keeps one sheet, and a
+server component loaded with `import()` has its utilities in the sheet every page links. Set `splitCss: false` to keep
+one sheet everywhere.
 
 ### One class per element
 
@@ -487,7 +489,9 @@ into another output.
 
 A class only the server graph reaches keeps its rule, so a component rendering only on the server, as most React Server
 Components do, stays styled. The sheet is pruned in a `pre`-ordered `generateBundle` hook, so a plugin that records
-asset names in its own hook — the RSC plugin's manifest does — records the final name.
+asset names in its own hook — the RSC plugin's manifest does — records the final name. Astro's pages link the sheet by
+the name it has as the server is bundled, so there it is
+[written once and complete](/docs/installation/astro#one-stylesheet-for-the-site).
 
 An in-memory build (`write: false`) has no file to finalize, and a run that builds environments one at a time without
 announcing them has no last environment to wait for. Both prune the sheet as it is emitted, and a class a later

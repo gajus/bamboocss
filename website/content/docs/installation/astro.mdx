@@ -64,3 +64,17 @@ than extracting nothing from `.astro` files without a word.
 
 There is no Bamboo PostCSS configuration or authored `@layer` prelude. See [Using Vite](/docs/installation/vite) for the
 compiler contract and diagnostics.
+
+## One stylesheet for the site
+
+Every page of an Astro site links the same Bamboo stylesheet, whether
+[`splitCss`](/docs/installation/vite#per-route-stylesheets) is on or off. Astro decides which stylesheets a page links
+while it builds the server, before it builds the code for the browser, so Bamboo writes one complete stylesheet at that
+point.
+
+It holds the styles of code only the browser runs too: `client:only` components, the `<script>`s of your pages, and what
+either imports. The build reads those files ahead of time, so `include` has to cover them.
+
+A script an integration adds with `injectScript` can't be read ahead, since no page imports it. If it uses a style
+nothing else on the site does, the build stops and names the file. Import that file from a `<script>` in your layout as
+well, or set `pruneCss: false` to ship every extracted style.

@@ -315,16 +315,20 @@ const pruneEmittedSheets = async (
     //
     // And it needs something to link what it splits off. In the browser that is Vite's own
     // plumbing; a framework rendering pages from a server environment links each chunk's sheets
-    // itself, as Astro does from what the chunk imports. `@vitejs/plugin-rsc` does that only for
-    // a server module that imports CSS itself, so a server component loaded with `import()` had
-    // its utilities moved into a sheet no page linked, and the guard failed the build over the
-    // rules the entry sheet then lacked. Its server environment keeps the sheet whole.
+    // itself. `@vitejs/plugin-rsc` does that only for a server module that imports CSS itself, so a
+    // server component loaded with `import()` had its utilities moved into a sheet no page linked,
+    // and the guard failed the build over the rules the entry sheet then lacked. Astro does it only
+    // for a chunk holding a CSS module, so a page was without the rules of its own chunk, in silence.
+    // Their server environments keep the sheet whole.
     const cssCodeSplit = context.environment?.config?.build?.cssCodeSplit ?? session.cssCodeSplit ?? true
+    // Astro's pages link the sheet a server wrote, which nothing may add to or rename once it has.
+    const settled = !browser && session.linksServerSheets === true
     const unlinkedChunkSheets =
-      !browser &&
-      (context.environment?.config?.plugins ?? []).some(
-        (plugin) => plugin.name === 'rsc' || plugin.name.startsWith('rsc:'),
-      )
+      settled ||
+      (!browser &&
+        (context.environment?.config?.plugins ?? []).some(
+          (plugin) => plugin.name === 'rsc' || plugin.name.startsWith('rsc:'),
+        ))
     // A server that writes its assets writes its own copy of the sheet a browser's environment did.
     // Whole, it held the rules that one's split moved, under a name of its own, and Vike links a sheet
     // of a page's server code beside the client's unless the two names end alike: every page loaded
@@ -342,7 +346,8 @@ const pruneEmittedSheets = async (
       [...sources.values()].every((source) => browserSheetFor(session, source))
     const isCopy = discarded || follows
     // Never a copy, which is named after the sheet an environment writes instead.
-    const deferred = pruneCss && isWrite === true && outputDir !== undefined && pending.length > 0 && !isCopy
+    const deferred =
+      pruneCss && isWrite === true && outputDir !== undefined && pending.length > 0 && !isCopy && !settled
     // What renders the pages. In a run of several environments, only where the project's styles say
     // what the others put beside this one's, and the sheet is written once they are built or pruned
     // again then, which one held in memory is not. @see planSplit
@@ -361,7 +366,9 @@ const pruneEmittedSheets = async (
         ? {
             plan: planSplit(chunks, environmentName, session, {
               sheets: new Set(sources.keys()),
-              browser,
+              // Nor does Astro link the sheet of an island's chunk, which holds no CSS module: only
+              // what Vite's own preload fetches, of a chunk loaded with `import()`, can be split.
+              browser: browser && !session.linksServerSheets,
               renderedBy,
             }),
             toCome: pending.length && renderedBy ? session.projectStyles?.classes : undefined,
@@ -397,6 +404,7 @@ const pruneEmittedSheets = async (
       environment: environmentName,
       prune: pruneCss,
       requiredClasses: outputProjection.requiredClasses,
+      toCome: settled && pruneCss ? session.classesToCome?.() : undefined,
       // Per environment rather than from the session, which one `configResolved` per
       // environment leaves holding whichever resolved last.
       sourcemap: context.environment?.config?.build?.sourcemap,
@@ -494,13 +502,31 @@ const pruneEmittedSheets = async (
   }
 }
 
+interface OutputPassOptions {
+  session: StaticCompilationSession
+  pruneCss?: boolean
+}
+
+/** A pass over an output's sheets as a hook of its own. @see pruneEmittedSheets */
+const outputPass = ({ session, pruneCss = true }: OutputPassOptions, early: boolean) =>
+  async function (this: unknown, outputOptions: object, bundle: object, isWrite: boolean) {
+    const context = this as OutputContext
+    try {
+      await pruneEmittedSheets(context, session, outputOptions, bundle, isWrite, pruneCss, early, early)
+    } catch (error) {
+      // Nothing else says this output failed: a failure in `generateBundle` reaches no hook.
+      session.abandonOutput?.(context.environment?.name ?? 'default')
+      throw error
+    }
+  }
+
 /**
  * The early half of the stylesheet's output lifecycle. @see `pruneEmittedSheets`
  *
  * A plugin of its own because one plugin carries one `generateBundle`, and this one has to be
  * ordered `pre` while the checks in `bamboocssCss` have to see the finished bundle.
  */
-export const bamboocssCssEarly = (options: { session: StaticCompilationSession; pruneCss?: boolean }): Plugin => ({
+export const bamboocssCssEarly = (options: OutputPassOptions): Plugin => ({
   name: 'bamboocss:css-early',
   sharedDuringBuild: true,
   /**
@@ -513,25 +539,20 @@ export const bamboocssCssEarly = (options: { session: StaticCompilationSession; 
   },
   generateBundle: {
     order: 'pre',
-    async handler(outputOptions, bundle, isWrite) {
-      try {
-        await pruneEmittedSheets(
-          this as OutputContext,
-          options.session,
-          outputOptions,
-          bundle,
-          isWrite,
-          options.pruneCss ?? true,
-          true,
-          true,
-        )
-      } catch (error) {
-        // Nothing else says this output failed: a failure in `generateBundle` reaches no hook.
-        options.session.abandonOutput?.((this as OutputContext).environment?.name ?? 'default')
-        throw error
-      }
-    },
+    handler: outputPass(options, true),
   },
+})
+
+/**
+ * The late half for a site whose pages link the sheet a server wrote (`linksServerSheets`), with
+ * `cssCodeSplit` off. Vite emits the one sheet from its own `generateBundle`, and Astro notes its name
+ * for every page in the hook after, before the late half proper prunes and renames it: every page
+ * linked a file that did not exist. `configResolved` puts this one between the two.
+ */
+export const bamboocssCssSettled = (options: OutputPassOptions): Plugin => ({
+  name: 'bamboocss:css-settled',
+  sharedDuringBuild: true,
+  generateBundle: outputPass(options, false),
 })
 
 /** Where a path really is, or the path itself when there is nothing there to resolve. */

@@ -385,12 +385,13 @@ export interface StaticCompilationSession {
    */
   writtenBeyond?: (environment: string) => WrittenBeyond
   /**
-   * The classes of what the pages of the servers built so far import and only a browser's build
-   * compiles, where those pages link the servers' sheets. @see linksServerSheets
+   * The classes a browser's build will write in what the pages of the servers built so far import that
+   * no server wrote, for the sheet `environment` is about to write, which those pages link.
+   * @see linksServerSheets
    *
    * Installed by the compiler, which owns the transform artifacts.
    */
-  classesToCome?: () => ReadonlySet<string>
+  classesToCome?: (environment: string) => ReadonlySet<string>
   /**
    * The files whose compiled calls named `className`, for a report of a class with no rule.
    *

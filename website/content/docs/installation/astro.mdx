@@ -67,13 +67,14 @@ compiler contract and diagnostics.
 
 ## One stylesheet for the site
 
-Every page of an Astro site links the same Bamboo stylesheet, whether
+Every page of an Astro site links one complete Bamboo stylesheet, whether
 [`splitCss`](/docs/installation/vite#per-route-stylesheets) is on or off. Astro decides which stylesheets a page links
-while it builds the server, before it builds the code for the browser, so Bamboo writes one complete stylesheet at that
-point.
+while it builds the server, before it builds the code for the browser, so Bamboo writes the whole stylesheet at that
+point. A site with both prerendered and on-demand pages can have two, one for each kind of page.
 
-It holds the styles of code only the browser runs too: `client:only` components, the `<script>`s of your pages, and what
-either imports. The build reads those files ahead of time, so `include` has to cover them.
+It holds the styles of code only the browser runs too: `client:only` components, the `<script>`s of your pages, what
+either imports, and the event handlers of Vue and Svelte components. The build reads those files ahead of time, so
+`include` has to cover them.
 
 A script an integration adds with `injectScript` can't be read ahead, since no page imports it. If it uses a style
 nothing else on the site does, the build stops and names the file. Import that file from a `<script>` in your layout as

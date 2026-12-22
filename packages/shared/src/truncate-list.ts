@@ -76,7 +76,7 @@ export function truncateList(entries: string[], options: TruncateListOptions = {
   if (entries.length <= limit) return entries.join(separator)
 
   const withheld = entries.length - limit
-  const plural = withheld === 1 ? unit : `${unit}s`
+  const plural = withheld === 1 ? unit : `${unit}${/(?:s|x|z|ch|sh)$/.test(unit) ? 'es' : 's'}`
 
   return [...entries.slice(0, limit), `… and ${withheld} more ${plural}.`].join(separator)
 }

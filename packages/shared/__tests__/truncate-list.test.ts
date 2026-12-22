@@ -33,6 +33,13 @@ describe('truncateList', () => {
     expect(out).toMatch(/… and 3 more files\.$/)
   })
 
+  test('a unit ending in a hiss takes its plural', () => {
+    const entries = Array.from({ length: 12 }, (_, i) => `e${i}`)
+
+    expect(truncateList(entries, { unit: 'class' })).toMatch(/… and 2 more classes\.$/)
+    expect(truncateList(entries, { unit: 'path' })).toMatch(/… and 2 more paths\.$/)
+  })
+
   test('one withheld entry is singular', () => {
     const out = truncateList(
       Array.from({ length: 11 }, (_, i) => `e${i}`),

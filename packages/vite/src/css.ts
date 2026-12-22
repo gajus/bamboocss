@@ -404,7 +404,7 @@ const pruneEmittedSheets = async (
       environment: environmentName,
       prune: pruneCss,
       requiredClasses: outputProjection.requiredClasses,
-      toCome: settled && pruneCss ? session.classesToCome?.() : undefined,
+      toCome: settled && pruneCss ? session.classesToCome?.(environmentName) : undefined,
       // Per environment rather than from the session, which one `configResolved` per
       // environment leaves holding whichever resolved last.
       sourcemap: context.environment?.config?.build?.sourcemap,

@@ -250,16 +250,19 @@ plugin's name starts with `astro:`). Astro notes the sheets each page links from
 environment is bundled, by the names they have then and only those of chunks holding a CSS module, and builds its client
 last. So in 1.68.3 a sheet split off for a page's own chunk was linked by nothing, one pruned again once the client had
 compiled was linked by a name no file had, and what only the client compiles had no rules, each in a green build.
-`session.classesToCome` reads that ahead: every module the pages import that no server compiled
-(`RenderGraph::imported`, which follows modules rather than what runs, as a bundler compiles all of an index), and the
-scripts of each `.astro` file. A framework's compiler can part a join, as Vue's reads `cx(base, css({ … }))` as
-`cx(unref(base), …)`, so those are read as atoms with each `cx()` left apart, and the client writes them as atoms too
-(`onlyInBrowser`). Its `buildEnd` fails over a class no server's sheet has, which is how a script an integration injects
-is found. Astro declares environments it never builds, so `remainingEnvironments` counts none once the client completes;
-until it did, no check at the end of a run ever ran there. With `cssCodeSplit` off Vite emits the sheet from
-`vite:css-post`'s own hook and Astro notes it in the next, so `bamboocssCssSettled` is spliced between the two.
-`sandbox/runtime-perf/__tests__/linked-server-sheets.test.ts` builds a stand-in for Astro under both bundlers, and CI's
-Astro job a real site, whose `check-styled.mjs` asks each page's own sheets for its rules.
+`session.classesToCome` reads that ahead, as each server writes its sheet: every module its pages import that no server
+compiled (`RenderGraph::imported`, which follows modules rather than what runs, as a bundler compiles all of an index),
+the scripts of each `.astro` file, and each Vue or Svelte component, whose compiler leaves event handlers out of a
+server's code. A framework's compiler can part a join, as Vue's reads `cx(base, css({ … }))` as `cx(unref(base), …)`, so
+each `cx()` is read as its parts, whose atoms hold those of whatever it comes to. The client then writes a compound only
+where the first sheet linked by a page importing the file has it, and its atoms elsewhere (`classesHeldFor`, the fold's
+`holdsCompound`): a button one page's server renders can be part of an app only the browser runs on another page, whose
+sheet was written before any server had compiled the button. Its `buildEnd` fails over a class that sheet lacks, which
+is how a script an integration injects is found. Astro declares environments it never builds, so `remainingEnvironments`
+counts none once the client completes; until it did, no check at the end of a run ever ran there. With `cssCodeSplit`
+off Vite emits the sheet from `vite:css-post`'s own hook and Astro notes it in the next, so `bamboocssCssSettled` is
+spliced between the two. `sandbox/runtime-perf/__tests__/linked-server-sheets.test.ts` builds a stand-in for Astro under
+both bundlers, and CI's Astro job a real site, whose `check-styled.mjs` asks each page's own sheets for its rules.
 
 **An application's build names each compound as briefly as the project allows.** At its first compile, a build with
 compounds folds every script of the inventory as it is on disk, 500 to a native call (`nameCompounds` in `plugin.ts`),

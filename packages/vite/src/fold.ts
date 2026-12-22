@@ -212,6 +212,12 @@ export interface FoldOptions {
    */
   compoundNames?: ReadonlyMap<string, string>
   /**
+   * Whether the stylesheet of the pages this module runs on has rules for the compound of this name,
+   * where it was written before the module is compiled. A string whose compound it has none for is
+   * written as its atoms. Absent, each compound written is given its rules.
+   */
+  holdsCompound?: (name: string) => boolean
+  /**
    * Whether the bundler keeps `file`'s side effects once nothing reads what it exports: `false` where
    * its package says it has none (`sideEffects`), and drops it with whatever it imports, a stylesheet
    * among them. An element's read of another module's style is written as its class only where every
@@ -712,10 +718,14 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   // component was written out. Only then can its own runtime joins be ignored.
   let inlinedRoots: DisjointRanges | undefined
   const { prefix } = ctx.utility
-  /** The class a compound of these sorted atoms goes by. @see FoldOptions.compoundNames */
+  /**
+   * The class a compound of these sorted atoms goes by, where the stylesheet has rules for it.
+   * @see FoldOptions.compoundNames @see FoldOptions.holdsCompound
+   */
   const nameCompound = (sorted: readonly string[]) => {
     const hashed = compoundClassName(sorted, prefix)
-    return options.compoundNames?.get(hashed) ?? hashed
+    const name = options.compoundNames?.get(hashed) ?? hashed
+    return options.holdsCompound?.(name) === false ? undefined : name
   }
   /**
    * What `compound` wrote for each class string it was given with nothing passed through, by
@@ -758,6 +768,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     if (atoms.length < 2) return className
     const sorted = [...atoms].sort()
     const name = nameCompound(sorted)
+    if (name === undefined) return className
     compounds.set(name, sorted)
     if (register) registered.add(name)
     const members = new Set(atoms)
@@ -1789,7 +1800,8 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         for (const name of names) atoms.add(name)
         // The compound the module declaring it writes for it, which is what the join is handed.
         const own = names.filter((name) => compoundable(name))
-        if (options.compoundClasses && own.length > 1) atoms.add(nameCompound(own.sort()))
+        const written = options.compoundClasses && own.length > 1 ? nameCompound(own.sort()) : undefined
+        if (written) atoms.add(written)
       } catch {
         // The module declaring it reports why it cannot be written, and writes no atom for it.
       }

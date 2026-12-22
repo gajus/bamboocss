@@ -688,6 +688,9 @@ const SCRIPT_MODULE = /\.[cm]?[jt]sx?$/
 
 const ASTRO_FILE = /\.astro$/i
 
+/** No class at all, where a sheet has no compound of what the client writes. */
+const NO_CLASSES: ReadonlySet<string> = new Set()
+
 /** A script Astro bundles: one written with no attribute. Any other goes to the page as it is. */
 const ASTRO_SCRIPT = /<script\s*>([\s\S]*?)<\/script\s*>/g
 
@@ -2061,7 +2064,10 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
    * Every class an artifact counts as used, into `classNames`: what it writes, and each compound it
    * registers with the atoms a `cx` may write back for it.
    */
-  const countClasses = (artifact: TransformArtifactPayload, classNames: Set<string>) => {
+  const countClasses = (
+    artifact: Pick<TransformArtifactPayload, 'classNames' | 'compounds' | 'mergeable'>,
+    classNames: Set<string>,
+  ) => {
     for (const entry of artifact.classNames) {
       for (const token of entry.split(/\s+/)) if (token) classNames.add(token)
     }
@@ -2793,6 +2799,14 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
   /** The files in the module graph of a server environment whose pages link its sheet, by key. */
   const pageModules = new Set<string>()
   /**
+   * The first of the sheets linked by the pages importing each file, by the file's key: the server that
+   * wrote it, and the classes it has that the client may write in that file. A later sheet has all an
+   * earlier one does. @see classesHeldFor
+   */
+  const linkedSheets = new Map<string, { environment: string; holds: ReadonlySet<string> }>()
+  /** What each of those sheets holds for the client. @see StaticCompilationSession.classesToCome */
+  const classesAhead = new Set<string>()
+  /**
    * The name each compound of the build goes by where it is shorter than its hash, read at the run's
    * first compile off the folds of every module of the inventory, and kept through every rebuild: an
    * environment a rebuild leaves alone still writes the names it was given.
@@ -2986,51 +3000,68 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
   }
 
   /**
-   * Whether `file` is code only the client's build of an Astro site compiles: a `client:only`
-   * component, what that imports and no server does, or the script of an `.astro` file, which is all
-   * of one that build sees.
+   * The classes the client's build of an Astro site may write a compound of in `file`, and any other
+   * build nothing, where it may write each.
    *
-   * It is written as atoms. The sheet its pages link is written before it is compiled, so what that
-   * has to hold is read ahead (`classesToCome`), off the file rather than off what the framework's
-   * compiler makes of it. That can part a join: Vue writes a component's own `cx(base, css({ … }))` as
-   * `cx(unref(base), …)`, which is left to run. A compound is named by what a join comes to, where its
-   * atoms are among those of its parts however it is written.
+   * The sheet a page links is written before the client compiles what runs on it. So the client writes
+   * a compound where that sheet has it, as it has each a server wrote, and its atoms elsewhere, which
+   * `classesToCome` had the sheet hold. It goes by the first sheet of those whose pages import the file:
+   * a button a server renders on one page can be part of an app only the browser runs on another, whose
+   * sheet was written before any server had compiled the button.
    */
-  const onlyInBrowser = (file: string, consumer: string | undefined) =>
-    staticSession.linksServerSheets === true &&
-    consumer === 'client' &&
-    (ASTRO_FILE.test(file) || !pageModules.has(extractedFileKey(file)))
+  const classesHeldFor = (file: string, consumer: string | undefined) =>
+    staticSession.linksServerSheets && consumer === 'client'
+      ? (linkedSheets.get(extractedFileKey(file))?.holds ?? NO_CLASSES)
+      : undefined
 
   /**
-   * The atoms of every style in what the pages import and no server compiled. @see onlyInBrowser
+   * The atoms the client's build will write that the servers built so far have not, as one of them
+   * writes its sheet: of what its pages import and no server compiled, a `client:only` component or the
+   * scripts of an `.astro` file, and of what a framework leaves out of a server's code, the event
+   * handlers of a Vue or a Svelte component and the effects of the latter.
    *
-   * A Vue or Svelte component is read as extraction reads it: its script, then what its template
-   * evaluates. Nothing here says a script an integration injects is on a page: `buildEnd` fails over
-   * one whose classes the sheet lacks.
+   * They are read off the file rather than off what the framework's compiler makes of it. That can part
+   * a join: Vue writes a component's own `cx(base, css({ … }))` as `cx(unref(base), …)`, which is left
+   * to run. So a join is read as its parts, whose atoms hold those of whatever it comes to.
+   *
+   * Nothing here says a script an integration injects is on a page: `buildEnd` fails over one whose
+   * classes the sheet lacks.
    */
-  staticSession.classesToCome = () => {
-    const classNames = new Set<string>()
-    if (!ctx) return classNames
-    const read = (code: string | undefined, file: string) => {
+  staticSession.classesToCome = (environment) => {
+    if (!ctx) return classesAhead
+    const held = new Set(staticSession.usedClasses)
+    const read = (code: string | undefined, file: string, holds: ReadonlySet<string>) => {
       if (!code) return
       try {
-        const { folded } = compileWith(code, file, false, undefined, { atoms: true, parts: true })
-        for (const entry of folded.flatMap((call) => call.classNames)) {
-          for (const token of entry.split(/\s+/)) if (token) classNames.add(token)
-        }
+        const {
+          folded,
+          compounds = [],
+          mergeable = [],
+        } = compileWith(code, file, false, undefined, {
+          holds,
+          parts: true,
+        })
+        countClasses({ classNames: folded.flatMap((call) => call.classNames), compounds, mergeable }, classesAhead)
       } catch {
         // Its transform says why.
       }
     }
     for (const file of readRenders(ctx).imported([...pageModules])) {
+      const key = extractedFileKey(file)
+      if (linkedSheets.has(key)) continue
+      // All the client compiles of an `.astro` file is its scripts, which no server does.
+      const holds = pageModules.has(key) && !ASTRO_FILE.test(file) ? held : NO_CLASSES
+      linkedSheets.set(key, { environment, holds })
       if (ASTRO_FILE.test(file)) {
         const scripts = ctx.project.getSourceText(file)?.matchAll(ASTRO_SCRIPT) ?? []
-        ;[...scripts].forEach(([, code], index) => read(code, `${file}.${index}.ts`))
-      } else if (!pageModules.has(extractedFileKey(file))) {
-        read(SCRIPT_MODULE.test(file) ? ctx.project.getSourceText(file) : ctx.parsedSourceText(file), file)
+        ;[...scripts].forEach(([, code], index) => read(code, `${file}.${index}.ts`, holds))
+      } else if (holds === NO_CLASSES || /\.(?:vue|svelte)$/i.test(file)) {
+        read(SCRIPT_MODULE.test(file) ? ctx.project.getSourceText(file) : ctx.parsedSourceText(file), file, holds)
       }
     }
-    return classNames
+    // Those a server compiled from outside the inventory, which the graph does not hold.
+    for (const key of pageModules) if (!linkedSheets.has(key)) linkedSheets.set(key, { environment, holds: held })
+    return classesAhead
   }
 
   /** What a compile asks the native analysis for. */
@@ -3103,8 +3134,11 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     parsePath: string,
     reportSurvivors: boolean,
     owe?: (statement: string) => void,
-    /** Atoms where a build writes compounds, and the `parts` of each `cx()` left as they are. @see onlyInBrowser */
-    { atoms = false, parts = false }: { atoms?: boolean; parts?: boolean } = {},
+    /**
+     * The classes it may write a compound of, with atoms for any other, and whether to leave each `cx()`
+     * as its `parts`. @see classesHeldFor
+     */
+    { holds, parts = false }: { holds?: ReadonlySet<string>; parts?: boolean } = {},
   ): FoldResult => {
     if (!ctx || !foldSourceImpl || !styleCompiler) throw new Error('bamboo: the compiler is not initialized')
     // A single-file component's script exists nowhere on disk: the framework plugin hands it
@@ -3113,7 +3147,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     if (parsePath.includes('.__bamboo__.')) ctx.project.overlaySource(parsePath, code)
     // A build writes components out where they are used; the dev server keeps them, as it keeps atoms.
     // @see BambooVitePluginOptions.inlineComponents
-    const writeCompounds = compoundClasses && pruneCss && command === 'build' && !atoms
+    const writeCompounds = compoundClasses && pruneCss && command === 'build' && holds?.size !== 0
     if (writeCompounds) readRenders(ctx)
     if (writeCompounds && !compoundNames) {
       compoundNames = nameCompounds()
@@ -3143,6 +3177,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       // turns off, and it is the way out of a sheet pruned before a later environment compiled.
       compoundClasses: writeCompounds,
       compoundNames: writeCompounds ? compoundNames : undefined,
+      holdsCompound: holds && ((name) => holds.has(name)),
       keepsSideEffects: writeCompounds ? (keepsSideEffects ?? keepsNone) : undefined,
     })
     const dependencies = result.dependencies.filter((dependency) => !isGeneratedOutput(dependency, ctx!))
@@ -3761,18 +3796,21 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
           record.has(bare(className)) ||
           (staticSession.compoundAtoms.has(className) && compoundLostIn(record, className))
         // Astro's pages link the sheet of the server that renders them, whole since it was written, so
-        // one server answers for no other's. Its client answers for what it compiled itself: a sheet has
-        // to hold that, though which pages it is on is not known here. @see classesToCome
+        // one server answers for no other's. Its client answers for what it compiled itself, which the
+        // first sheet of the pages importing it has to hold, or some sheet where none is known to.
+        // @see classesToCome
         if (staticSession.linksServerSheets && consumer === 'client' && !writesOwnSheet) {
           const writing = new Set<string>()
           for (const sheet of [...staticSession.emittedSheets.values()].flat()) {
             if (!sheet.browser) writing.add(sheet.environment)
           }
-          const sheets = [...writing].map((other) => new Set(lostTo(other)))
+          const losses = new Map([...writing].map((other) => [other, new Set(lostTo(other))]))
           const unstyled = new Map<string, string[]>()
-          for (const artifact of sheets.length ? state.transformArtifactsByModule.values() : []) {
+          for (const artifact of losses.size ? state.transformArtifactsByModule.values() : []) {
+            const first = losses.get(linkedSheets.get(extractedFileKey(artifact.file))?.environment ?? '')
+            const records = first ? [first] : [...losses.values()]
             const classNames = [...countClasses(artifact, new Set())].filter((className) =>
-              sheets.every((lost) => isLostTo(lost, className)),
+              records.every((lost) => isLostTo(lost, className)),
             )
             if (classNames.length) unstyled.set(displayPath(root, artifact.file), classNames)
           }
@@ -3788,8 +3826,8 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
                   { unit: 'file', separator: '\n' },
                 )}\n\n` +
                 `An Astro page links the stylesheet its server build wrote before the client's build compiled ` +
-                `these. Bamboo reads ahead the scripts and the \`client:only\` components your pages import, but ` +
-                `not a script an integration injects.\n\n` +
+                `these. Bamboo reads ahead what your pages import for the browser, but not a script an ` +
+                `integration injects.\n\n` +
                 `Import each file from a \`<script>\` of a page or a layout, or set ` +
                 `\`bamboocss({ pruneCss: false })\` to ship the whole extracted stylesheet.`,
             )
@@ -4022,7 +4060,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
         if (memoized?.reportedSurvivors) return memoized.result
 
         const folded = compileWith(code, parsePath, true, (statement) => (owedExports = statement), {
-          atoms: onlyInBrowser(filePath, consumerOf(this)),
+          holds: classesHeldFor(filePath, consumerOf(this)),
         })
         if (memoKey) foldMemoByContent.set(memoKey, { result: folded, reportedSurvivors: true })
         return folded

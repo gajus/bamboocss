@@ -1,5 +1,13 @@
 # @bamboocss/token-dictionary
 
+## 1.68.2
+
+### Patch Changes
+
+- @bamboocss/logger@1.68.2
+- @bamboocss/shared@1.68.2
+- @bamboocss/types@1.68.2
+
 ## 1.68.1
 
 ### Patch Changes

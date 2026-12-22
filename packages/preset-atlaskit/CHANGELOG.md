@@ -1,5 +1,11 @@
 # @bamboocss/preset-atlaskit
 
+## 1.68.3
+
+### Patch Changes
+
+- @bamboocss/types@1.68.3
+
 ## 1.68.2
 
 ### Patch Changes

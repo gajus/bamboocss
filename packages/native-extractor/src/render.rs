@@ -14,11 +14,12 @@
 //! module's top level. Each of those roots is walked on its own, as a page of its own, so a header
 //! every page renders once runs once.
 //!
-//! What an `import.meta.glob` reads of each module it matches, every export or the one its `import`
-//! option names, runs an unknown number of times, as what a bare `import()` loads does: the record
-//! it returns may be read anywhere, as a harness rendering each case it lists a thousand times reads
-//! it. A glob that is not `eager` hands over a loader for each, which loads it as a page of its own,
-//! as `lazy()` does.
+//! What an `eager` `import.meta.glob` reads of each module it matches, every export or the one its
+//! `import` option names, runs an unknown number of times, as what a bare `import()` loads does: the
+//! record it returns may be read anywhere, as a harness rendering each case it lists a thousand times
+//! reads it. A glob that is not `eager` hands over a loader for each, as a router loads a page and an
+//! app the one modal it opens, so nothing here runs what they load: each module is a page of its own,
+//! and what two of them render once each renders once.
 //!
 //! The inventory need not hold all that runs it: a benchmark's harness outside `include` globs its
 //! cases and renders each a thousand times. So the root's other files are read too, those whose
@@ -497,7 +498,7 @@ struct Glob {
     /// The export `import` names, `import: 'default'`, which is all it reads of each module.
     import: Option<String>,
     /// `eager`: the modules are imported with the module calling it, rather than each by a loader
-    /// it hands over, `() => import('./Page')`, as a router loads a page of its own.
+    /// it hands over, `() => import('./Page')`, which loads a page of its own.
     eager: bool,
 }
 
@@ -1178,7 +1179,8 @@ fn collect(filename: &str, source: &str) -> ModuleFacts {
             }
             // Each module a glob matches hands over what it reads of it, which whatever reads the
             // record it returns may run, as many times as that reads it: a harness rendering each
-            // case it lists a thousand times, a router rendering a page once.
+            // case it lists a thousand times. The graph takes what a glob's loaders load, where it
+            // is not `eager`, for pages of their own instead. @see RenderGraph::build
             AstKind::CallExpression(call) => {
                 if let Some(glob) = glob_of(call) {
                     let index = u32::try_from(collector.facts.globs.len()).unwrap_or(u32::MAX);
@@ -2145,24 +2147,27 @@ impl RenderGraph {
             };
             in_edges[to].push((from32, weight));
             out_edges[from].push((to32, weight));
-            if lazy {
-                loaded.insert(to);
-            } else {
+            if !lazy {
                 page_edges[from].push(to32);
             }
         };
         for (module, collected) in facts.iter().enumerate() {
             for (from, target, weight) in &collected.edges {
                 let from = from.map_or(base[module], |index| base[module] + 1 + index as usize);
-                let lazy = match target {
-                    Target::Lazy(..) => true,
-                    Target::Glob(index) => collected
-                        .globs
-                        .get(*index as usize)
-                        .is_some_and(|glob| !glob.eager),
-                    _ => false,
-                };
-                for to in linker.targets(module, target, *weight) {
+                let targets = linker.targets(module, target, *weight);
+                let lazy = matches!(target, Target::Lazy(..));
+                let globbed = matches!(target, Target::Glob(index)
+                    if collected.globs.get(*index as usize).is_some_and(|glob| !glob.eager));
+                if lazy || globbed {
+                    loaded.extend(&targets);
+                }
+                // `lazy()` names a component the page renders, as often as its elements do. A
+                // glob's loaders name none: whoever calls one renders that page alone, so an edge
+                // from here would add up what each of them renders as if one page rendered them all.
+                if globbed {
+                    continue;
+                }
+                for to in targets {
                     edge(from, to, *weight, lazy);
                 }
             }
@@ -3227,7 +3232,54 @@ mod tests {
                 "eager: {eager}"
             );
             let (name, source) = &pages[0];
-            assert!(!count(&dir, &graph, name, source, "function P0").at_most_once());
+            assert_eq!(
+                count(&dir, &graph, name, source, "function P0").at_most_once(),
+                !eager,
+                "eager: {eager}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_the_pages_of_a_globs_loaders_share_renders_once_on_each() {
+        let title = "export function Title() { return <h1 /> }\n";
+        let invite = "import { Title } from '../title'\nexport function Invite() { return <div><Title /></div> }\n";
+        let leave = "import { Title } from '../title'\nexport function Leave() { return <p><Title /></p> }\n";
+        let row = "export function Row() { return <li /> }\n";
+        // As an app opens its modals, and as a framework is handed what loads a page by its name.
+        for opens in [
+            "const modals = import.meta.glob(GLOB)\nexport const open = (name) => lazy(async () => ({ default: (await modals[name]())[name] }))\n",
+            "createApp({ resolve: (name) => load(name, import.meta.glob(GLOB)) })\n",
+        ] {
+            for (glob, once) in [
+                ("'./modals/*.tsx'", true),
+                ("'./modals/*.tsx', { eager: false }", true),
+                ("'./modals/*.tsx', { eager: true }", false),
+            ] {
+                let app = opens.replace("GLOB", glob);
+                // Rendered by a list too, a page's component keeps the count of what renders it.
+                let list = "import { Row } from './modals/row'\nexport default function List({ rows }) { return <ul>{rows.map(() => <Row />)}</ul> }\n";
+                let (dir, graph) = graph(&[
+                    ("app.tsx", &app),
+                    ("title.tsx", title),
+                    ("list.tsx", list),
+                    ("modals/invite.tsx", invite),
+                    ("modals/leave.tsx", leave),
+                    ("modals/row.tsx", row),
+                ]);
+                for (name, source, needle) in [
+                    ("title.tsx", title, "function Title"),
+                    ("modals/invite.tsx", invite, "function Invite"),
+                    ("modals/leave.tsx", leave, "function Leave"),
+                ] {
+                    assert_eq!(
+                        count(&dir, &graph, name, source, needle).at_most_once(),
+                        once,
+                        "{app}: {name}"
+                    );
+                }
+                assert!(!count(&dir, &graph, "modals/row.tsx", row, "function Row").at_most_once());
+            }
         }
     }
 

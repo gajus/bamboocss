@@ -138,6 +138,26 @@ export const Page = () => <Table row={Row} />`,
     expect(fold('src/Row.tsx').compounds).toHaveLength(1)
   })
 
+  test.each([
+    { title: 'is written as its atoms where a loader of a glob loads the component', options: '', compounds: 0 },
+    { title: 'keeps its compound where an eager glob hands it over', options: ', { eager: true }', compounds: 1 },
+  ])('$title', ({ options, compounds }) => {
+    const { fold } = project({
+      'src/Modals.tsx': `import { lazy } from 'react'
+const modals = import.meta.glob(['./modals/*.tsx', '!./modals/*.test.tsx']${options})
+export const open = (name: string) =>
+  lazy(async () => ({ default: (await modals['./modals/' + name + '.tsx']())[name] }))`,
+      'src/Title.tsx': `${head}export const Title = () => <h1 className={css({ color: 'green', fontWeight: 'bold' })} />`,
+      'src/modals/Invite.tsx': `${head}import { Title } from '../Title'
+export const Invite = () => <div className={css({ color: 'red', padding: '2' })}><Title /></div>`,
+      'src/modals/Leave.tsx': `import { Title } from '../Title'
+export const Leave = () => <div><Title /></div>`,
+    })
+    expect(fold('src/modals/Invite.tsx').compounds).toHaveLength(compounds)
+    // Both modals render the title, each on a page of its own.
+    expect(fold('src/Title.tsx').compounds).toHaveLength(compounds)
+  })
+
   test('keeps its compound in a module changed since the graph read it', () => {
     const source = `${head}export const Page = () => <h1 className={css({ color: 'red', fontSize: 'xl' })} />`
     const { fold } = project({ 'src/Page.tsx': source })

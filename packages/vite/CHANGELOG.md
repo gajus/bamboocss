@@ -1,5 +1,42 @@
 # @bamboocss/vite
 
+## 1.68.2
+
+### Patch Changes
+
+- eb47d3d: A production build again reads each module a lazy `import.meta.glob` loads as a page of its own, as 1.68.0
+  did, so a class string one element of that page carries is written as its atoms rather than as a compound class.
+  - 1.68.1 took what any glob reads of a module to run an unknown number of times a page, which holds for an `eager` one
+    alone. Everything a router's pages or an app's modals render kept a compound where they are loaded through a glob.
+  - What two of those pages render once each renders once, as each loader is called for the one page it loads. What an
+    `eager` glob reads keeps its compounds.
+  - A production app opening its modals this way writes 13,173 compounds where 1.68.1 wrote 14,131, and 724 chunk sheets
+    where it wrote 791, 281 KB smaller together. Each of its 10,028 modules compiles to what it did under 1.68.0.
+
+- 0d41dd9: An application's build writes the cascade layers inside `utilities` as a tree, which makes the sheets of lazy
+  and per-page chunks less than half their size and lets Chrome apply a page's CSS faster.
+  - The first nine layers stay where they were, `u0` to `u8`, and the rest go inside `u9`, nine to a layer: what was
+    `u92` is `u9.b.a.c`. Each sheet says the order at each level as far as the last layer it uses, so the browser can
+    still load a page's sheets in any order. A sheet of nine layers or fewer changes in the statement ordering them
+    alone, if at all.
+  - Each chunk's sheet used to list every layer for the few it holds. A production app's 724 chunk sheets are 1.48 MB
+    together where they were 3.24 MB, and the CSS of a page is 2.7% smaller at the median and 11% smaller at the 90th
+    percentile under brotli.
+  - Chrome looks a layer up by name among its siblings, one at a time. It parses and applies the 34 sheets of that app's
+    home page and styles the page for the first time in 12.5 ms where it took 18.6. Later restyles take as long as
+    before, and every element computes the same styles.
+  - Where a library's sheet with no mixins came first in the application's CSS, the application's mixins ranked above
+    the first utilities. They now rank below all of them, as they do without the library.
+  - The dev server, a library's build and a build with `pruneCss: false` write the layers side by side as before.
+
+- Updated dependencies [eb47d3d]
+  - @bamboocss/node@1.68.2
+  - @bamboocss/config@1.68.2
+  - @bamboocss/core@1.68.2
+  - @bamboocss/logger@1.68.2
+  - @bamboocss/shared@1.68.2
+  - @bamboocss/types@1.68.2
+
 ## 1.68.1
 
 ### Patch Changes

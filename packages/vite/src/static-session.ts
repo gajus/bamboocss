@@ -259,6 +259,15 @@ export interface StaticCompilationSession {
    * hook runs.
    */
   splitCss: boolean
+  /**
+   * Whether the sheets a pass prunes have the layers inside the utilities written as a tree, as an
+   * application's build does. @see layer-tree.ts
+   *
+   * Everything else has them side by side, as core writes them. A library's sheet does because the
+   * application importing it can build with a release that reads no tree, which would rank all of one
+   * as the tenth layer of its own.
+   */
+  nestsLayers?: boolean
   /** `build.cssCodeSplit` of the run's own config, for a bundler with no per-environment one. */
   cssCodeSplit?: boolean
   /** Whether the run's own config builds for SSR, and emits its assets, for the same. */

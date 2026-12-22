@@ -5,6 +5,7 @@ import postcss from 'postcss'
 import selectorParser from 'postcss-selector-parser'
 import { bare } from './class-name'
 import { aliasedCompoundMark, COMPOUND_LEDGER } from './compound-class'
+import { nestUtilityLayers, readUtilityLayers } from './layer-tree'
 import type { StaticCompilationSession } from './static-session'
 
 /** The generated declaration that identifies a Bamboo stylesheet after minification. */
@@ -1137,32 +1138,6 @@ const warnPastSheetLimit = (
 }
 
 /**
- * Writes a layer inside the utilities that a minifier folded into the layer's name,
- * `@layer utilities.u0{…}`, back as the blocks it stands for, `@layer utilities{@layer u0{…}}`,
- * which pruning and splitting read. The browser reads both as the same layer. esbuild, Vite's CSS
- * minifier before Vite 8, folds a layer block holding nothing but one block of a layer, which a
- * sheet of one layer is once LightningCSS has dropped the statement ordering its layers.
- */
-export const unfoldUtilityLayer = (root: postcss.Root, layer: string) => {
-  const prefix = `${layer}.`
-  // Enters at-rules only: bamboo writes no layer block inside a rule, and a sheet is mostly rules.
-  const visit = (container: postcss.Container) => {
-    for (const node of container.nodes ?? []) {
-      if (node.type !== 'atrule' || !node.nodes) continue
-      if (node.name !== 'layer' || !node.params.startsWith(prefix)) {
-        visit(node)
-        continue
-      }
-      const sublayer = postcss.atRule({ name: 'layer', params: node.params.slice(prefix.length) })
-      sublayer.append(node.nodes.slice())
-      node.params = layer
-      node.append(sublayer)
-    }
-  }
-  visit(root)
-}
-
-/**
  * Remove source-graph atoms no transformed module can emit.
  *
  * `prunableClasses` contains only atoms extracted from the source graph. Explicit `staticCss`
@@ -1181,7 +1156,7 @@ export const pruneStaticCss = (
   if (!css.includes(SENTINEL)) return css
 
   const root = postcss.parse(css)
-  unfoldUtilityLayer(root, session.utilityLayer)
+  const sublayers = readUtilityLayers(root, session.utilityLayer)
   // Canonicalised once. Both sets are built elsewhere in selector form; the sheet may spell a
   // class either way, so every comparison below is on the escape-free name.
   const prunable = new Set([...session.prunableClasses].map(bare))
@@ -1467,6 +1442,7 @@ export const pruneStaticCss = (
       },
     )
   }
+  if (session.nestsLayers) nestUtilityLayers(root, session.utilityLayer, sublayers)
   const written = root.toString()
   warnPastSheetLimit(root, written, environment, session.compoundAtoms.size > 0)
   return written

@@ -1053,6 +1053,7 @@ export const bamboocssCss = (options: BambooCssPluginOptions): Plugin => {
       host.setDevSourcemap(devSourcemap)
       session.sourcemap = config.build.sourcemap
       session.cssCodeSplit = config.build.cssCodeSplit
+      session.nestsLayers = config.command === 'build' && !config.build.lib
       session.refusesBundleKeys = bundlerRefusesBundleKeys(config)
       ssrBuildOptions = { ssr: config.build.ssr, ssrEmitAssets: config.build.ssrEmitAssets }
       session.ssrBuild = ssrBuildOptions

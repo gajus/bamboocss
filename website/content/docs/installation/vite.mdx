@@ -250,8 +250,8 @@ loads anyway, or one `staticCss` asked for, stays in the entry sheet, so nothing
 
 The split is safe because precedence does not depend on which sheet a rule is in: it lives in the cascade layers and the
 [layers inside utilities](/docs/concepts/cascade-layers#sublayers-of-utilities), and every chunk sheet opens with the
-same layer order as the entry sheet. A chunk sheet that loads first still ranks every utility above preflight and global
-styles.
+entry sheet's layer order, as far as the last layer it uses. A chunk sheet that loads first still ranks every utility
+above preflight and global styles.
 
 Within one layer, source order still decides between two rules setting one value as specifically, and a lazily loaded
 sheet joins the document when its chunk first loads, in whatever order the visitor opens routes. So two utilities a

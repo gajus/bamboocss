@@ -9,7 +9,8 @@ import postcss from 'postcss'
 import selectorParser from 'postcss-selector-parser'
 import type { Rollup } from 'vite'
 import { bare } from './class-name'
-import { pruneStaticCss, unfoldUtilityLayer } from './prune-static-css'
+import { nestUtilityLayers, readUtilityLayers } from './layer-tree'
+import { pruneStaticCss } from './prune-static-css'
 import {
   emittedSheetFor,
   writtenOutputKey,
@@ -638,30 +639,29 @@ export interface SplitStaticCssResult {
   moved: Set<string>
 }
 
-/** The at-rules a rule sits under, outermost first, as name and params. */
+type Ancestor = Pick<postcss.AtRule, 'name' | 'params' | 'raws'>
+
+/** The at-rules a rule sits under, outermost first. */
 const ancestryOf = (rule: postcss.Rule) => {
-  const chain: Array<{ name: string; params: string }> = []
+  const chain: Ancestor[] = []
   let parent = rule.parent as postcss.Node | undefined
   while (parent && parent.type !== 'root') {
-    if (parent.type === 'atrule') {
-      const atRule = parent as postcss.AtRule
-      chain.unshift({ name: atRule.name, params: atRule.params })
-    }
+    if (parent.type === 'atrule') chain.unshift(parent as postcss.AtRule)
     parent = parent.parent as postcss.Node | undefined
   }
   return chain
 }
 
-/** The container in `root` under the same at-rule chain, created where absent. */
-const containerFor = (root: postcss.Root, chain: ReadonlyArray<{ name: string; params: string }>) => {
+/** The container in `root` under the same at-rule chain, created where absent, and laid out as those are. */
+const containerFor = (root: postcss.Root, chain: readonly Ancestor[]) => {
   let container: postcss.Container = root
-  for (const { name, params } of chain) {
+  for (const { name, params, raws } of chain) {
     let next = container.nodes?.find(
       (node): node is postcss.AtRule =>
         node.type === 'atrule' && (node as postcss.AtRule).name === name && (node as postcss.AtRule).params === params,
     )
     if (!next) {
-      next = postcss.atRule({ name, params, nodes: [] })
+      next = postcss.atRule({ name, params, raws: { ...raws }, nodes: [] })
       container.append(next)
     }
     container = next
@@ -683,6 +683,9 @@ const containerFor = (root: postcss.Root, chain: ReadonlyArray<{ name: string; p
  * makes the split safe at all: precedence lives in the layers and sublayers, not in where a rule
  * sits. Where a minifier removed a statement, it is rebuilt from the order of the blocks — the
  * sublayers' in the entry too, since the entry no longer holds every block that placed them.
+ *
+ * Where the sublayers are written as a tree (`nestsLayers`), each sheet says their order as far as
+ * the last one it uses, at each level, in place of that statement. @see layer-tree.ts
  */
 export const splitStaticCss = (
   css: string,
@@ -695,7 +698,8 @@ export const splitStaticCss = (
   if (!ownership.size || !css.includes('--made-with-bamboo')) return { css, chunks, moved }
 
   const root = postcss.parse(css)
-  unfoldUtilityLayer(root, session.utilityLayer)
+  /** The sublayers in the order the browser gives them: first appearance, statement or block. */
+  const sublayers = readUtilityLayers(root, session.utilityLayer)
   const roots = new Map<string, postcss.Root>()
   const rootFor = (chunk: string) => {
     let chunkRoot = roots.get(chunk)
@@ -732,20 +736,13 @@ export const splitStaticCss = (
   let order: postcss.AtRule | undefined
   /** The first block of the utilities layer, which a rebuilt statement opens. */
   let opening: postcss.AtRule | undefined
-  /** The sublayers in the order the browser gives them: first appearance, statement or block. */
-  const sublayers = new Set<string>()
   root.walkAtRules('layer', (atRule) => {
     const parent = atRule.parent
     if (parent?.type !== 'atrule' || (parent as postcss.AtRule).params !== session.utilityLayer) {
       if (atRule.nodes && atRule.params === session.utilityLayer) opening ??= atRule
       return
     }
-    if (atRule.nodes) {
-      sublayers.add(atRule.params)
-      return
-    }
-    order ??= atRule
-    for (const name of atRule.params.split(',')) sublayers.add(name.trim())
+    if (!atRule.nodes) order ??= atRule
   })
 
   /** The sublayer each single-class utility selector was written into. */
@@ -854,8 +851,8 @@ export const splitStaticCss = (
   // higher one. So the statement is rebuilt from the order the blocks gave and written into
   // the entry as well as every chunk. It goes in before emptied wrappers are removed, so the
   // block it opens is not dropped for having lost its rules.
-  if (roots.size && opening && sublayers.size) {
-    const ordered = [...sublayers].join(',')
+  if (roots.size && opening && sublayers.length) {
+    const ordered = sublayers.join(',')
     if (order?.params.replace(/\s/g, '') !== ordered) {
       order = postcss.atRule({ name: 'layer', params: ordered })
       opening.prepend(order)
@@ -873,8 +870,11 @@ export const splitStaticCss = (
     })
   }
 
+  if (session.nestsLayers) nestUtilityLayers(root, session.utilityLayer, sublayers)
+
   for (const [chunk, chunkRoot] of roots) {
-    if (order) {
+    if (session.nestsLayers) nestUtilityLayers(chunkRoot, session.utilityLayer, sublayers)
+    else if (order) {
       const utilities = chunkRoot.nodes.find(
         (node): node is postcss.AtRule =>
           node.type === 'atrule' &&

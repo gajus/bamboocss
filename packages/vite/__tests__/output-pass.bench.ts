@@ -12,8 +12,12 @@ import { createStaticCompilationSession, type StaticCompilationSession } from '.
  * A sheet of 3,000 atoms a third of which nothing reaches, as an environment writing it prunes it
  * and as a server environment, whose copy Vite discards, does. Compare pruning against parsing
  * the sheet alone, then naming and splitting against pruning alone.
+ *
+ * Each session is an application's, whose build reads the layers inside the utilities and writes them
+ * back as a tree (`layer-tree.ts`): in the cases without any, all that costs is looking for them.
  */
 const ATOMS = 3000
+const applicationSession = () => Object.assign(createStaticCompilationSession(), { nestsLayers: true })
 /**
  * Named as the compiler names an atom, `_<key>:<value>`, all of one key, as widths written under one
  * condition are: the prune reads off the key which atoms an element can carry together.
@@ -27,7 +31,7 @@ const SHEET =
   `:root{--made-with-bamboo:🌱}`
 const ORIGINAL = 'assets/index.css'
 
-const session = createStaticCompilationSession()
+const session = applicationSession()
 for (const atom of atoms) session.prunableClasses.add(esc(atom))
 for (const atom of atoms.slice(0, 2000)) session.markClassUsed(atom)
 const requiredClasses = new Set([...session.usedClasses])
@@ -37,7 +41,7 @@ const requiredClasses = new Set([...session.usedClasses])
  * 400 compound classes of five, each added beside its atoms' selectors before the prune. Read against
  * the control, the difference is what giving compounds their rules costs.
  */
-const compounded = createStaticCompilationSession()
+const compounded = applicationSession()
 for (const atom of atoms) compounded.prunableClasses.add(esc(atom))
 for (let index = 0; index < 400; index++) {
   const name = `_cmp${String(index).padStart(4, '0')}`
@@ -50,7 +54,7 @@ const compoundedRequired = new Set(compounded.usedClasses)
  * The same, with elements carrying each of those atoms by itself too: every rule names an atom, and
  * whether each compound leaves its atoms' rules is decided by the bytes that writes.
  */
-const carried = createStaticCompilationSession()
+const carried = applicationSession()
 for (const atom of atoms) carried.prunableClasses.add(esc(atom))
 for (const [name, compoundAtoms] of compounded.compoundAtoms) carried.compoundAtoms.set(name, compoundAtoms)
 for (const name of compounded.usedClasses) carried.usedClasses.add(name)
@@ -82,7 +86,7 @@ const LAYERED =
   `@layer utilities{${Array.from(
     { length: ATOMS / 100 },
     (_, layer) =>
-      `@layer s${layer}{${atoms
+      `@layer u${layer}{${atoms
         .slice(layer * 100, layer * 100 + 100)
         .map((atom) => `.${esc(atom)}{width:${widthOf(atom)}px}`)
         .join('')}}`,
@@ -108,7 +112,7 @@ const RIVALLED =
   `@layer utilities{${Array.from(
     { length: ATOMS / 100 },
     (_, layer) =>
-      `@layer s${layer}{${atoms
+      `@layer u${layer}{${atoms
         .slice(layer * 100, layer * 100 + 100)
         .map(
           (atom, index) =>
@@ -198,7 +202,7 @@ const SPLIT_LAYERED =
  * where they do, as a `border-top` beside a `border-color` does.
  */
 const splitSession = (joined: boolean, shared = false) => {
-  const split = createStaticCompilationSession()
+  const split = applicationSession()
   for (const atom of atoms) split.prunableClasses.add(esc(atom))
   for (const atom of atoms.slice(0, 2000)) split.markClassUsed(atom)
   split.classNamesOf = (_environment, moduleId) => {

@@ -704,18 +704,27 @@ Brief description of the change and its impact.
    sheet's layers, which it redoes whenever a sheet is added: applying that app's sheet to its home page took 2.3 ms
    (7%) less, and adding a tenth chunk sheet, each declaring every layer, 1.0 ms where it took 11.5. Its full style
    recalculation did not move. Chrome walks a sheet's layers for each list of rules it matches an element against, but
-   only to the layer of the last rule that matched, and an element's rules sit mostly in the first few hundred. A layer
-   holds rules only specificity keeps apart, so the prune's merge and the chunk split read the same overlap
-   (`lastCompeting`, `unsafeToMove`) before moving one past another. Conditions the sorter ranks alike (`_dark`,
-   `&[data-active]`) are ordered by the order each style object wrote them in, per property: the encoder notes it per
-   owner (`written_orders`), and sublayers that objects order both ways are merged into one whose rules are placed to
-   suit every object (`orderTiedSublayers`). A new path into `processAtomic` writes such orders unless it runs under
-   `withoutWrittenOrder`, as `staticCss` does. `packages/core/__tests__/cascade-oracle.test.ts` models the browser's
-   cascade and pins the winner of every competing pair in a corpus; a change to where rules are written has to leave
-   that snapshot untouched. Rules enter the postcss tree as strings, which strips their positions, so the dev server's
-   source map for the stylesheet is read off the served text (`cssSourceMap` in
-   `packages/vite/src/css-output-module.ts`) against call sites the encoder recorded under `recordOrigins` — on only
-   when Vite's `css.devSourcemap` is.
+   only to the layer of the last rule that matched, and an element's rules sit mostly in the first few hundred. So an
+   application's build writes the layers as a tree (`packages/vite/src/layer-tree.ts`, `session.nestsLayers`): the first
+   nine as core has them and the rest inside `u9`, nine to a layer, so `u92` is `u9.b.a.c`. A path hangs on the position
+   alone, and each level of a sheet lists its names as far as the last layer the sheet uses, so a document can read a
+   page's sheets in any order; a path hanging on which layers one sheet holds would break that with no build failing.
+   The prune and the split work on core's form: each reads a sheet through `readUtilityLayers`, whichever form it has,
+   and nests it last. The dev server, `pruneCss: false` and a library's build stay flat, the last because an application
+   importing it may build with a release that reads no tree. A production app's 724 chunk sheets, which each listed
+   every layer for the five or so they use, are 1.48 MB where they were 3.24 MB, a page's CSS is 2.7% smaller at the
+   median and 11% at the 90th percentile under brotli, and Chrome parses and applies its home page's 34 sheets and
+   styles it first in 12.5 ms where it took 18.6. A layer holds rules only specificity keeps apart, so the prune's merge
+   and the chunk split read the same overlap (`lastCompeting`, `unsafeToMove`) before moving one past another.
+   Conditions the sorter ranks alike (`_dark`, `&[data-active]`) are ordered by the order each style object wrote them
+   in, per property: the encoder notes it per owner (`written_orders`), and sublayers that objects order both ways are
+   merged into one whose rules are placed to suit every object (`orderTiedSublayers`). A new path into `processAtomic`
+   writes such orders unless it runs under `withoutWrittenOrder`, as `staticCss` does.
+   `packages/core/__tests__/cascade-oracle.test.ts` models the browser's cascade and pins the winner of every competing
+   pair in a corpus; a change to where rules are written has to leave that snapshot untouched. Rules enter the postcss
+   tree as strings, which strips their positions, so the dev server's source map for the stylesheet is read off the
+   served text (`cssSourceMap` in `packages/vite/src/css-output-module.ts`) against call sites the encoder recorded
+   under `recordOrigins` — on only when Vite's `css.devSourcemap` is.
 3. Optimization → `packages/core/src/optimize.ts` dispatches; the PostCSS plugin order lives in
    `packages/core/src/plugins/optimize-postcss.ts`
    - LightningCSS path: `packages/plugin-lightningcss/src/optimize-lightningcss.ts`, reached through the `css:optimize`

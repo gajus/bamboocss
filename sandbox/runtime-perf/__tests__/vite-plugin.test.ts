@@ -6038,7 +6038,7 @@ describe('a project with no generated output yet', () => {
  * fetches it before the chunk runs. An atom two routes share, or one the entry reaches, stays
  * in the entry sheet, so nothing is downloaded twice. Precedence is unaffected because it lives
  * in the cascade layers and the layers inside the utilities, and every chunk sheet repeats the order
- * of both.
+ * of both, of the latter as far as the last it uses.
  */
 describe.sequential('per-route stylesheets', () => {
   const html = join(cwd, '__split-index.html')
@@ -6146,8 +6146,8 @@ describe.sequential('per-route stylesheets', () => {
     expect(cssA, 'its conditional atom too, under its layer and selector').toContain('811.2px')
     expect(cssA, 'nothing shared').not.toContain('812.2px')
     expect(cssA, 'no sentinel: it is not a sheet the late pass should prune again').not.toContain('--made-with-bamboo')
-    expect(cssA, 'the layer order, then the order of the layers inside the utilities, come first').toMatch(
-      /^\s*@layer reset,base,tokens,utilities;\s*@layer utilities\s*\{\s*@layer u\d+(?:\s*,\s*u\d+)*\s*;/,
+    expect(cssA, 'the layer order comes first').toMatch(
+      /^\s*@layer reset,base,tokens,utilities;\s*@layer utilities\s*\{\s*@layer u0\s*\{/,
     )
     const cssB = source(sheetB!)
     expect(cssB, 'a breakpoint atom keeps its query').toMatch(/@media[^{]*\{[^}]*813\.3px/)
@@ -6201,6 +6201,86 @@ describe.sequential('per-route stylesheets', () => {
   // before Bamboo splits the sheet. Every split ran unminified above, so none saw that.
   test('Vite 8 keeps breakpoint order across route sheets under its default minifier', async () => {
     assertSplit(await buildSplit(buildVite8 as unknown as typeof build, {}))
+  }, 60_000)
+
+  /**
+   * More layers than an application's sheet holds side by side, the rest of them in a tree
+   * (`packages/vite/src/layer-tree.ts`): eighteen styles setting one property, a third of them in the
+   * entry and a third in each route, each third with some of the first and some of the last. A
+   * library's build writes the layers as core does, and says which style has to win.
+   */
+  const buildManyLayers = async (run: typeof build, options?: { minify?: false }) => {
+    const library = join(cwd, 'src/__split-library.tsx')
+    onTestFinished(() => rmSync(library, { force: true }))
+    const styles = ['base', 'sm', 'md', 'lg', 'xl', '2xl'].flatMap((screen, at) =>
+      ['base', '_hover', '_focus'].map(
+        (state, nth) => `css({ width: { ${state}: { '${screen}': '[${900 + at * 3 + nth}.5px]' } } })`,
+      ),
+    )
+    const imported = `import { css } from '../styled-system/css'\n`
+    const third = (part: number) => styles.filter((_, at) => (at + Math.floor(at / 3)) % 3 === part)
+    const exported = (each: string[]) => imported + each.map((style, at) => `export const w${at} = ${style}\n`).join('')
+    writeFileSync(library, `import 'virtual:bamboo.css'\n` + exported(styles))
+    writeFileSync(routeA, exported(third(1)))
+    writeFileSync(routeB, exported(third(2)))
+    writeFileSync(
+      entry,
+      `import 'virtual:bamboo.css'\n${imported}` +
+        `document.body.className = [${third(0).join(', ')}].join(' ')\n` +
+        `window.addEventListener('hashchange', () => {\n` +
+        `  const route = location.hash === '#a' ? import('./__split-route-a') : import('./__split-route-b')\n` +
+        `  void route.then((m) => { document.body.className = Object.values(m).join(' ') })\n` +
+        `})\n`,
+    )
+    const { sheets, source } = await buildSplit(run, options)
+    const [{ output }] = (await run({
+      root: cwd,
+      logLevel: 'silent',
+      css: { postcss: { plugins: [] } },
+      plugins: [bamboocss({ cwd, reportSummary: false })],
+      build: { write: false, ...options, lib: { entry: library, formats: ['es'], fileName: 'library' } },
+    })) as Rollup.RollupOutput[]
+    const flat = output.find(
+      (item): item is Rollup.OutputAsset => item.type === 'asset' && item.fileName.endsWith('.css'),
+    )
+    return { sheets: sheets.map(source), flat: source(flat!) }
+  }
+
+  const assertManyLayers = ({ sheets, flat }: Awaited<ReturnType<typeof buildManyLayers>>) => {
+    /** The widths an element of every class takes, weakest first. */
+    const widths = (css: string) => cascadeOrder(css).width!.map((rule) => /9\d\d(?=\\\.5px)/.exec(rule)?.[0])
+    const ranked = widths(flat)
+    expect(new Set(ranked).size).toBe(18)
+    expect(flat, 'a library’s layers stand side by side').toMatch(/@layer u16\s*\{/)
+
+    expect(sheets).toHaveLength(3)
+    for (const css of sheets) {
+      expect(css, 'an application’s from the tenth on in a tree').toMatch(/@layer u9\s*\{\s*@layer a\b/)
+      expect(css).not.toMatch(/@layer u\d\d/)
+    }
+    const [a, b, c] = sheets
+    for (const read of [
+      [a, b, c],
+      [a, c, b],
+      [b, a, c],
+      [b, c, a],
+      [c, a, b],
+      [c, b, a],
+    ]) {
+      expect(widths(read.join('\n')), 'whichever the document reads first').toEqual(ranked)
+    }
+  }
+
+  test('Vite 7 keeps the order of more layers than stand side by side', async () => {
+    assertManyLayers(await buildManyLayers(build))
+  }, 60_000)
+
+  test('Vite 8 keeps the order of more layers than stand side by side', async () => {
+    assertManyLayers(await buildManyLayers(buildVite8 as unknown as typeof build))
+  }, 60_000)
+
+  test('Vite 8 keeps it under its default minifier', async () => {
+    assertManyLayers(await buildManyLayers(buildVite8 as unknown as typeof build, {}))
   }, 60_000)
 
   /**

@@ -115,7 +115,30 @@ sheet names it by its position too, `u2` here.
 
 The statement fixes precedence between layers whatever order their rules arrive in. That is what lets the Vite plugin
 give each lazy or per-page chunk a [sheet of its own](/docs/installation/vite#per-route-stylesheets): every chunk sheet
-repeats the statement, so whichever the document parses first establishes the same order.
+says the order as far as the last layer it uses, so whichever the document parses first establishes the same order.
+
+Where there are more than nine, an application's build leaves the first nine as they are and writes the rest as a tree
+inside `u9`, nine to a layer. A browser then finds a rule's layer among a few names instead of hundreds, and a chunk
+sheet has few names to repeat. Here a sheet uses `u92` alone, which the tree holds as `u9.b.a.c`:
+
+```css
+@layer utilities {
+  @layer u0, u1, u2, u3, u4, u5, u6, u7, u8, u9;
+  @layer u9 {
+    @layer a, b;
+    @layer b {
+      @layer a {
+        @layer a, b, c;
+        @layer c {
+          /* ... */
+        }
+      }
+    }
+  }
+}
+```
+
+The dev server, a library's build and a build with `pruneCss: false` write every layer side by side, in the same order.
 
 Specificity comes first in the key because layer order outranks it: a sublayer never goes into an earlier layer than a
 less specific one it competes with, so rules resolve as they would in one flat layer.
@@ -189,8 +212,7 @@ The first line of the generated CSS declares the layer order:
 @layer reset, base, tokens, utilities;
 ```
 
-There is no `recipes` layer, and the [layers](#sublayers-of-utilities) inside `utilities` are declared by a statement
-inside it.
+There is no `recipes` layer, and the [layers](#sublayers-of-utilities) inside `utilities` are ordered inside it.
 
 ## Customize layers
 

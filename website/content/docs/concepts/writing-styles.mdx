@@ -694,6 +694,22 @@ cascade wherever the two rules land in the stylesheet:
 
 See [sublayers of `utilities`](/docs/concepts/cascade-layers#sublayers-of-utilities).
 
+Two properties can also overlap with neither a longhand of the other: `borderTop` and `borderColor` both set the top
+border's color. One side's border wins for what its value names, and takes what it leaves out from `borderWidth`,
+`borderStyle` and `borderColor`. The order you write them in does not matter, nor does anything else in the project:
+
+```jsx
+css({ borderTop: '1px solid', borderColor: 'red' }) // the top border is 1px solid red
+css({ borderTop: '1px solid blue', borderColor: 'red' }) // the top border is 1px solid blue
+css({ borderTop: 'none', borderWidth: '1px', borderStyle: 'solid' }) // every side has a border but the top
+```
+
+Its parts count in the order width, style, color. A side that names no width, such as `solid blue`, therefore gives way
+to `borderStyle` and `borderColor` too.
+
+Other pairs are settled the same way in every project too. `position` wins over `srOnly`, which sets it among others,
+and `gap` over its legacy name, `gridGap`.
+
 An alias and the property it stands for, `bg` and `background`, are one property written twice. The later one wins, as
 two declarations do in one CSS rule, unless the earlier is important and the later is not. So
 `css({ bg: 'red!', background: 'blue' })` is red. A later value under conditions replaces an earlier plain one, as it

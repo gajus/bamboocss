@@ -404,14 +404,14 @@ const aliasCompoundClasses = (
  * runtime `cx` never write two classes setting a property under one condition through one merge key
  * on one element, as an atom's name holds its key and `cx` keeps the last class of each, and two
  * that something else writes, as a component joining class strings as text, are left to the order
- * the sheet gives them. Anything else may meet on an element: conditions the sorter ranks alike
- * share a sublayer (`orderTiedSublayers`), a layer holds sublayers whose rules set one value only
- * at different specificities, so a `border-top` merged past a `border-color` of one specificity
- * would give an element carrying both the other color, and two keys can set one property under one
- * condition, as `srOnly` and `position` both set `position`. A merged rule goes where the first of
- * the rules it merges was, so each of the others passes every rule between: a rule merges only
- * where none of those sets a value it sets as specifically, under another condition, through
- * another property or through another key (`lastCompeting`). Kept wherever such a rule shared its
+ * the sheet gives them. Anything else a layer holds may meet on an element. Conditions the sorter
+ * ranks alike share a sublayer where style objects write them in both orders (`orderTiedSublayers`),
+ * and so do two properties, or two keys, that set one value under one of those conditions:
+ * `border-top` and `border-color`, `srOnly` and `position`. Core gives such a pair layers of its own
+ * everywhere else (`tieBlocks`). A merged rule goes where the first of the rules it merges was, so
+ * each of the others passes every rule between: a rule merges only where none of those sets a value
+ * it sets as specifically, under another condition, through another property or through another
+ * key (`lastCompeting`). Kept wherever such a rule shared its
  * run, as the pass first kept them, rules cost a production app's sheet 2,101 selectors for the
  * same winners; read as one key, as the pass then read them, two keys changed which of two
  * declarations an element carrying both took in 189 pairs of that sheet's, and told apart, they

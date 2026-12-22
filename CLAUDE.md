@@ -149,7 +149,8 @@ leaving grew a documentation site's sheet 3.5% gzipped, and leaving by bytes too
 was, so a rule merges only where none of the rules it would pass sets a value it sets as specifically, under another
 condition, through another property or through another merge key (`lastCompeting`, reading overlap off
 `propertyFootprint`): an element carrying `border-color` and `border-top` takes the later, and so does one carrying
-`srOnly` and `position`, two keys setting `position` that `cx` keeps both of. Checking one property under two conditions
+`srOnly` and `position`, two keys setting `position` that `cx` keeps both of. Core gives such pairs layers of their own
+now (`tieBlocks`), so a layer holds one only where two conditions share it. Checking one property under two conditions
 alone, as the pass did, changed the winner of 3,055 pairs of a production app's declarations an element could carry
 together, `border-top` moved past `border-color`, `gap` past `grid-gap`; keeping every rule such a rule shared a run
 with cost that sheet 2,101 selectors for the same winners; and reading two keys as one changed 189 more, `_before` and
@@ -492,6 +493,7 @@ Perf-sensitive code has Vitest benchmarks in `{packages,sandbox}/*/__tests__/**/
 | `core/encode-atomic`                            | encoding extracted `css()` calls, mixins written out included   |
 | `core/prune`                                    | keyframe and token pruning                                      |
 | `core/sort-style-rules`                         | rule ordering                                                   |
+| `core/utility-layers`                           | ordering and layering the utilities' sublayers, ties included   |
 | `generator/css-fn`                              | the generated runtime, cached path                              |
 | `generator/css-fn-miss`                         | the uncached path; kept in its own file so ordering can't lie   |
 | `generator/unresolved-tokens`                   | the unresolved-token check, per transform and per emitted sheet |
@@ -694,37 +696,48 @@ Brief description of the change and its impact.
 1. Style objects → `packages/core/src/rule-processor.ts`
 2. CSS generation → `packages/core/src/stylesheet.ts`. Utilities are written into cascade sublayers keyed by
    specificity, condition and property priority (`packages/core/src/layers.ts`), so precedence between sublayers does
-   not depend on rule arrival order. Source order still breaks ties within a sublayer. Sublayers share a cascade layer,
-   named `u0`, `u1`, … by position, unless their order decides something (`layerSublayers`): two of one specificity set
-   one value of one element or of one pseudo-element of it, through one property, a shorthand and its longhand, a
-   logical property and a physical one it can resolve to, or an alias (`propertyFootprint` in
-   `packages/core/src/property-overlap.ts`, generated from Chromium's property data and checked against what Chrome sets
-   in `property-overlap.test.ts`). A production app's 2,337 sublayers are 540 layers. Chrome finds a layer by name among
-   its siblings one at a time (`FindDirectSubLayer`), when it reads a sheet's rules and again when it orders every
-   sheet's layers, which it redoes whenever a sheet is added: applying that app's sheet to its home page took 2.3 ms
-   (7%) less, and adding a tenth chunk sheet, each declaring every layer, 1.0 ms where it took 11.5. Its full style
-   recalculation did not move. Chrome walks a sheet's layers for each list of rules it matches an element against, but
-   only to the layer of the last rule that matched, and an element's rules sit mostly in the first few hundred. So an
-   application's build writes the layers as a tree (`packages/vite/src/layer-tree.ts`, `session.nestsLayers`): the first
-   nine as core has them and the rest inside `u9`, nine to a layer, so `u92` is `u9.b.a.c`. A path hangs on the position
-   alone, and each level of a sheet lists its names as far as the last layer the sheet uses, so a document can read a
-   page's sheets in any order; a path hanging on which layers one sheet holds would break that with no build failing.
-   The prune and the split work on core's form: each reads a sheet through `readUtilityLayers`, whichever form it has,
-   and nests it last. The dev server, `pruneCss: false` and a library's build stay flat, the last because an application
-   importing it may build with a release that reads no tree. A production app's 724 chunk sheets, which each listed
-   every layer for the five or so they use, are 1.48 MB where they were 3.24 MB, a page's CSS is 2.7% smaller at the
-   median and 11% at the 90th percentile under brotli, and Chrome parses and applies its home page's 34 sheets and
-   styles it first in 12.5 ms where it took 18.6. A layer holds rules only specificity keeps apart, so the prune's merge
-   and the chunk split read the same overlap (`lastCompeting`, `unsafeToMove`) before moving one past another.
-   Conditions the sorter ranks alike (`_dark`, `&[data-active]`) are ordered by the order each style object wrote them
-   in, per property: the encoder notes it per owner (`written_orders`), and sublayers that objects order both ways are
-   merged into one whose rules are placed to suit every object (`orderTiedSublayers`). A new path into `processAtomic`
-   writes such orders unless it runs under `withoutWrittenOrder`, as `staticCss` does.
-   `packages/core/__tests__/cascade-oracle.test.ts` models the browser's cascade and pins the winner of every competing
-   pair in a corpus; a change to where rules are written has to leave that snapshot untouched. Rules enter the postcss
-   tree as strings, which strips their positions, so the dev server's source map for the stylesheet is read off the
-   served text (`cssSourceMap` in `packages/vite/src/css-output-module.ts`) against call sites the encoder recorded
-   under `recordOrigins` — on only when Vite's `css.devSourcemap` is.
+   not depend on rule arrival order. Two properties of one priority can still set one value, as `border-top` and
+   `border-color` do, and the later in the sheet used to win, which was whichever of them some file wrote later. Their
+   ranks decide it (`packages/core/src/utility-rank.ts`), read off the two declarations and nothing else, in turn: the
+   one setting fewer longhands; one side's border for what its value names, and `border-width`, `-style` and `-color`
+   for what that leaves out; a property over its legacy name; a physical one over a logical one; the alphabet. A
+   sublayer whose rules tie is written as several blocks (`tieBlocks` in `utility-ties.ts`), layered as sublayers are,
+   since an order within one layer would hang on which of a page's sheets loads first. Important declarations have
+   sublayers ordered by the same code, which all go into one layer, and a merged sublayer's rules are put in that order
+   within it. It took a production app from 540 layers to 554 and its CSS up 0.1% a page at the median under brotli, and
+   of its 21,982 class strings two render differently, now as they are written.
+   `packages/core/__tests__/competing-properties.test.ts` compares projects writing the same declarations in opposite
+   orders. Sublayers share a cascade layer, named `u0`, `u1`, … by position, unless their order decides something
+   (`layerSublayers`): two of one specificity set one value of one element or of one pseudo-element of it, through one
+   property, a shorthand and its longhand, a logical property and a physical one it can resolve to, or an alias
+   (`propertyFootprint` in `packages/core/src/property-overlap.ts`, generated from Chromium's property data and checked
+   against what Chrome sets in `property-overlap.test.ts`). A production app's 2,337 sublayers are 540 layers. Chrome
+   finds a layer by name among its siblings one at a time (`FindDirectSubLayer`), when it reads a sheet's rules and
+   again when it orders every sheet's layers, which it redoes whenever a sheet is added: applying that app's sheet to
+   its home page took 2.3 ms (7%) less, and adding a tenth chunk sheet, each declaring every layer, 1.0 ms where it took
+   11.5. Its full style recalculation did not move. Chrome walks a sheet's layers for each list of rules it matches an
+   element against, but only to the layer of the last rule that matched, and an element's rules sit mostly in the first
+   few hundred. So an application's build writes the layers as a tree (`packages/vite/src/layer-tree.ts`,
+   `session.nestsLayers`): the first nine as core has them and the rest inside `u9`, nine to a layer, so `u92` is
+   `u9.b.a.c`. A path hangs on the position alone, and each level of a sheet lists its names as far as the last layer
+   the sheet uses, so a document can read a page's sheets in any order; a path hanging on which layers one sheet holds
+   would break that with no build failing. The prune and the split work on core's form: each reads a sheet through
+   `readUtilityLayers`, whichever form it has, and nests it last. The dev server, `pruneCss: false` and a library's
+   build stay flat, the last because an application importing it may build with a release that reads no tree. A
+   production app's 724 chunk sheets, which each listed every layer for the five or so they use, are 1.48 MB where they
+   were 3.24 MB, a page's CSS is 2.7% smaller at the median and 11% at the 90th percentile under brotli, and Chrome
+   parses and applies its home page's 34 sheets and styles it first in 12.5 ms where it took 18.6. A layer holds rules
+   only specificity keeps apart, so the prune's merge and the chunk split read the same overlap (`lastCompeting`,
+   `unsafeToMove`) before moving one past another. Conditions the sorter ranks alike (`_dark`, `&[data-active]`) are
+   ordered by the order each style object wrote them in, per property: the encoder notes it per owner
+   (`written_orders`), and sublayers that objects order both ways are merged into one whose rules are placed to suit
+   every object (`orderTiedSublayers`). A new path into `processAtomic` writes such orders unless it runs under
+   `withoutWrittenOrder`, as `staticCss` does. `packages/core/__tests__/cascade-oracle.test.ts` models the browser's
+   cascade and pins the winner of every competing pair in a corpus; a change to where rules are written has to leave
+   that snapshot untouched. Rules enter the postcss tree as strings, which strips their positions, so the dev server's
+   source map for the stylesheet is read off the served text (`cssSourceMap` in
+   `packages/vite/src/css-output-module.ts`) against call sites the encoder recorded under `recordOrigins` — on only
+   when Vite's `css.devSourcemap` is.
 3. Optimization → `packages/core/src/optimize.ts` dispatches; the PostCSS plugin order lives in
    `packages/core/src/plugins/optimize-postcss.ts`
    - LightningCSS path: `packages/plugin-lightningcss/src/optimize-lightningcss.ts`, reached through the `css:optimize`

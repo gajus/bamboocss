@@ -362,6 +362,29 @@ export const compareConditionOrder = (a: ConditionDetails[] | undefined, b: Cond
   }
 }
 
+/**
+ * One string per distinct set of conditions, cheap enough to ask for once per atom.
+ *
+ * A condition's `raw` is its text, and the text is the identity: two conditions spelled the
+ * same resolve the same. Only the compound shapes carry structure, and those are serialized.
+ * Memoised on the array itself, which every atom hands over exactly once per pass.
+ */
+const signatures = new WeakMap<ConditionDetails[], string>()
+const NO_CONDITIONS = ''
+
+export const conditionSignature = (conditions: ConditionDetails[] | undefined) => {
+  if (!conditions?.length) return NO_CONDITIONS
+  let signature = signatures.get(conditions)
+  if (signature !== undefined) return signature
+  signature = ''
+  for (const condition of conditions) {
+    signature += typeof condition.raw === 'string' ? condition.raw : JSON.stringify(condition.raw)
+    signature += '\u0001'
+  }
+  signatures.set(conditions, signature)
+  return signature
+}
+
 const sortByPropertyPriority = (a: WithConditions, b: WithConditions) => {
   if (a.entry.prop === b.entry.prop) return 0
   return getPropertyPriority(a.entry.prop) - getPropertyPriority(b.entry.prop)

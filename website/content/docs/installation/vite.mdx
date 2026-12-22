@@ -255,8 +255,8 @@ above preflight and global styles.
 
 Within one layer, source order still decides between two rules setting one value as specifically, and a lazily loaded
 sheet joins the document when its chunk first loads, in whatever order the visitor opens routes. So two utilities a
-compiled class string puts on one element are never split across sheets where both set one value, as `border-color` and
-`border-top` do, and the atoms a `cx()` joins with a class passed in at runtime, as a component's
+compiled class string puts on one element are never split across sheets where both set one value in one layer, as two
+`!important` ones can, and the atoms a `cx()` joins with a class passed in at runtime, as a component's
 `cx(styles, className)` does, stay in the entry sheet, ahead of every chunk sheet. Join classes through `cx()` for this
 to hold: the build does not see a join written as a template literal or with a helper such as `clsx`, and
 [`no-unlayered-override`](https://github.com/gajus/bamboocss/blob/main/packages/eslint-plugin/docs/rules/no-unlayered-override.md)
@@ -318,9 +318,9 @@ Then, in each layer, a compound's rules are merged into one, so an element match
 rather than one for each declaration. A rule that also names an atom some element carries keeps the atom, and the
 compound leaves it only where that makes the sheet smaller: its declaration is then written twice, once for the atom and
 once in the compound's own rule, which pays off for a selector that repeats a condition such as `_dark`, or a rule
-several compounds share. A rule setting a value that another rule of its layer sets as specifically, under another
-condition or through another property, is left where it is: an element carrying both `border-color` and `border-top`
-takes its top border's color from the later of the two.
+several compounds share. A rule setting a value that another rule of its layer sets as specifically, as two can under
+conditions your styles write in both orders, is left where it is: an element matching both takes the value from the
+later of the two.
 
 A rule listing a compound beside each of its atoms can grow long in a large app. Chromium ignores every selector of a
 rule past its 8,192nd simple selector, `.dark ._x` being two, so a rule holding more than half that is written as

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { propertiesCompete, selectorPlace } from '../src/property-overlap'
+import { propertiesCompete, propertyFootprint, selectorPlace } from '../src/property-overlap'
 import chrome from './chrome-shorthands.json' with { type: 'json' }
 
 /** `WebkitMaskImage` as CSS spells it, `-webkit-mask-image`. */
@@ -39,6 +39,27 @@ describe('properties that compete', () => {
     }
 
     expect(missed).toEqual([])
+  })
+
+  // Which `Layers` counts on, asking it one way round.
+  test('either way round: what one reads the other writes, and the other way about', () => {
+    const unknown = ['font-foo', 'foo', 'foo-bar', '-webkit-foo-bar', '--foo']
+    const footprints = [...new Set([...sets.flatMap(([name, longhands]) => [name, ...longhands]), ...unknown])].map(
+      (name) => {
+        const { reads, writes } = propertyFootprint(name)
+        return { name, reads: new Set(reads), writes }
+      },
+    )
+    const oneWay: string[] = []
+    for (const a of footprints) {
+      for (const b of footprints) {
+        if (a.writes.some((key) => b.reads.has(key)) !== b.writes.some((key) => a.reads.has(key))) {
+          oneWay.push(`${a.name} ${b.name}`)
+        }
+      }
+    }
+
+    expect(oneWay).toEqual([])
   })
 
   test.each([

@@ -72,6 +72,18 @@ describe('conditions that rank alike', () => {
     expect(ranking.lastIndexOf('red')).toBeGreaterThan(ranking.lastIndexOf('white'))
   })
 
+  test('and between important declarations, which share one layer', () => {
+    const files: Array<[string, Dict[]]> = [
+      ['src/a.tsx', [{ '&[data-active]': { color: 'blue!' }, _dark: { color: 'gray!' } }]],
+      ['src/b.tsx', [{ _dark: { color: 'gray!' }, '&[data-active]': { color: 'red!' } }]],
+    ]
+    for (const read of [files, files.toReversed()]) {
+      const ranking = cascadeOrder(sheetOf(read).css).color!.map((selector) => selector.match(/c_(\w+)/)?.[1])
+
+      expect([...new Set(ranking)]).toEqual(['blue', 'gray', 'red'])
+    }
+  })
+
   test('share one sublayer where objects order them both ways, and keep their own otherwise', () => {
     // `_dark` writes four selectors, and `&[data-active]` one.
     const alone = sublayersOf(() => sheetOf([['src/a.tsx', [recipe]]]))

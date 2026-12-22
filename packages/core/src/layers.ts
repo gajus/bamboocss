@@ -1,10 +1,12 @@
 import { BambooError } from '@bamboocss/shared'
 import type { CascadeLayer, CascadeLayers, ConditionDetails } from '@bamboocss/types'
-import postcss, { AtRule, type ChildNode, Root } from 'postcss'
-import { EVERY_PROPERTY, mayNameElement, propertyFootprint, selectorSlot } from './property-overlap'
-import { compareConditionOrder } from './sort-style-rules'
+import postcss, { AtRule, type ChildNode, type Declaration, Root } from 'postcss'
+import { EVERY_PROPERTY, propertyFootprint, type PropertyFootprint } from './property-overlap'
+import { compareConditionOrder, conditionSignature } from './sort-style-rules'
 import { compareSpecificity, type Specificity } from './specificity'
 import type { WrittenOrder } from './style-encoder'
+import type { ReadVariable } from './utility-rank'
+import { addEdge, addTieEdges, eachDeclaration, mergeKeyOf, tieBlocks } from './utility-ties'
 
 /**
  * What decides which sublayer of `utilities` a rule is written into.
@@ -20,9 +22,9 @@ import type { WrittenOrder } from './style-encoder'
  * specificity used to resolve by specificity alone, so the more specific one has to sit in
  * the later sublayer; two of equal specificity resolved by source order, so between them the
  * sublayers follow the sorter's order exactly: conditions, then property priority. Important
- * declarations all go to one sublayer of their own, because importance inverts layer order
- * and one layer is the only place the old resolution — specificity, then source order —
- * still holds between two of them.
+ * declarations are put in sublayers and in order as the others are, and those all go to one layer
+ * of their own, because importance inverts layer order and one layer is the only place the old
+ * resolution — specificity, then source order — still holds between two of them.
  *
  * A sublayer is an order, not a layer of its own: sublayers whose order decides nothing share
  * one cascade layer. @see Layers.layerSublayers
@@ -36,7 +38,7 @@ export interface UtilitySublayerKey {
   priority: number
 }
 
-const IMPORTANT_SUBLAYER = 'important'
+const IMPORTANT_LAYER = 'important'
 
 export interface LayerRootOptions {
   /** Name the important declarations' layer by position too, for a sheet nobody reads. */
@@ -47,13 +49,18 @@ export interface LayerRootOptions {
 export interface UtilityAtom {
   hash: string
   className: string
+  /** The property it was written as, `borderTop`. */
+  property: string
+  /** The conditions it was written under, less any its utility wrote itself. */
+  conditions: ConditionDetails[] | undefined
   /** Its value, which says whether two atoms in conflict would show a difference. */
   value: unknown
 }
 
 /** The rules one atom put in a sublayer. */
-interface UtilityEntry {
+export interface UtilityEntry {
   atom: UtilityAtom | undefined
+  key: UtilitySublayerKey
   nodes: ChildNode[]
 }
 
@@ -63,6 +70,10 @@ interface UtilitySublayer {
   entries: UtilityEntry[]
   /** What its rules meet in the cascade, read once per node. @see footprintOf */
   footprint?: SublayerFootprint
+  /** Whether it stands for several, whose rules only their order in it decides between. @see mergeSublayers */
+  merged?: boolean
+  /** The blocks its rules that tie with others of it were last moved out to. @see partTies */
+  parted?: AtRule[]
 }
 
 /**
@@ -76,16 +87,13 @@ interface SublayerFootprint {
   /** What of an element the sublayer styles at all, and where it writes `all`. */
   slots: Set<string>
   all: Set<string>
-  /** By slot, each property read already. */
-  read: Map<string, Set<string>>
-  /** How many of the sublayer's nodes this has read, as its rules only ever grow at the end. */
+  /** By slot, each property set there, and what the first atom to set it merges as. @see mergeKeyOf */
+  setters: Map<string, Map<string, string | undefined>>
+  /** Whether two of its declarations may set one value of one element, as few sublayers' may. */
+  contested: boolean
+  /** How many of the sublayer's entries this has read, as they only ever grow at the end. */
   counted: number
 }
-
-/** What a declaration with no rule around it styles: the element. @see Layers.footprintOf */
-const NO_RULE: readonly string[] = ['']
-/** What rules around a declaration style where none names a pseudo-element. */
-const STYLES_ELEMENT: readonly string[] = ['']
 
 /** The layers a sublayer has to come after, on one key: below its specificity, and at it. */
 interface Reach {
@@ -98,11 +106,21 @@ interface Reach {
 
 /** Whether the sort leaves two sublayers' order to something else: the conditions decide nothing. */
 const isTied = (a: UtilitySublayerKey, b: UtilitySublayerKey) =>
-  !a.important &&
-  !b.important &&
+  a.important === b.important &&
   a.priority === b.priority &&
   compareSpecificity(a.specificity, b.specificity) === 0 &&
   compareConditionOrder(a.conditions, b.conditions) === 0
+
+/** `items` cut into runs, each of those `alike` the first of it. */
+const runsOf = <T>(items: readonly T[], alike: (first: T, item: T) => boolean) => {
+  const runs: T[][] = []
+  for (const item of items) {
+    const run = runs.at(-1)
+    if (run && alike(run[0]!, item)) run.push(item)
+    else runs.push([item])
+  }
+  return runs
+}
 
 /** Positions, smallest first. */
 class PositionHeap {
@@ -145,7 +163,7 @@ class PositionHeap {
  * form a cycle, the earliest item left goes next, and the edges into it that this overrides are
  * returned as `[from, to]`: `from` had to come first, and comes after.
  */
-const topologicalOrder = <T>(items: T[], successors: Map<T, Set<T>>) => {
+const topologicalOrder = <T>(items: readonly T[], successors: Map<T, Set<T>>) => {
   const position = new Map<T, number>(items.map((item, at) => [item, at]))
   const indegree = new Int32Array(items.length)
   const predecessors = new Map<T, T[]>()
@@ -224,50 +242,40 @@ const components = <T>(items: T[], successors: Map<T, Set<T>>): T[][] => {
   return found.map((component) => component.sort((a, b) => position.get(a)! - position.get(b)!))
 }
 
-const addEdge = <T>(edges: Map<T, Set<T>>, from: T, to: T) => {
-  let targets = edges.get(from)
-  if (!targets) edges.set(from, (targets = new Set()))
-  targets.add(to)
+/**
+ * Make the rules of `entries` what `atRule` holds. Handed over whole rather than appended one by one,
+ * which would find and splice each out of the block it leaves: quadratic in a block's size.
+ */
+const hold = (atRule: AtRule, entries: readonly UtilityEntry[]) => {
+  atRule.nodes = entries.flatMap(({ nodes }) => nodes)
+  for (const node of atRule.nodes) node.parent = atRule
 }
 
 /** The file an owner reads, for a message: `extract:/abs/src/a.tsx` is `/abs/src/a.tsx`. */
 const ownerFile = (owner: string | undefined) => (owner ? owner.slice(owner.indexOf(':') + 1) : 'the config')
 
-/**
- * One string per distinct set of conditions, cheap enough to ask for once per atom.
- *
- * A condition's `raw` is its text, and the text is the identity: two conditions spelled the
- * same resolve the same. Only the compound shapes carry structure, and those are serialized.
- * Memoised on the array itself, which every atom hands over exactly once per pass.
- */
-const signatures = new WeakMap<ConditionDetails[], string>()
-const NO_CONDITIONS = ''
-
-export const conditionSignature = (conditions: ConditionDetails[] | undefined) => {
-  if (!conditions?.length) return NO_CONDITIONS
-  let signature = signatures.get(conditions)
-  if (signature !== undefined) return signature
-  signature = ''
-  for (const condition of conditions) {
-    signature += typeof condition.raw === 'string' ? condition.raw : JSON.stringify(condition.raw)
-    signature += '\u0001'
+/** `propertyFootprint`, each key qualified by what of the element is styled. */
+const placedFootprints = new Map<string, PropertyFootprint>()
+const placedFootprint = (slot: string, property: string) => {
+  const place = `${slot}\0${property}`
+  let footprint = placedFootprints.get(place)
+  if (!footprint) {
+    const { reads, writes } = propertyFootprint(property)
+    const placed = (key: string) => `${slot}\0${key}`
+    placedFootprints.set(place, (footprint = { reads: reads.map(placed), writes: writes.map(placed) }))
   }
-  signatures.set(conditions, signature)
-  return signature
+  return footprint
 }
 
-const identityOf = (key: UtilitySublayerKey) =>
-  key.important
-    ? IMPORTANT_SUBLAYER
-    : `${key.specificity[0]}.${key.specificity[1]}.${key.specificity[2]}\0${conditionSignature(key.conditions)}\0${key.priority}`
+const identityOf = ({ important, specificity, conditions, priority }: UtilitySublayerKey) =>
+  `${important ? '!' : ''}${specificity[0]}.${specificity[1]}.${specificity[2]}\0${conditionSignature(conditions)}\0${priority}`
 
 const compareSublayers = (a: UtilitySublayerKey, b: UtilitySublayerKey) => {
   if (a.important !== b.important) return a.important ? 1 : -1
-  return (
-    compareSpecificity(a.specificity, b.specificity) ||
-    compareConditionOrder(a.conditions, b.conditions) ||
-    a.priority - b.priority
-  )
+  const bySpecificity = compareSpecificity(a.specificity, b.specificity)
+  // Within the one layer of the important ones specificity decides whatever their order.
+  if (bySpecificity !== 0 && !a.important) return bySpecificity
+  return compareConditionOrder(a.conditions, b.conditions) || a.priority - b.priority || bySpecificity
 }
 
 export class Layers {
@@ -294,6 +302,8 @@ export class Layers {
   private notedOrderLists = new WeakSet<readonly WrittenOrder[]>()
   /** Told of two atoms written in both orders whose values differ. @see orderTiedRun */
   reportConflict?: (message: string) => void
+  /** What a custom property holds, to read a border that is a token. @see UtilityRank */
+  readVariable?: ReadVariable
 
   constructor(private names: CascadeLayers) {
     this.root = postcss.root()
@@ -367,7 +377,7 @@ export class Layers {
     const nodes = sublayer.atRule.nodes!
     const before = nodes.length
     sublayer.atRule.append(css)
-    sublayer.entries.push({ atom, nodes: nodes.slice(before) })
+    sublayer.entries.push({ atom, key, nodes: nodes.slice(before) })
   }
 
   /**
@@ -418,19 +428,9 @@ export class Layers {
   private orderTiedSublayers(sorted: UtilitySublayer[]): UtilitySublayer[] {
     if (!this.writtenOrders.length) return sorted
 
-    const runs: UtilitySublayer[][] = []
-    const runOf = new Map<UtilitySublayer, number>()
-    for (let start = 0; start < sorted.length; ) {
-      let end = start + 1
-      while (end < sorted.length && isTied(sorted[start]!.key, sorted[end]!.key)) end++
-      if (end - start > 1) {
-        const run = sorted.slice(start, end)
-        for (const sublayer of run) runOf.set(sublayer, runs.length)
-        runs.push(run)
-      }
-      start = end
-    }
+    const runs = runsOf(sorted, (a, b) => isTied(a.key, b.key)).filter(({ length }) => length > 1)
     if (!runs.length) return sorted
+    const runOf = new Map(runs.flatMap((run, at) => run.map((sublayer) => [sublayer, at])))
 
     // Where each atom's rules sit, among the tied sublayers.
     const placements = new Map<string, Array<{ sublayer: UtilitySublayer; entry: UtilityEntry }>>()
@@ -532,15 +532,23 @@ export class Layers {
         .join(', ')
   }
 
-  /** One sublayer holding the rules of `group`, in an order every written order agrees with. */
+  /**
+   * One sublayer holding the rules of `group`, in an order every written order agrees with, and the
+   * ranks of rules that tie under one condition. @see UtilityRank
+   */
   private mergeSublayers(group: UtilitySublayer[], entryEdges: Map<UtilityEntry, Set<UtilityEntry>>): UtilitySublayer {
     const entries = group.flatMap((sublayer) => sublayer.entries)
+    addTieEdges(entries, entryEdges, this.readVariable)
     const { order, overridden } = topologicalOrder(entries, entryEdges)
 
     // `first` wrote before `later` and `later` before `first`; `first` went first, so `later` wins.
-    // Only a difference in value is worth saying: otherwise either order renders the same.
+    // Only a difference in value is worth saying: otherwise either order renders the same. Two
+    // properties nobody wrote in an order, their ranks put them in one.
     const conflicts = this.reportConflict
-      ? overridden.filter(([later, first]) => !Object.is(first.atom?.value, later.atom?.value))
+      ? overridden.filter(
+          ([later, first]) =>
+            first.atom?.property === later.atom?.property && !Object.is(first.atom?.value, later.atom?.value),
+        )
       : []
     const writers = conflicts.length
       ? this.writersOf(
@@ -569,32 +577,59 @@ export class Layers {
       )
     }
 
-    // The nodes are handed over whole rather than appended one by one, which would find and splice
-    // each out of the sublayer it leaves: quadratic in a sublayer's size.
-    const nodes: ChildNode[] = []
-    const moved = new Set<ChildNode>()
-    for (const entry of order) {
-      for (const node of entry.nodes) {
-        nodes.push(node)
-        moved.add(node)
-      }
-    }
-    // Anything written into a sublayer without an entry keeps its sublayer's place.
-    for (const member of group) for (const node of member.atRule.nodes ?? []) if (!moved.has(node)) nodes.push(node)
     const atRule = postcss.atRule({ name: 'layer', params: group[0]!.atRule.params })
-    atRule.nodes = nodes
-    for (const node of nodes) node.parent = atRule
+    hold(atRule, order)
     for (const member of group) {
       member.atRule.nodes = []
       member.atRule.remove()
     }
 
-    const sublayer: UtilitySublayer = { atRule, key: group[0]!.key, entries: order }
+    const sublayer: UtilitySublayer = { atRule, key: group[0]!.key, entries: order, merged: true }
     for (const [identity, existing] of this.utilitySublayers) {
       if (group.includes(existing)) this.utilitySublayers.set(identity, sublayer)
     }
     this.utilities.append(atRule)
     return sublayer
+  }
+
+  /**
+   * `sublayer` in blocks, in the order they go in, its rules that tie apart from one another.
+   * @see tieBlocks
+   *
+   * A sublayer's key orders it against the others and says nothing between its own rules, and two of
+   * those can set one value of an element: `border-color` and `border-top`, which the sorter ranks
+   * alike. Left in one block, the later in the sheet won, which was whichever the project wrote
+   * later, in any file. Their ranks say which wins (`UtilityRank`), and as blocks of their own the
+   * layers keep it, wherever in the document the rules end up. A sublayer whose rules do not tie, as
+   * hardly any do, stays the one block it is.
+   */
+  private partTies(sublayer: UtilitySublayer): UtilitySublayer[] {
+    // Only their order in one layer serves the rules of a merged one, and it has them in it.
+    if (sublayer.merged || !this.footprintOf(sublayer).contested) return [sublayer]
+    const blocks = tieBlocks(sublayer.entries, this.readVariable)
+    if (!blocks) return [sublayer]
+
+    const { key } = sublayer
+    const parts = blocks.map((entries, at) => {
+      const atRule = at ? postcss.atRule({ name: 'layer', params: sublayer.atRule.params }) : sublayer.atRule
+      hold(atRule, entries)
+      return { atRule, key, entries }
+    })
+    sublayer.parted = parts.slice(1).map(({ atRule }) => atRule)
+    return parts
+  }
+
+  /** Undo `partTies`: a rule written since can tie with one it moved, or part the rest another way. */
+  private gatherTies() {
+    for (const sublayer of this.utilitySublayers.values()) {
+      if (!sublayer.parted) continue
+      hold(sublayer.atRule, sublayer.entries)
+      for (const atRule of sublayer.parted) {
+        atRule.nodes = []
+        atRule.remove()
+      }
+      sublayer.parted = undefined
+    }
   }
 
   /**
@@ -611,37 +646,37 @@ export class Layers {
    * time a sheet is added, so a production app's 2,337 sublayers cost about 2 ms of applying its
    * sheet, and 11.5 ms of adding a tenth chunk sheet declaring them all. So
    * sublayers share a layer unless their order decides something (`layerSublayers`), and a layer
-   * holds its sublayers' rules in their order. Names give the layer's position, `u12`, and
-   * `important` for the important declarations' own, but in a minified sheet, where that is the
-   * next position too.
+   * holds its sublayers' rules in their order. The important declarations' sublayers all share one,
+   * the last. Names give the layer's position, `u12`, and `important` for that one, but in a minified
+   * sheet, where it is the next position too.
    */
   private orderUtilitySublayers(compact: boolean) {
     if (!this.utilitySublayers.size) return
+    this.gatherTies()
     // A merged sublayer stands for each of its members' keys.
     const unique = [...new Set(this.utilitySublayers.values())]
     const sublayers = this.orderTiedSublayers(unique.sort((a, b) => compareSublayers(a.key, b.key)))
-    const normal = sublayers.filter((sublayer) => !sublayer.key.important)
-    const important = sublayers.filter((sublayer) => sublayer.key.important)
+    const blocks = sublayers.flatMap((sublayer) => this.partTies(sublayer))
+    const normal = blocks.filter(({ key }) => !key.important)
+    const important = blocks.filter(({ key }) => key.important)
     const layers = this.layerSublayers(normal)
 
-    const names: string[] = []
-    if (this.compositions.nodes?.length) names.push(this.compositions.params)
     // Layers are numbered from 0 with none skipped, and a sublayer's rules go in the order the
     // sublayers had, so each layer's blocks stand side by side. @see joinUtilityBlocks
     const byLayer: UtilitySublayer[][] = []
     normal.forEach((sublayer, at) => (byLayer[layers[at]!] ??= []).push(sublayer))
+    if (important.length) byLayer.push(important)
+
+    const names: string[] = []
+    if (this.compositions.nodes?.length) names.push(this.compositions.params)
     byLayer.forEach((members, layer) => {
-      names.push(`u${layer}`)
+      const name = members === important && !compact ? IMPORTANT_LAYER : `u${layer}`
+      names.push(name)
       for (const { atRule } of members) {
-        atRule.params = `u${layer}`
+        atRule.params = name
         this.utilities.append(atRule)
       }
     })
-    for (const { atRule } of important) {
-      atRule.params = compact ? `u${byLayer.length}` : IMPORTANT_SUBLAYER
-      names.push(atRule.params)
-      this.utilities.append(atRule)
-    }
 
     this.utilityOrder ??= postcss.atRule({ name: 'layer' })
     this.utilityOrder.params = names.join(compact ? ',' : ', ')
@@ -716,7 +751,7 @@ export class Layers {
   }
 
   /**
-   * What a sublayer's declarations meet in the cascade, reading only the nodes added since last asked.
+   * What a sublayer's declarations meet in the cascade, reading only the entries added since last asked.
    * A property is read once for each slot it is set in: a sheet sets a few properties many times over.
    */
   private footprintOf(sublayer: UtilitySublayer): SublayerFootprint {
@@ -725,43 +760,36 @@ export class Layers {
       writes: new Set(),
       slots: new Set(),
       all: new Set(),
-      read: new Map(),
+      setters: new Map(),
+      contested: false,
       counted: 0,
     })
-    const note = (slot: string, property: string) => {
-      let read = footprint.read.get(slot)
-      if (!read) footprint.read.set(slot, (read = new Set()))
-      if (read.has(property)) return
-      read.add(property)
-      footprint.slots.add(slot)
-      const { reads, writes } = propertyFootprint(property)
-      if (writes.includes(EVERY_PROPERTY)) footprint.all.add(slot)
-      for (const key of reads) footprint.reads.add(`${slot}\0${key}`)
-      for (const key of writes) footprint.writes.add(`${slot}\0${key}`)
-    }
-    /** `around` holds what every rule around the node styles, which a nested sheet would join. */
-    const visit = (node: postcss.ChildNode, around: readonly string[]) => {
-      if (node.type === 'decl') {
-        for (const slot of around) note(slot, node.prop)
+    let setter: string | undefined
+    const note = ({ prop: property }: Declaration, slot: string) => {
+      let setters = footprint.setters.get(slot)
+      if (!setters) footprint.setters.set(slot, (setters = new Map()))
+      if (setters.has(property)) {
+        footprint.contested ||= setters.get(property) !== setter
         return
       }
-      if (node.type === 'comment' || !node.nodes) return
-      let inner = around
-      if (node.type === 'rule') {
-        // Most rules style the element itself, so the list is split only where it may not.
-        if (!mayNameElement(node.selector)) {
-          inner = around === NO_RULE || around.includes('') ? STYLES_ELEMENT : [...around, '']
-        } else {
-          const slots = new Set(around === NO_RULE ? [] : around)
-          for (const selector of node.selectors) slots.add(selectorSlot(selector))
-          inner = [...slots]
-        }
-      }
-      for (const child of node.nodes) visit(child, inner)
+      const { reads, writes } = placedFootprint(slot, property)
+      const resets = propertyFootprint(property).writes.includes(EVERY_PROPERTY)
+      // Asked one way round: of two properties, each reads what the other writes or neither does.
+      footprint.contested ||=
+        footprint.all.has(slot) || (resets && setters.size > 0) || reads.some((key) => footprint.writes.has(key))
+      setters.set(property, setter)
+      footprint.slots.add(slot)
+      if (resets) footprint.all.add(slot)
+      for (const key of reads) footprint.reads.add(key)
+      for (const key of writes) footprint.writes.add(key)
     }
-    const nodes = sublayer.atRule.nodes ?? []
-    for (let at = footprint.counted; at < nodes.length; at++) visit(nodes[at]!, NO_RULE)
-    footprint.counted = nodes.length
+    const { entries } = sublayer
+    for (let at = footprint.counted; at < entries.length; at++) {
+      const { atom, nodes } = entries[at]!
+      setter = atom && mergeKeyOf(atom)
+      for (const node of nodes) eachDeclaration(node, note)
+    }
+    footprint.counted = entries.length
     return footprint
   }
 
@@ -784,8 +812,7 @@ export class Layers {
         continue
       }
       if (previous && previous.params === node.params) {
-        // Handed over whole, as `mergeSublayers` does: appended one by one, each would be found and
-        // spliced out of the block it leaves.
+        // Handed over whole, as `hold` does.
         const into = previous.nodes!
         for (const child of node.nodes) {
           child.parent = previous

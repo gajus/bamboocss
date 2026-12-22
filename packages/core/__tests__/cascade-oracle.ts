@@ -21,6 +21,7 @@ export type Specificity = [ids: number, classes: number, elements: number]
 
 export interface CascadeEntry {
   property: string
+  value: string
   /** One selector of the rule's list; a list is one rule with several entries. */
   selector: string
   /** Every conditional at-rule the rule sits under, outermost first. `@layer` is not one. */
@@ -223,6 +224,7 @@ export const cascadeEntries = (css: string): { entries: CascadeEntry[]; layers: 
     for (const selector of (rule as postcss.Rule).selectors) {
       entries.push({
         property: decl.prop,
+        value: decl.value,
         selector,
         atRules,
         layer,

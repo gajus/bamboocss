@@ -37,7 +37,9 @@ The utility rules are placed in ordered layers (shown here without minification)
 ```
 
 See [utility sublayers](/docs/concepts/cascade-layers#sublayers-of-utilities) for conditions, specificity, and important
-styles. When you compose two style objects, the later value for the same property wins.
+styles, and [property conflicts](/docs/concepts/writing-styles#property-conflicts) for two properties that overlap with
+neither a longhand of the other, such as `borderTop` and `borderColor`. When you compose two style objects, the later
+value for the same property wins.
 
 ---
 

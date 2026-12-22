@@ -108,10 +108,15 @@ sublayers, the later goes into a later layer where their selectors are equally s
 by order. Where it is more specific, specificity decides as the order did, and one layer serves. That is why the
 breakpoint's `color` above shares `u0` with the hover's, while `padding-top` needs a layer after `padding`'s.
 
+Two properties of one priority can set one value too, as `border-top` and `border-color` set the top border's color.
+Their rules go into layers of their own as well, in an order read off the two declarations alone, so the winner does not
+depend on what else the project writes. [Property conflicts](/docs/concepts/writing-styles#property-conflicts) says
+which it is.
+
 Two conditions that rank alike, such as `_dark` and `&[data-active]`, are ordered as style objects write them; when
 objects write them in opposite orders, their rules share one sublayer. Every `!important` declaration goes into the one
-layer named `important`, where important declarations still resolve by specificity and then source order. A minified
-sheet names it by its position too, `u2` here.
+layer named `important`, where important declarations still resolve by specificity and then source order, which follows
+the same keys. A minified sheet names it by its position too, `u2` here.
 
 The statement fixes precedence between layers whatever order their rules arrive in. That is what lets the Vite plugin
 give each lazy or per-page chunk a [sheet of its own](/docs/installation/vite#per-route-stylesheets): every chunk sheet

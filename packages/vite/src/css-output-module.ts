@@ -594,11 +594,11 @@ const compete = (
  *
  * Layers carry precedence between rules of different specificity, condition and priority, but
  * within one layer two rules setting one value of an element, as specific as each other and both
- * matching, still resolve by source order: two sublayers whose order the layer no longer keeps set
- * nothing in common, but the rules of one sublayer can, as `cx(css({ borderColor }), css({ borderTop
- * }))` does. The entry sheet and a chunk sheet have no defined order relative to each other, so
- * moving one member of such a pair makes the winner depend on which file the browser parses first,
- * which varies with caching and preload.
+ * matching, still resolve by source order. Core leaves two kinds of pair in one: important
+ * declarations, which all share a layer, and rules under conditions that style objects write in
+ * both orders (`Layers.orderTiedSublayers`). The entry sheet and a chunk sheet have no defined order
+ * relative to each other, so moving one member of such a pair makes the winner depend on which file
+ * the browser parses first, which varies with caching and preload.
  *
  * So a class is held back when some element carries it together with another class it competes with
  * that way, and the two would not travel to the same sheet. Everything else still splits: classes

@@ -463,6 +463,7 @@ export class Context {
       this.reportedOrderConflicts.add(message)
       logger.warn('sheet:order', message)
     }
+    layers.readVariable = (name) => this.tokens.view.vars.get('base')?.get(name)
     return new Stylesheet({ ...this.baseSheetContext, layers })
   }
 

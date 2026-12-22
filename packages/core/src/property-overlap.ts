@@ -71,6 +71,35 @@ const prefixesOf = (name: string) => {
   return prefixes
 }
 
+/**
+ * `property` as the tables hold it: the property a legacy name or a vendor's spelling stands for, and
+ * whether they hold it at all.
+ */
+const resolveName = (property: string) => {
+  const { known } = read()
+  const lower = property.toLowerCase()
+  let name = ALIASES[lower] ?? lower
+  let isKnown = known.has(name)
+  if (!isKnown) {
+    const stripped = bare(name)
+    name = ALIASES[stripped] ?? stripped
+    isKnown = known.has(name)
+  }
+  return { name, isKnown }
+}
+
+/** The property `property` names, past any legacy or vendor's name for it: `gap` of `grid-gap`. */
+export const standardName = (property: string) => (property.startsWith('--') ? property : resolveName(property).name)
+
+/** The longhands a declaration of `property` sets: `property` itself, where it is no shorthand. */
+export const longhandsOf = (property: string): readonly string[] => {
+  const name = standardName(property)
+  return read().shorthands.get(name) ?? [name]
+}
+
+/** Whether `longhand` is one a logical property resolves to, as `margin-inline-start` does to `margin-left`. */
+export const isPhysical = (longhand: string) => read().groups.get(longhand)?.logical === false
+
 const footprints = new Map<string, PropertyFootprint>()
 
 /** What a declaration of `property` meets in the cascade, as keys. @see PropertyFootprint */
@@ -81,16 +110,8 @@ export const propertyFootprint = (property: string): PropertyFootprint => {
   if (property.startsWith('--')) {
     footprint = { reads: [property], writes: [property] }
   } else {
-    const { known, shorthands, groups } = read()
-    const lower = property.toLowerCase()
-    let name = ALIASES[lower] ?? lower
-    let isKnown = known.has(name)
-    if (!isKnown) {
-      const stripped = bare(name)
-      name = ALIASES[stripped] ?? stripped
-      isKnown = known.has(name)
-    }
-
+    const { shorthands, groups } = read()
+    const { name, isKnown } = resolveName(property)
     const reads = new Set<string>()
     const writes = new Set<string>()
     if (name === 'all') {

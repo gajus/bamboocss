@@ -4,8 +4,8 @@ import { describe, expect, test } from 'vitest'
 /**
  * The emitted sheet is a function of the source inventory, not of the order modules arrive in.
  *
- * Rules that agree on specificity, condition and property priority share a utility sublayer,
- * and within one sublayer the winner is still decided by source order. So the order atoms are
+ * Rules that agree on specificity, condition and property priority share a utility sublayer, and
+ * between two values of one property there source order still decides. So the order atoms are
  * written in is part of the sheet's meaning, and anything that can vary between two builds of
  * one project can change which declaration wins.
  *

@@ -331,7 +331,13 @@ export class Stylesheet {
         css.result,
         css.conditions,
         () => priority,
-        { hash: css.hash, className: css.className, value: css.entry.value },
+        {
+          hash: css.hash,
+          className: css.className,
+          property: css.entry.prop,
+          conditions: css.conditions,
+          value: css.entry.value,
+        },
         css.transformConditions,
       )
     })

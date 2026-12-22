@@ -96,7 +96,14 @@ const createRun = async (cwd: string, watch: boolean, announced: string[] | fals
     css: {},
     configFileDependencies: [],
     plugins,
-    ...(announced ? { builder: {}, environments: Object.fromEntries(announced.map((name) => [name, {}])) } : {}),
+    ...(announced
+      ? {
+          builder: {},
+          environments: Object.fromEntries(
+            announced.map((name) => [name, { consumer: name === 'client' ? 'client' : 'server', build: {} }]),
+          ),
+        }
+      : {}),
   }
   const exitListeners = new Set(process.listeners('beforeExit'))
   await hookOf(css.configResolved).call({}, config)
@@ -209,7 +216,7 @@ const createRun = async (cwd: string, watch: boolean, announced: string[] | fals
   const round = async (spec: EnvironmentSpec, modules: Array<{ id: string; code: string }>, behaviour?: Behaviour) =>
     (await start(spec, modules, behaviour))()
 
-  const sheets = (name: string) => {
+  const sheetTexts = (name: string) => {
     const walk = (directory: string): string[] =>
       existsSync(directory)
         ? readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
@@ -220,10 +227,11 @@ const createRun = async (cwd: string, watch: boolean, announced: string[] | fals
                 : [],
           )
         : []
-    return walk(join(cwd, `out-${name}`))
-      .map((path) => readFileSync(path, 'utf8'))
-      .join('\n')
+    return walk(join(cwd, `out-${name}`)).map((path) => readFileSync(path, 'utf8'))
   }
+  const sheets = (name: string) => sheetTexts(name).join('\n')
+  /** The one every page links, which holds what no chunk's sheet does. */
+  const entrySheet = (name: string) => sheetTexts(name).find((text) => text.includes('--made-with-bamboo')) ?? ''
   /** Every stylesheet the server's written entry links, and whether the client wrote it. */
   const serverLinks = () =>
     [...readFileSync(join(cwd, 'out-ssr/entry.js'), 'utf8').matchAll(/assets\/[\w.-]+\.css/g)].map(([href]) => ({
@@ -243,7 +251,7 @@ const createRun = async (cwd: string, watch: boolean, announced: string[] | fals
     }
     return warnings
   }
-  return { start, round, sheets, serverLinks, exit }
+  return { start, round, sheets, entrySheet, serverLinks, exit }
 }
 
 describe('a watch round with a sibling replacing its output', () => {
@@ -659,6 +667,51 @@ describe('a watch round with a sibling replacing its output', () => {
     await run.round(edge, [{ id: edgeId, code: source(false, widths.edgeOnly) }])
     expect(withoutMergeCodes(run.sheets('client'))).toContain('.w_\\[94\\.2px\\]')
     expect(withoutMergeCodes(run.sheets('client'))).toContain('.w_\\[94\\.3px\\]')
+  })
+
+  /**
+   * What a server puts on a page no chunk of which holds it keeps its rules in the sheet every page
+   * links. In a watch a server can come to do so after the client's sheets were written: a chunk's stays
+   * as it is, and the entry sheet takes the rules back.
+   */
+  describe('a class a chunk alone wrote, that a server comes to render on every page', () => {
+    const dialog = (width: string) =>
+      `import { css } from 'styled-system/css'\nexport function Dialog(props) { console.log(props); return <b className={css({ width: '[${width}]' })} /> }\n`
+    const component = `import { css } from 'styled-system/css'\n`
+
+    test.each([
+      ['by writing it', `${component}export const shell = () => <i className={css({ width: '[93.2px]' })} />\n`],
+      [
+        'by rendering what the chunk holds',
+        `${component}import { Dialog } from './dialog'\nexport const shell = () => <Dialog />\n`,
+      ],
+    ])('has its rule put back in the entry sheet, %s', async (_, shell) => {
+      const cwd = createProject()
+      const file = (name: string, code: string) => {
+        writeFileSync(join(cwd, 'src', name), code)
+        return { id: join(cwd, 'src', name), code }
+      }
+      const entry = file('client.tsx', source(`'virtual:bamboo.css'`, '93.1px'))
+      const lazy = file('dialog.tsx', dialog('93.2px'))
+      const quiet = file(
+        'server.tsx',
+        `${component}export const shell = () => <i className={css({ width: '[93.1px]' })} />\n`,
+      )
+      const run = await createRun(cwd, true, ['client', 'ssr'])
+      const round = () => run.round(client, [entry, lazy], { imports: 'sheet', lazy: [lazy.id] })
+
+      await round()
+      await run.round(ssr, [quiet, lazy])
+      expect(run.entrySheet('client')).toContain('93.1px')
+      expect(run.entrySheet('client'), "in the chunk's own sheet").not.toContain('93.2px')
+      expect(run.sheets('client')).toContain('93.2px')
+
+      await run.round(ssr, [file('server.tsx', shell), lazy])
+      expect(run.entrySheet('client'), 'and in the one every page links').toContain('93.2px')
+      // The client's next output is split by it from the start.
+      await round()
+      expect(run.entrySheet('client')).toContain('93.2px')
+    })
   })
 
   /** A sheet written again with the same bytes after it was recorded is the same sheet, pruned again. */

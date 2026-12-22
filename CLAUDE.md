@@ -210,6 +210,41 @@ dev server and `pruneCss: false`. Only bytes ride on a count: the atoms and the 
 sublayers. `packages/vite/__tests__/fold-renders.test.ts` checks both sides of each rule, and
 `fold-renders-beyond.test.ts` builds a harness outside `include`.
 
+**A build puts a rule in the sheet of each chunk using it, not in the one every page loads** (`splitCss`). `planSplit`
+(`packages/vite/src/split-plan.ts`) says which chunks' sheets hold the rules of each class, and `splitStaticCss`
+(`split-static-css.ts`) moves them out of the finished sheet, pruned, layered, minified or not. How far that goes hangs
+on what renders the pages (`session.renderedBy`, read off the environments the run announces). Where only a browser
+does, each chunk writing a class holds its rules, as a chunk's sheet is loaded before the chunk runs. Where a server
+does too, its markup can hold what only `import()` loads before anything links that chunk's sheet, so a class several
+chunks write goes to the sheets a page rendering any of them links (`homesOf`): the chunk's own for the pages importing
+it, and those of the chunks leading to its `import()` for the rest. A client's router loads each page's entry with
+`import()` too, which puts no page inside another (`lazilyFrom`): counted, it sent most rules back to the entry sheet. A
+class one lazy chunk writes alone goes with that chunk, as it always has, so what a server renders of a `lazy()`
+component is without those rules until the chunk loads. A run that says nothing, as two `build()` calls sharing the
+plugin do, one writing an SSR manifest and a server's own output copy no rule, and keep there what a `cx()` joins with a
+class passed in. A class most loads would hold a copy of stays in the entry sheet, which a visit loads once (`listOf`).
+A server can also put on a page what none of its chunks hold, a shell around it or a component of its own. Those classes
+keep their rules in the entry sheet (`writtenBeyond`): what the files only the server's output holds write, and what
+those files reach in the render graph (`RenderGraph::reached`). The client's sheets are written before the server
+compiles, so the classes are read ahead by the pass naming compounds (`session.projectStyles`), and the entry sheet
+takes a rule back as it is finalized (`stillMoved`), since a chunk's sheet cannot change once written.
+
+Two rules of one layer, as specific as each other, setting one value to different things are ranked by order alone, and
+a page's sheets have none a build can count on. So `uniteTies` groups the rules that can both apply to one element, and
+a group goes to every sheet any of it goes to, or stays. Reached from the element carrying them, two can only where a
+string the compiler wrote holds both or a `cx()` joins one with a class passed in, and never two of one merge key;
+reached another way, as `& svg` is, each class can be on an element of its own, so they always can.
+`split-cascade-safety.test.ts` builds random modules and checks every page they make, in every order its sheets can
+load, against the unsplit sheet. A server that writes its assets writes a copy of the stylesheet, and Vike links the
+sheets of a page's server code beside the client's, but one with the same hash in its name, so the copy left whole had
+each page load every rule twice. It takes the name and bytes of the sheet the client's was split into
+(`browserSheetFor`), only where both were extracted alike and that sheet was placed for pages a server renders. The
+entry sheet of a production app went from 105.8 to 70.7 KB under brotli and its 724 chunk sheets to 859, a route's CSS
+from 107.7 to 73.7 KB at the median, in 6 files for 5, and from 125.7 to 94.4 KB at the 90th percentile. At 1.6 Mbps and
+150 ms a round trip Chrome first paints the median route in 930 ms where it took 1,110, over HTTP/2: over HTTP/1.1 the
+home page, of 49 sheets for 40, paints later than it did, but a typical page gains one sheet, so none is folded back for
+that. `sandbox/runtime-perf/__tests__/split-pages.test.ts` builds pages under both bundlers and each of those policies.
+
 **An application's build names each compound as briefly as the project allows.** At its first compile, a build with
 compounds folds every script of the inventory as it is on disk, 500 to a native call (`nameCompounds` in `plugin.ts`),
 and names each compound `_` and the fewest characters of its hash no other's starts with (`shortCompoundNames`), three
@@ -728,7 +763,7 @@ Brief description of the change and its impact.
    were 3.24 MB, a page's CSS is 2.7% smaller at the median and 11% at the 90th percentile under brotli, and Chrome
    parses and applies its home page's 34 sheets and styles it first in 12.5 ms where it took 18.6. A layer holds rules
    only specificity keeps apart, so the prune's merge and the chunk split read the same overlap (`lastCompeting`,
-   `unsafeToMove`) before moving one past another. Conditions the sorter ranks alike (`_dark`, `&[data-active]`) are
+   `uniteTies`) before moving one past another. Conditions the sorter ranks alike (`_dark`, `&[data-active]`) are
    ordered by the order each style object wrote them in, per property: the encoder notes it per owner
    (`written_orders`), and sublayers that objects order both ways are merged into one whose rules are placed to suit
    every object (`orderTiedSublayers`). A new path into `processAtomic` writes such orders unless it runs under

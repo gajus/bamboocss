@@ -204,11 +204,11 @@ describe('a rule the split moved out of the sheet', () => {
   const className = esc('w_[432.1px]')
   /** The entry sheet as copied, with the moved rule gone. */
   const copy = stylesheet(`.h_\\[1px\\]{height:1px}`)
-  const failureOf = (moved: boolean) => {
+  const failureOf = (chunks: string[]) => {
     const session = createStaticCompilationSession()
     session.prunableClasses.add(className)
     session.usedClasses.add(className)
-    if (moved) session.splitClasses = new Map([['w_[432.1px]', { environment: 'rsc', chunk: 'assets/page-a.js' }]])
+    if (chunks.length) session.splitClasses = new Map([['w_[432.1px]', { environment: 'rsc', chunks }]])
     try {
       pruneStaticCss(copy, session, { environment: 'client', requiredClasses: new Set([className]) })
     } catch (error) {
@@ -217,19 +217,20 @@ describe('a rule the split moved out of the sheet', () => {
     return ''
   }
 
-  test('is reported as moved, with the chunk and the environment that moved it', () => {
-    const message = failureOf(true)
+  test.each([
+    [['assets/page-a.js'], 'the sheet of chunk "assets/page-a.js"'],
+    [['assets/page-a.js', 'assets/page-b.js'], 'the sheets of chunks "assets/page-a.js", "assets/page-b.js"'],
+  ])('is reported as moved, with the chunks and the environment that moved it: %s', (chunks, where) => {
+    const message = failureOf(chunks)
 
-    expect(message).toContain(
-      'moved into the sheet of chunk "assets/page-a.js" when the "rsc" environment split its stylesheet',
-    )
+    expect(message).toContain(`moved into ${where} when the "rsc" environment split its stylesheet`)
     expect(message).toContain('the sheet checked here is a copy of its entry sheet without them')
     expect(message).toContain('`splitCss: false`')
     expect(message, 'not sent to the theme').not.toContain('mixin')
   })
 
   test('is reported as before when nothing moved it', () => {
-    const message = failureOf(false)
+    const message = failureOf([])
 
     expect(message).toContain('rule generation produced no declarations')
     expect(message).not.toContain('split its stylesheet')

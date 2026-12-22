@@ -1199,6 +1199,17 @@ pub struct NativeRenderGraph {
     graph: Arc<render::RenderGraph>,
 }
 
+#[napi]
+impl NativeRenderGraph {
+    /// The files of `through` that the code of `files` can render, call or read an element or a
+    /// style of anything in, itself or by what it reaches of the others.
+    #[napi(catch_unwind)]
+    pub fn reached(&self, files: Vec<String>, through: Vec<String>) -> Vec<String> {
+        panic_if_asked();
+        self.graph.reached(&files, &through)
+    }
+}
+
 /// How many times a page runs each function of `files`, for `compileModules` to write a class
 /// string one element of a page carries as its atoms rather than as a compound. Built once for a
 /// build, before its modules are compiled; a module whose text is not what the graph read keeps

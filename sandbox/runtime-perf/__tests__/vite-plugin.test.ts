@@ -6373,13 +6373,19 @@ describe.sequential('per-route stylesheets', () => {
    * recipe separately but leaves their six combinations to the runtime join.
    *
    * Each lookup is compiled to a class string of its own, so no string holds an answer of one
-   * beside an answer of the other, though both land on the element. Here they set one property:
-   * route a alone uses `w_[701.2px]` and `w_[702.1px]`, and route b shares `w_[701.1px]`, which
-   * keeps that one in the entry sheet. Moved out, route a's two would sit in a sheet ordered after
-   * the entry's, where the unsplit sheet orders them by rank: the same build, styled differently
-   * once split. The join is recorded, and they stay with the atom they meet.
+   * beside an answer of the other, though both land on the element. Where they set one value
+   * through two properties, important ones here, which share a layer, only their order decides.
+   * Route a alone uses the badge's second border and the chip's, and route b shares the badge's
+   * first, which keeps that one in the entry sheet. Moved out, route a's two would sit in a sheet
+   * ordered after the entry's, where the unsplit sheet orders them by rank: the same build, styled
+   * differently once split. The join is recorded, and they stay with the atom they meet.
    */
-  const buildRecipeJoin = async (run: typeof build, maxRecipeStates?: number) => {
+  const buildRecipeJoin = async (
+    run: typeof build,
+    { badge, chip, important = '' }: { badge: string; chip: string; important?: string },
+    maxRecipeStates?: number,
+  ) => {
+    const value = (width: string) => `'[${width}]${important}'`
     writeFileSync(
       entry,
       `import 'virtual:bamboo.css'\n` +
@@ -6391,35 +6397,47 @@ describe.sequential('per-route stylesheets', () => {
     writeFileSync(
       routeA,
       `import { cva, cx } from '../styled-system/css'\n` +
-        `const badge = cva({ variants: { tone: { a: { width: '[701.1px]' }, b: { width: '[701.2px]' } } } })\n` +
-        `const chip = cva({ variants: { size: { a: { width: '[702.1px]' } } } })\n` +
+        `const badge = cva({ variants: { tone: { a: { ${badge}: ${value('701.1px')} }, b: { ${badge}: ${value('701.2px')} } } } })\n` +
+        `const chip = cva({ variants: { size: { a: { ${chip}: ${value('702.1px')} } } } })\n` +
         `export const render = (tone, size) => cx(badge({ tone }), chip({ size }))\n`,
     )
     writeFileSync(
       routeB,
-      `import { css } from '../styled-system/css'\n` + `export const render = () => css({ width: '[701.1px]' })\n`,
+      `import { css } from '../styled-system/css'\n` +
+        `export const render = () => css({ ${badge}: ${value('701.1px')} })\n`,
     )
     const { sheets, source, entrySheet } = await buildSplit(run, { minify: false }, maxRecipeStates)
     return { entryCss: source(entrySheet!), routeSheets: sheets.filter((sheet) => sheet !== entrySheet).map(source) }
   }
 
   test('keeps the atoms a runtime join of compiled calls puts on one element in one sheet', async () => {
-    const { entryCss, routeSheets } = await buildRecipeJoin(build, 4)
+    const borders = { badge: 'borderWidth', chip: 'borderTopWidth', important: '!' }
+    const { entryCss, routeSheets } = await buildRecipeJoin(build, borders, 4)
 
     for (const value of ['701.1px', '701.2px', '702.1px']) {
-      expect(entryCss, `w_[${value}]`).toContain(value)
-      for (const sheet of routeSheets) expect(sheet, `w_[${value}] in no route sheet`).not.toContain(value)
+      expect(entryCss, value).toContain(value)
+      for (const sheet of routeSheets) expect(sheet, `${value} in no route sheet`).not.toContain(value)
     }
   }, 60_000)
 
-  test('a compiled recipe join lets exclusive widths load with their route', async () => {
-    const { entryCss, routeSheets } = await buildRecipeJoin(build)
-    expect(entryCss).toContain('701.1px')
-    for (const value of ['701.2px', '702.1px']) {
-      expect(entryCss).not.toContain(value)
-      expect(routeSheets.filter((sheet) => sheet.includes(value))).toHaveLength(1)
-    }
-  }, 60_000)
+  // Of two widths, `cx` leaves the last: joined as the page runs or as it is compiled, no element
+  // carries both, and the ones route a alone uses load with it.
+  test.each([
+    ['runtime', 4],
+    ['compiled', undefined],
+  ])(
+    'a %s recipe join lets exclusive widths load with their route',
+    async (_, maxRecipeStates) => {
+      const widths = { badge: 'width', chip: 'width' }
+      const { entryCss, routeSheets } = await buildRecipeJoin(build, widths, maxRecipeStates)
+      expect(entryCss).toContain('701.1px')
+      for (const value of ['701.2px', '702.1px']) {
+        expect(entryCss).not.toContain(value)
+        expect(routeSheets.filter((sheet) => sheet.includes(value))).toHaveLength(1)
+      }
+    },
+    60_000,
+  )
 
   test('splitCss: false keeps one sheet', async () => {
     const result = (await build({

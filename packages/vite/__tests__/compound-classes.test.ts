@@ -12,11 +12,12 @@ import {
   parseCompoundEntry,
   shortCompoundNames,
 } from '../src/compound-class'
-import { splitStaticCss, type CoOccurrences } from '../src/css-output-module'
+import { splitStaticCss } from '../src/css-output-module'
 import { pruneStaticCss } from '../src/prune-static-css'
 import { createStaticCompilationSession } from '../src/static-session'
 import type { FoldResult } from '../src/fold'
 import { compiledRuntime, createFoldFixture } from './fixture'
+import { planOf } from './split-fixture'
 
 /**
  * Compound classes: one class for the atoms of a class string, in a production build, which the
@@ -1809,27 +1810,30 @@ describe('a rule holding more simple selectors than Chromium files', () => {
 })
 
 describe('the per-chunk split, with a compound', () => {
-  test('holds a compound whose rules share a sublayer with a class on the same element', () => {
+  const holding = (...names: string[]) => {
     const session = createStaticCompilationSession()
+    for (const name of names) session.compoundAtoms.set(name, [])
+    return session
+  }
+
+  test('holds the rules of a compound that share a sublayer with those of a class on the same element', () => {
     const css =
       `@layer utilities{@layer s1,s2;` +
       `@layer s1{._cmpnd01{color:red}}` +
       `@layer s2{._cmpnd01{margin:0}._other00{margin:4px}}` +
       `}${SENTINEL}`
-    const together: CoOccurrences = new Map([
-      ['_cmpnd01', new Set(['_other00'])],
-      ['_other00', new Set(['_cmpnd01'])],
-    ])
-    // The compound would leave for a lazy chunk and the class beside it stay: their `s2` rules
-    // would then resolve by which sheet the document parsed first.
-    const { chunks } = splitStaticCss(css, session, new Map([['_cmpnd01', 'route.js']]), together)
-    expect(chunks.size).toBe(0)
+    // The compound leaves for a lazy chunk and the class beside it stays: were its `s2` rule to leave
+    // too, theirs would resolve by which sheet the document parsed first.
+    const plan = planOf([['_cmpnd01', 'route.js']], { together: ['_cmpnd01 _other00'] })
+    const { css: entry, chunks } = splitStaticCss(css, holding('_cmpnd01', '_other00'), plan)
+    expect(chunks.get('route.js')).toContain('._cmpnd01{color:red}')
+    expect(chunks.get('route.js')).not.toContain('margin')
+    expect(entry).toContain('@layer s2{._cmpnd01{margin:0}._other00{margin:4px}}')
   })
 
   test('moves a compound with all its rules where nothing beside it competes', () => {
-    const session = createStaticCompilationSession()
     const css = `@layer utilities{@layer s1,s2;@layer s1{._cmpnd01{color:red}}@layer s2{._cmpnd01{margin:0}}}${SENTINEL}`
-    const { css: entry, chunks } = splitStaticCss(css, session, new Map([['_cmpnd01', 'route.js']]))
+    const { css: entry, chunks } = splitStaticCss(css, holding('_cmpnd01'), planOf([['_cmpnd01', 'route.js']]))
     expect(entry).not.toContain('_cmpnd01')
     expect(chunks.get('route.js')).toContain('._cmpnd01{color:red}')
     expect(chunks.get('route.js')).toContain('._cmpnd01{margin:0}')

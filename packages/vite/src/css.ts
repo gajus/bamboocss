@@ -3,13 +3,18 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { AtomOrigin } from '@bamboocss/core'
 import { logger } from '@bamboocss/logger'
 import { esc, truncateList } from '@bamboocss/shared'
-import { bare } from './class-name'
 import type { Plugin, ViteDevServer } from 'vite'
 import { createCompilationHost, type CompilationBuilder, type CompilationHost } from './compilation-host'
 import type { CssSourceMap } from './css-output-module'
 import { extractedFileKey } from './fs-path'
 import { createRetryableLazy, loadConfigModule, loadCssOutputModule } from './lazy-modules'
-import { emittedSheetFor, remainingEnvironments, type StaticCompilationSession } from './static-session'
+import { planSplit, type OutputChunkShape } from './split-plan'
+import {
+  browserSheetFor,
+  emittedSheetFor,
+  remainingEnvironments,
+  type StaticCompilationSession,
+} from './static-session'
 import { type UnimportedStylesheetWatch, watchUnimportedStylesheet } from './unimported-stylesheet'
 
 /**
@@ -157,15 +162,10 @@ type OutputContext = {
   getFileName?: (referenceId: string) => string
 }
 
-/** The chunk shape the split reads: which modules it holds, and what it imports. */
-interface OutputChunkShape {
-  type: 'chunk'
-  fileName: string
-  name: string
-  isEntry: boolean
-  imports: string[]
-  modules: Record<string, unknown>
-  viteMetadata?: { importedCss?: Set<string> }
+/** What renders the pages of a run that builds `environments` and no other. @see StaticCompilationSession.renderedBy */
+const renderedByOf = (environments: ReadonlyArray<{ consumer?: string; build?: { ssrManifest?: unknown } }>) => {
+  if (environments.some((each) => each.build?.ssrManifest)) return undefined
+  return environments.some((each) => each.consumer === 'server') ? 'server' : 'browser'
 }
 
 /**
@@ -195,189 +195,6 @@ const removedExports = (context: OutputContext, bundle: object) => {
     // An empty list on a nonempty module may just be missing metadata.
     return info.removedExports?.includes(binding) ?? info.renderedExports.length > 0
   }
-}
-
-/**
- * The chunks whose atoms stay in the entry sheet whatever else uses them: those every page fetching
- * that sheet fetches up front anyway, and those whose own sheet could be linked ahead of it.
- *
- * Up front is an entry's static import closure, and the pages that count are the entries reaching
- * a chunk that carries the entry sheet. An app with one entry splits only what it imports lazily.
- * One with an entry per page — an MPA, or Vike, which makes every page one — also splits what only
- * some pages import. Counting what any entry imports, as this once did, left every page-level
- * chunk's atoms in the one sheet every page downloads.
- *
- * A chunk an entry imports has its sheet after the entry sheet only where it imports the chunk
- * carrying that sheet: Vite's HTML plugin, its preload helper and Vike link a chunk's imports'
- * sheets before its own. One that does not stays, since an atom held back for a class passed in at
- * runtime relies on the entry sheet coming first (`chunkOwnership`).
- *
- * On a server, and where no chunk is known to carry the sheet, what any entry imports still counts.
- * Which sheets a server page links is its framework's call: Vike links a server page's sheet in the
- * client's page too where the hash in its name is none of theirs, so splitting a server's page
- * chunks would hand each page a second copy of its atoms.
- */
-const loadedUpFront = (chunks: readonly OutputChunkShape[], sheets: ReadonlySet<string>, browser: boolean) => {
-  const byFileName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]))
-  /** A chunk and everything it imports statically, which the browser loads before running it. */
-  const closureOf = (fileName: string) => {
-    const closure = new Set<string>()
-    const pending = [fileName]
-    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-      if (closure.has(next)) continue
-      closure.add(next)
-      for (const imported of byFileName.get(next)?.imports ?? []) pending.push(imported)
-    }
-    return closure
-  }
-  const entries = chunks.filter((chunk) => chunk.isEntry).map((chunk) => closureOf(chunk.fileName))
-  const anyEntry = new Set(entries.flatMap((closure) => [...closure]))
-  const carriers = browser
-    ? chunks
-        .filter((chunk) => [...(chunk.viteMetadata?.importedCss ?? [])].some((file) => sheets.has(file)))
-        .map((chunk) => chunk.fileName)
-    : []
-  const loading = entries.filter((closure) => carriers.some((carrier) => closure.has(carrier)))
-  if (!loading.length) return anyEntry
-
-  /** How many of the entries loading the sheet import each chunk. */
-  const loadedBy = new Map<string, number>()
-  for (const closure of loading) {
-    for (const fileName of closure) loadedBy.set(fileName, (loadedBy.get(fileName) ?? 0) + 1)
-  }
-  const importers = new Map<string, string[]>()
-  for (const chunk of chunks) {
-    for (const imported of chunk.imports) {
-      const named = importers.get(imported)
-      if (named) named.push(chunk.fileName)
-      else importers.set(imported, [chunk.fileName])
-    }
-  }
-  /** The carriers and everything importing one, however indirectly. */
-  const afterSheet = new Set<string>()
-  const pending = [...carriers]
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (afterSheet.has(next)) continue
-    afterSheet.add(next)
-    pending.push(...(importers.get(next) ?? []))
-  }
-
-  const eager = new Set(carriers)
-  for (const fileName of anyEntry) {
-    if (loadedBy.get(fileName) === loading.length || !afterSheet.has(fileName)) eager.add(fileName)
-  }
-  return eager
-}
-
-/**
- * Which chunk each atom exclusive to one belongs to, for a sheet of that chunk's own.
- *
- * An atom belongs to a chunk when every module that emits it is in that chunk, and the chunk is
- * not one whose atoms stay in the entry sheet (`loadedUpFront`). An atom two chunks share, or one
- * no compiled module emits — `staticCss` — has no owner and stays where every route finds it.
- *
- * Nor has an atom a `cx()` joins with a class passed in at runtime, as `cx(css({ … }), className)`
- * does. What it competes with is decided at runtime, so co-occurrence cannot say, and two lazy
- * sheets reach the document in the order their chunks first loaded, which is the order the visitor
- * opened routes in. In the entry sheet it comes before every chunk sheet, so a class passed in from
- * any chunk is after it whichever route came first.
- */
-const chunkOwnership = (
-  bundle: object,
-  environment: string,
-  session: StaticCompilationSession,
-  /** The generated sheets' names, and whether a browser loads this output. */
-  { sheets, browser }: { sheets: ReadonlySet<string>; browser: boolean },
-) => {
-  const classNamesOf = session.classNamesOf
-  const joinedClassNamesOf = session.joinedClassNamesOf
-  const joinGroupsOf = session.joinGroupsOf
-  const ownership = new Map<string, string>()
-  /**
-   * Which atoms were emitted onto one element together.
-   *
-   * Collected on the same walk that decides ownership, from the same class strings, because
-   * the split has to know which pairs can compete before it may move either of them. Only
-   * strings naming more than one class say anything.
-   *
-   * A `cx()` the compiler leaves as a runtime join of its own calls puts atoms of several class
-   * strings on one element, and its module records them as a group, which says the same.
-   */
-  const coOccurrences = new Map<string, Set<string>>()
-  if (!classNamesOf) return { ownership, coOccurrences }
-  const none: ReadonlySet<string> = new Set()
-  /** The escape-free atoms of each compound, by its name. */
-  const ownAtoms = new Map<string, ReadonlySet<string>>()
-  const atomsOf = (className: string) => {
-    let atoms = ownAtoms.get(className)
-    if (atoms === undefined) {
-      const named = session.compoundAtoms.get(className)
-      atoms = named ? new Set(named.map(bare)) : none
-      ownAtoms.set(className, atoms)
-    }
-    return atoms
-  }
-  /**
-   * Any two of these can reach one element, so they can compete in the cascade, but for a compound
-   * and an atom of its own: the compound is named in that atom's rules, so the two set the same
-   * declarations wherever either applies. Noted, a compound naming an atom another chunk uses stayed
-   * in the entry sheet with it, and that is nearly every compound.
-   */
-  const noteTogether = (together: readonly string[]) => {
-    if (together.length < 2) return
-    for (const className of together) {
-      const own = atomsOf(className)
-      let neighbours: Set<string> | undefined
-      for (const neighbour of together) {
-        if (neighbour === className || own.has(neighbour) || atomsOf(neighbour).has(className)) continue
-        neighbours ??= coOccurrences.get(className) ?? new Set<string>()
-        neighbours.add(neighbour)
-      }
-      if (neighbours) coOccurrences.set(className, neighbours)
-    }
-  }
-
-  const chunks = Object.values(bundle as Record<string, { type: string }>).filter(
-    (output): output is OutputChunkShape => output.type === 'chunk',
-  )
-  const eager = loadedUpFront(chunks, sheets, browser)
-
-  // `null` marks an atom seen from more than one chunk, or from one whose atoms stay.
-  const owners = new Map<string, string | null>()
-  /** Atoms a `cx()` in this output joins with a class passed in at runtime. */
-  const joined = new Set<string>()
-  for (const chunk of chunks) {
-    const owner = eager.has(chunk.fileName) ? null : chunk.fileName
-    for (const moduleId of Object.keys(chunk.modules)) {
-      for (const classNames of classNamesOf(environment, moduleId) ?? []) {
-        const together: string[] = []
-        for (const token of classNames.split(' ')) {
-          if (!token) continue
-          // A compound, and the atoms a runtime \`cx\` writes back for it where it overrides one: the
-          // module writing it owns them all.
-          for (const className of [bare(token), ...(session.compoundAtoms.get(token) ?? []).map(bare)]) {
-            together.push(className)
-            const previous = owners.get(className)
-            if (previous === undefined) owners.set(className, owner)
-            else if (previous !== owner) owners.set(className, null)
-          }
-        }
-        noteTogether(together)
-      }
-      for (const group of joinGroupsOf?.(environment, moduleId) ?? []) {
-        noteTogether(group.split(' ').flatMap((token) => (token ? [bare(token)] : [])))
-      }
-      for (const className of joinedClassNamesOf?.(environment, moduleId) ?? []) joined.add(bare(className))
-    }
-  }
-  for (const className of joined) owners.set(className, null)
-  for (const [className, owner] of owners) if (owner !== null) ownership.set(className, owner)
-  logger.debug(
-    'vite',
-    `Split: ${chunks.length} chunk(s), ${eager.size} keeping their atoms, ${owners.size} atom(s) seen, ` +
-      `${ownership.size} owned by a chunk, ${joined.size} joined with a class passed in at runtime.`,
-  )
-  return { ownership, coOccurrences }
 }
 
 /**
@@ -432,7 +249,7 @@ const pruneEmittedSheets = async (
   // Load the complete parser/remapping closure before opening the output projection. A
   // rejected chunk load therefore publishes no partial reachability or prune state, and the
   // process-wide retryable loader lets a later rebuild recover.
-  const { adoptEmittedSheet, containsGeneratedCssAsset, generatedSheetNames, optimizeStaticCssAssets } =
+  const { adoptEmittedSheet, containsGeneratedCssAsset, generatedSheets, optimizeStaticCssAssets } =
     await loadCssOutputModule()
   let handledNames = session.prunedSheetNames.get(outputOptions)
   if (!handledNames) {
@@ -452,6 +269,15 @@ const pruneEmittedSheets = async (
   const browser = consumer === undefined ? !build?.ssr : consumer === 'client'
 
   const environmentName = context.environment?.name ?? 'default'
+  const chunks = Object.values(bundle as Record<string, { type: string }>).filter(
+    (output): output is OutputChunkShape => output.type === 'chunk',
+  )
+  // Of every environment, whether or not it carries a sheet: what a server's holds and a client's
+  // does not is on pages no chunk of the client's brings the rules to. @see WrittenBeyond
+  if (early) {
+    const held = new Set(chunks.flatMap(({ modules }) => Object.keys(modules ?? {})))
+    session.bundledModules.set(environmentName, { held, withSheet: new Set() })
+  }
   // A sheet the late pass still finds there was emitted after that deletion, and is written: an
   // SSR build's with `cssCodeSplit` off, before Vite 7.1.10. Such an environment writes it again
   // on a rebuild, which the guard in `buildEnd` has to know before this hook runs.
@@ -475,8 +301,6 @@ const pruneEmittedSheets = async (
   )
   try {
     const outputDir = outputOptions.dir ?? (outputOptions.file ? dirname(outputOptions.file) : undefined)
-    // Never a discarded copy, which is named after the sheet an environment writes instead.
-    const deferred = pruneCss && isWrite === true && outputDir !== undefined && pending.length > 0 && !discarded
     const remaining = truncateList(pending, { unit: 'environment', separator: ', ' })
     const sourcemap = context.environment?.config?.build?.sourcemap ?? session.sourcemap
 
@@ -501,9 +325,33 @@ const pruneEmittedSheets = async (
       (context.environment?.config?.plugins ?? []).some(
         (plugin) => plugin.name === 'rsc' || plugin.name.startsWith('rsc:'),
       )
+    // A server that writes its assets writes its own copy of the sheet a browser's environment did.
+    // Whole, it held the rules that one's split moved, under a name of its own, and Vike links a sheet
+    // of a page's server code beside the client's unless the two names end alike: every page loaded
+    // its rules twice. Those pages have the client's sheet and the sheets of the chunks they import,
+    // which are what its rules were placed for, so the copy takes that sheet's name and bytes, as a
+    // discarded one does. Not in the server components' environment, where a page links no others, and
+    // not where the output has two of them, imported by URL as well, which would take one name.
+    const sources = generatedSheets(bundle as never)
+    const follows =
+      early &&
+      !browser &&
+      !discarded &&
+      !unlinkedChunkSheets &&
+      sources.size === 1 &&
+      [...sources.values()].every((source) => browserSheetFor(session, source))
+    const isCopy = discarded || follows
+    // Never a copy, which is named after the sheet an environment writes instead.
+    const deferred = pruneCss && isWrite === true && outputDir !== undefined && pending.length > 0 && !isCopy
+    // What renders the pages. In a run of several environments, only where the project's styles say
+    // what the others put beside this one's, and the sheet is written once they are built or pruned
+    // again then, which one held in memory is not. @see planSplit
+    const alone = session.expectedEnvironments?.size === 1
+    const renderedBy =
+      alone || (session.projectStyles && (!pending.length || deferred)) ? session.renderedBy : undefined
     const split =
       splitCss &&
-      !discarded &&
+      !isCopy &&
       !unlinkedChunkSheets &&
       session.splitCss &&
       pruneCss &&
@@ -511,10 +359,12 @@ const pruneEmittedSheets = async (
       context.emitFile &&
       context.getFileName
         ? {
-            ...chunkOwnership(bundle, environmentName, session, {
-              sheets: generatedSheetNames(bundle as never),
+            plan: planSplit(chunks, environmentName, session, {
+              sheets: new Set(sources.keys()),
               browser,
+              renderedBy,
             }),
+            toCome: pending.length && renderedBy ? session.projectStyles?.classes : undefined,
             emit: (chunkFileName: string, css: string) => {
               const chunk = (bundle as Record<string, OutputChunkShape | undefined>)[chunkFileName]
               const referenceId = context.emitFile!({
@@ -542,7 +392,7 @@ const pruneEmittedSheets = async (
     }
 
     // What the loss history held before this prune, for one whose losses do not count.
-    const before = discarded ? new Set(session.prunedClasses) : undefined
+    const before = isCopy ? new Set(session.prunedClasses) : undefined
     const { sheets, results } = optimizeStaticCssAssets(bundle as never, session, {
       environment: environmentName,
       prune: pruneCss,
@@ -560,7 +410,7 @@ const pruneEmittedSheets = async (
       }
     }
 
-    // A discarded copy is what a server's markup links, by its name, so it takes the name of the
+    // A copy is what a server's markup links, by its name, so a discarded one takes the name of the
     // sheet written under the same original name, or, when none has been yet, is moved to it once
     // one is (`commitWrittenSheets`, as the output is written). Pruned all the same, for the check
     // that every live class has a rule.
@@ -572,7 +422,11 @@ const pruneEmittedSheets = async (
       const named = session.pendingSheets.get(environmentName) ?? []
       const replacing = [...session.replacingEnvironments].filter((name) => name !== environmentName)
       for (const result of results) {
-        const emitted = discarded ? emittedSheetFor(session, result.original) : undefined
+        const emitted = discarded
+          ? emittedSheetFor(session, result.original)
+          : follows
+            ? browserSheetFor(session, result.source)
+            : undefined
         if (emitted) {
           adoptEmittedSheet(bundle as never, result.asset, emitted, session, sourcemap)
           handledNames.add(emitted.fileName)
@@ -582,15 +436,16 @@ const pruneEmittedSheets = async (
         named.push({
           environment: environmentName,
           browser,
-          discarded,
-          original: result.original,
+          copy: isCopy,
+          original: emitted?.original ?? result.original,
           fileName: result.asset.fileName,
           source: emitted?.source ?? result.optimized,
           dir,
           extracted: result.source,
           moved: result.moved,
+          placedFor: split && renderedBy,
           sourcemap,
-          awaiting: new Set(discarded || dir === undefined ? [] : replacing),
+          awaiting: new Set(isCopy || dir === undefined ? [] : replacing),
         })
       }
       session.pendingSheets.set(environmentName, named)
@@ -1108,6 +963,7 @@ export const bamboocssCss = (options: BambooCssPluginOptions): Plugin => {
       // ours to rely on. This is known before any of that runs.
       if (config.builder && config.environments) {
         session.expectedEnvironments = new Set(Object.keys(config.environments))
+        session.renderedBy = renderedByOf(Object.values(config.environments))
       }
     },
 
@@ -1120,6 +976,7 @@ export const bamboocssCss = (options: BambooCssPluginOptions): Plugin => {
       order: 'pre',
       async handler(builder) {
         session.expectedEnvironments = new Set(Object.keys(builder.environments))
+        session.renderedBy = renderedByOf(Object.values(builder.environments).map((each) => each.config))
       },
     },
 

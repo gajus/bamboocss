@@ -10,7 +10,7 @@ import { asError, bamboocssCss, bamboocssCssEarly, VIRTUAL_CSS_ID } from '../src
 import { optimizeStaticCssAssets } from '../src/css-output-module'
 import { createCompilationHost } from '../src/compilation-host'
 import { createLazyCssOutputModule } from '../src/lazy-modules'
-import { createStaticCompilationSession } from '../src/static-session'
+import { createStaticCompilationSession, type EmittedSheet, type StaticCompilationSession } from '../src/static-session'
 
 /**
  * The css plugin is the integration: without it nothing emits a stylesheet and every class
@@ -1040,7 +1040,7 @@ describe("a server's discarded copy of the sheet", () => {
     expect(session.deferredSheets).toEqual([])
     // Named, and nothing more until the output is written: a rejected output names nothing.
     expect(session.pendingSheets.get('ssr')).toMatchObject([
-      { discarded: true, original: 'a.css', fileName: 'a.b-written.css' },
+      { copy: true, original: 'a.css', fileName: 'a.b-written.css' },
     ])
     expect(session.sheetAliases.size).toBe(0)
   })
@@ -1126,7 +1126,7 @@ describe('a server environment that writes the sheet', () => {
   test('records what the split moved, and where to', async () => {
     const session = sessionOf()
     await run(['astro:build'], session)
-    expect(session.splitClasses?.get('h_[345.6789px]')).toEqual({ environment: 'ssr', chunk: 'lazy.js' })
+    expect(session.splitClasses?.get('h_[345.6789px]')).toEqual({ environment: 'ssr', chunks: ['lazy.js'] })
 
     // Forgotten once that environment passes again without moving it.
     await run(['rsc'], session)
@@ -1139,6 +1139,102 @@ describe('a server environment that writes the sheet', () => {
     expect(emitFile, 'no chunk sheet').not.toHaveBeenCalled()
     expect(lazy.viteMetadata?.importedCss.size).toBe(0)
     expect(entrySheet, "the lazy chunk's atom stays where every page links it").toContain('345.6789px')
+  })
+
+  /**
+   * Vike links the sheets of a page's server code beside the client's unless a server's is one of
+   * them by its hash. Whole, the server's copy never was once the client's was split, so each page
+   * loaded every rule twice.
+   */
+  describe("whose pages have a browser environment's sheet", () => {
+    const written = {
+      environment: 'client',
+      browser: true,
+      original: 'b.css',
+      fileName: 'b.b-written.css',
+      source: '/* written */:root{--made-with-bamboo:🌱}',
+      dir: '/out/client',
+      extracted: sheet,
+      placedFor: 'server',
+      lost: new Set<string>(),
+    } satisfies EmittedSheet
+    const beside = async (
+      sheets: EmittedSheet[],
+      { plugins = ['vite:css'], pruneCss = true, prepare = (_: StaticCompilationSession, _bundle: object) => {} } = {},
+    ) => {
+      const session = sessionOf()
+      session.prunableClasses.add(esc('w_[3.1px]'))
+      session.emittedSheets.set('client', sheets)
+      const bundle: Record<string, { type: string; fileName?: string; source?: string; code?: string }> = bundleOf()
+      prepare(session, bundle)
+      const emitFile = vi.fn(() => 'assets/lazy.css')
+      await hookOf(bamboocssCssEarly({ session, pruneCss }).generateBundle)!.call(
+        { environment: writing(plugins), emitFile, getFileName: (reference: string) => reference } as never,
+        { dir: '/out/server' } as never,
+        bundle as never,
+        true as never,
+      )
+      return { session, bundle, emitFile, pending: session.pendingSheets.get('ssr') ?? [] }
+    }
+
+    test('takes the name and bytes of that sheet, unsplit, and nothing it lost counts', async () => {
+      const { session, bundle, emitFile, pending } = await beside([written])
+
+      const copy = Object.values(bundle).find((output) => output.type === 'asset')!
+      expect(copy).toMatchObject({ fileName: 'b.b-written.css', source: written.source })
+      expect(bundle['entry.js']!.code).toContain('/b.b-written.css')
+      expect(emitFile).not.toHaveBeenCalled()
+      // Under the browser's original name, by which its links move with that sheet.
+      expect(pending).toMatchObject([{ copy: true, original: 'b.css', fileName: 'b.b-written.css' }])
+      expect([...session.prunedClasses]).toEqual([])
+      expect(session.deferredSheets).toEqual([])
+    })
+
+    test('takes the last such sheet, and one short of a used rule only while it is still to be finalized', async () => {
+      const short = { ...written, lost: new Set(['h_[345.6789px]']) }
+      const nameOf = async (...args: Parameters<typeof beside>) => (await beside(...args)).pending[0]!.fileName
+
+      expect(await nameOf([written, { ...written, fileName: 'b.b-later.css' }])).toBe('b.b-later.css')
+      expect(await nameOf([short])).toMatch(/^a\.b-/)
+      const held = { environment: 'client', dir: short.dir, originalFileName: 'b.css', fileName: short.fileName }
+      const prepare = (session: StaticCompilationSession) => {
+        // One environment more to come, or the run would be finalized here, before the copy is named.
+        session.expectedEnvironments = new Set(['client', 'ssr', 'edge'])
+        session.deferredSheets.push({ ...held, source: sheet, provisional: short.source, sourcemap: false })
+      }
+      expect(await nameOf([short], { prepare })).toBe('b.b-written.css')
+      // A class nothing uses any more is no loss.
+      expect(await nameOf([{ ...written, lost: new Set(['w_[3.1px]']) }])).toBe('b.b-written.css')
+    })
+
+    test.each<[string, EmittedSheet[], Parameters<typeof beside>[1]?]>([
+      ['none was written', []],
+      ['it was extracted from other source', [{ ...written, extracted: `${sheet}\n` }]],
+      ['only browsers render its pages', [{ ...written, placedFor: 'browser' }]],
+      ['nothing said what renders its pages', [{ ...written, placedFor: undefined }]],
+      ["it is another server's", [{ ...written, browser: false }]],
+      ['it is held in memory', [{ ...written, dir: undefined }]],
+      ['a page links no other sheet, under @vitejs/plugin-rsc', [written], { plugins: ['rsc'] }],
+      ['nothing is pruned', [written], { pruneCss: false }],
+      [
+        'the output has two copies, which would take one name',
+        [written],
+        {
+          prepare: (_, bundle) =>
+            void Object.assign(bundle, { 'c.css': { type: 'asset', fileName: 'c.css', names: [], source: sheet } }),
+        },
+      ],
+    ])('keeps a name and bytes of its own where %s', async (_, sheets, options) => {
+      const { bundle, pending } = await beside(sheets, options)
+
+      const copies = Object.values(bundle).filter((output) => output.type === 'asset')
+      expect(copies.length).toBeGreaterThan(0)
+      for (const copy of copies) {
+        expect(copy.fileName).toMatch(/^[ac]\./)
+        expect(copy.source).not.toBe(written.source)
+      }
+      for (const sheet of pending) expect(sheet.copy).toBe(false)
+    })
   })
 })
 

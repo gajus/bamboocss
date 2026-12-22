@@ -12,7 +12,7 @@ import type { StaticCompilationSession } from './static-session'
 const SENTINEL = '--made-with-bamboo'
 
 /** A class token of a selector, escapes and all, for a quick look before parsing it. */
-const CLASS_TOKEN = /\.((?:\\.|[\w-]|\P{ASCII})+)/gu
+export const CLASS_TOKEN = /\.((?:\\.|[\w-]|\P{ASCII})+)/gu
 
 /** What stands for a class in a selector while it is parsed, for the text to replace it once written. */
 const SLOT = '__bamboo_compound_slot__'
@@ -39,7 +39,7 @@ const separatorOf = (rule: postcss.Rule, selectors: readonly string[]) => {
  * Pseudo-classes matching the element they are written on: what the last compound of their argument
  * names is on it too.
  */
-const SAME_ELEMENT = new Set([':is', ':where', ':not', ':matches', ':-webkit-any', ':-moz-any'])
+export const SAME_ELEMENT = new Set([':is', ':where', ':not', ':matches', ':-webkit-any', ':-moz-any'])
 
 /**
  * Pseudo-classes that can match an element because what they name does not, so that one naming a
@@ -101,7 +101,7 @@ const elementOf = (node: selectorParser.Node, ids: Map<selectorParser.Container,
 }
 
 /** How the selector's match depends on `node`. @see Slot */
-const standingOf = (node: selectorParser.Node): Pick<Slot, 'monotone' | 'required'> => {
+export const standingOf = (node: selectorParser.Node): Pick<Slot, 'monotone' | 'required'> => {
   let required = true
   for (let parent = node.parent; parent; parent = parent.parent) {
     if (!selectorParser.isPseudo(parent)) continue
@@ -188,7 +188,8 @@ const aliasCompoundClasses = (
   root: postcss.Root,
   session: StaticCompilationSession,
   used: ReadonlySet<string>,
-  unwritten?: (rule: postcss.Rule, atom: string) => boolean,
+  unwritten: ((rule: postcss.Rule, atom: string) => boolean) | undefined,
+  lost: Set<string>,
 ) => {
   const found = new Map<string, Set<string>>()
   const given = new Set<string>()
@@ -292,7 +293,7 @@ const aliasCompoundClasses = (
       let known = carried.get(atom)
       if (known === undefined) {
         known = !unwritten?.(rule, atom)
-        if (!known) session.prunedClasses.add(atom)
+        if (!known) lost.add(atom)
         carried.set(atom, known)
       }
       return known
@@ -553,7 +554,7 @@ const atomSettings = new WeakMap<StaticCompilationSession, Map<string, Set<strin
 const contexts = new WeakMap<postcss.Container | postcss.Document, string>()
 
 /** The at-rules a container stands in and is, outermost first, `\0@media (…)` for each. */
-const contextOf = (container: postcss.Container | postcss.Document | undefined): string => {
+export const contextOf = (container: postcss.Container | postcss.Document | undefined): string => {
   if (container?.type !== 'atrule') return ''
   let context = contexts.get(container)
   if (context === undefined) {
@@ -612,6 +613,30 @@ interface Behind {
 
 /** The merge key an atom's name holds, by which the runtime `cx` keeps one class of two: its name up to the colon. */
 const mergeKeyOf = (atom: string) => atom.slice(0, atom.indexOf(':'))
+
+/**
+ * The merge key behind what a class sets, of `session`'s classes: an atom's own, and for a compound,
+ * that of its atoms setting the property under the condition, where one key is behind them all.
+ * `undefined` where none is known, as for a class written by hand. `template` is the selector with
+ * the class written `&`, and `context` the at-rules around it, as `atomSettings` has them.
+ */
+export const mergeKeyBehind = (session: StaticCompilationSession) => {
+  const settings = atomSettings.get(session)
+  const atomsOf = new Map([...session.compoundAtoms].map(([name, atoms]) => [bare(name), atoms.map(bare)]))
+  return (className: string, property: string, template: string, context: string) => {
+    const atoms = atomsOf.get(className)
+    if (!atoms) return className.includes(':') ? mergeKeyOf(className) : undefined
+    const setters = settings?.get(`${property}\0${template}${context}`)
+    let key: string | undefined
+    for (const atom of atoms) {
+      if (!setters?.has(atom)) continue
+      const its = mergeKeyOf(atom)
+      if (key !== undefined && its !== key) return undefined
+      key = its
+    }
+    return key
+  }
+}
 
 /** Numbers a merge key no other rule's equals. @see mergeKeysOf */
 let unknownKeys = 0
@@ -1138,29 +1163,21 @@ const warnPastSheetLimit = (
 }
 
 /**
- * Remove source-graph atoms no transformed module can emit.
- *
- * `prunableClasses` contains only atoms extracted from the source graph. Explicit `staticCss`
- * additions are absent and survive as a safelist; graph atoms are governed by the transformed
- * module reachability set, regardless of whether they originated in `css()` or a recipe.
+ * Give each compound of `giving` the rules of its atoms, and take out those of each atom `used` does
+ * not hold, noted in `lost`. Returns what the first did, and every class a rule of the utilities names
+ * after the second.
  */
-export const pruneStaticCss = (
-  css: string,
+const keepReachable = (
+  root: postcss.Root,
   session: StaticCompilationSession,
   {
-    environment,
+    used,
+    giving = used,
     prune = true,
-    requiredClasses,
-  }: { environment?: string; prune?: boolean; requiredClasses?: ReadonlySet<string> } = {},
-): string => {
-  if (!css.includes(SENTINEL)) return css
-
-  const root = postcss.parse(css)
-  const sublayers = readUtilityLayers(root, session.utilityLayer)
-  // Canonicalised once. Both sets are built elsewhere in selector form; the sheet may spell a
-  // class either way, so every comparison below is on the escape-free name.
+    lost,
+  }: { used: ReadonlySet<string>; giving?: ReadonlySet<string>; prune?: boolean; lost: Set<string> },
+) => {
   const prunable = new Set([...session.prunableClasses].map(bare))
-  const used = new Set([...session.usedClasses].map(bare))
   const isUtilityRule = (rule: postcss.Rule) => {
     let parent = rule.parent as postcss.Node | undefined
     while (parent) {
@@ -1173,25 +1190,14 @@ export const pruneStaticCss = (
     return false
   }
 
-  // What each atom sets, read before compounds are written beside the atoms and the atoms pruned.
-  if (prune && session.compoundAtoms.size) readAtomSettings(root, session)
-  // Before pruning, which takes out an atom nothing names but a compound. Every compound the sheet
-  // is required to give rules, too: the projection of what is used and the classes required can be
-  // read off different environments' states.
-  const giving = new Set(used)
-  for (const className of requiredClasses ?? []) if (session.compoundAtoms.has(className)) giving.add(className)
   // An atom no element carries, by the test a selector naming it alone is pruned by below.
   const aliased = aliasCompoundClasses(
     root,
     session,
     giving,
     prune ? (rule, atom) => isUtilityRule(rule) && prunable.has(atom) && !used.has(atom) : undefined,
+    lost,
   )
-  // So a later environment can tell a compound this sheet gives no rules. @see compoundLostIn
-  if (session.compoundClasses) {
-    session.prunedClasses.add(COMPOUND_LEDGER)
-    for (const name of aliased.found.keys()) session.prunedClasses.add(aliasedCompoundMark(name))
-  }
   // Account for the selectors that survive while we have their parsed classes. The
   // required-class check below must never see a class solely from a removed selector.
   const present = new Set<string>()
@@ -1241,7 +1247,7 @@ export const pruneStaticCss = (
           // Recorded so a *later* build environment can tell that a class it has just
           // compiled was already pruned out of a stylesheet that has been finalized. See
           // the guard in `plugin.ts`; this pass cannot know about environments at all.
-          session.prunedClasses.add(className)
+          lost.add(className)
         })
       }).processSync(rule.selector)
     } catch {
@@ -1267,6 +1273,60 @@ export const pruneStaticCss = (
       rule.remove()
       removed = true
     })
+  }
+  return { aliased, present }
+}
+
+/**
+ * The rules a sheet would have if `classNames` were used beside what is, to read and never to write:
+ * nothing is recorded as lost, and no rule merged.
+ */
+export const reachableRules = (css: string, session: StaticCompilationSession, classNames: Iterable<string>) => {
+  const root = postcss.parse(css)
+  readUtilityLayers(root, session.utilityLayer)
+  // Of compounds the sheet itself was pruned without, too.
+  if (session.compoundAtoms.size) readAtomSettings(root, session)
+  const used = new Set([...session.usedClasses, ...classNames].map(bare))
+  keepReachable(root, session, { used, lost: new Set() })
+  return root
+}
+
+/**
+ * Remove source-graph atoms no transformed module can emit.
+ *
+ * `prunableClasses` contains only atoms extracted from the source graph. Explicit `staticCss`
+ * additions are absent and survive as a safelist; graph atoms are governed by the transformed
+ * module reachability set, regardless of whether they originated in `css()` or a recipe.
+ */
+export const pruneStaticCss = (
+  css: string,
+  session: StaticCompilationSession,
+  {
+    environment,
+    prune = true,
+    requiredClasses,
+  }: { environment?: string; prune?: boolean; requiredClasses?: ReadonlySet<string> } = {},
+): string => {
+  if (!css.includes(SENTINEL)) return css
+
+  const root = postcss.parse(css)
+  const sublayers = readUtilityLayers(root, session.utilityLayer)
+  // Canonicalised once. Both sets are built elsewhere in selector form; the sheet may spell a
+  // class either way, so every comparison below is on the escape-free name.
+  const prunable = new Set([...session.prunableClasses].map(bare))
+  const used = new Set([...session.usedClasses].map(bare))
+  // What each atom sets, read before compounds are written beside the atoms and the atoms pruned.
+  if (prune && session.compoundAtoms.size) readAtomSettings(root, session)
+  // Before pruning, which takes out an atom nothing names but a compound. Every compound the sheet
+  // is required to give rules, too: the projection of what is used and the classes required can be
+  // read off different environments' states.
+  const giving = new Set(used)
+  for (const className of requiredClasses ?? []) if (session.compoundAtoms.has(className)) giving.add(className)
+  const { aliased, present } = keepReachable(root, session, { used, giving, prune, lost: session.prunedClasses })
+  // So a later environment can tell a compound this sheet gives no rules. @see compoundLostIn
+  if (session.compoundClasses) {
+    session.prunedClasses.add(COMPOUND_LEDGER)
+    for (const name of aliased.found.keys()) session.prunedClasses.add(aliasedCompoundMark(name))
   }
 
   // Every compiler-owned atom named by the projected live outputs must still have a rule.
@@ -1351,8 +1411,11 @@ export const pruneStaticCss = (
       return (
         `  ${className}\n      (${extracted}; no rule in the sheet` +
         (split
-          ? `; moved into the sheet of chunk ${JSON.stringify(split.chunk)} when the ` +
-            `${JSON.stringify(split.environment)} environment split its stylesheet`
+          ? `; moved into the sheet${split.chunks.length === 1 ? ' of chunk' : 's of chunks'} ` +
+            `${truncateList(
+              split.chunks.map((chunk) => JSON.stringify(chunk)),
+              { unit: 'chunk', separator: ', ' },
+            )} when the ${JSON.stringify(split.environment)} environment split its stylesheet`
           : '') +
         (near.length ? `; a rule exists under ${near.map((n) => JSON.stringify(n)).join(', ')}` : '') +
         `)`

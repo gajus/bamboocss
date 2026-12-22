@@ -1,15 +1,16 @@
 import { esc } from '@bamboocss/shared'
 import { describe, expect, test } from 'vitest'
 import { splitStaticCss } from '../src/css-output-module'
-import { createStaticCompilationSession } from '../src/static-session'
+import { withoutMoved } from '../src/split-static-css'
+import { movedClasses, planOf, sessionHolding } from './split-fixture'
 
 /**
  * The per-route split, on a sheet small enough to check by eye.
  *
  * Precedence lives in the sublayers, so a rule can move to another sheet as long as it keeps
  * its at-rule chain — the utilities layer, its sublayer, any query — and the sheet it lands in
- * opens with the same order statement. What decides where a rule goes is the ownership map:
- * an atom exclusive to a lazily loaded chunk goes with that chunk, everything else stays.
+ * opens with the same order statement. What decides where a rule goes is the plan: the rules of a
+ * class some chunks need go into a sheet of each of them, and everything else stays.
  */
 const sheet =
   `@layer reset, base, tokens, utilities;` +
@@ -20,7 +21,10 @@ const sheet =
   `}` +
   `:root{--made-with-bamboo:🌱}`
 
-const ownership = new Map([
+const session = () =>
+  sessionHolding(['d_flex', 'shared_only', 'route-a_only', 'route-a_hover', 'shared_hover', 'md:route-b_only'])
+
+const ownership = planOf([
   ['route-a_only', 'assets/route-a.js'],
   ['route-a_hover', 'assets/route-a.js'],
   ['md:route-b_only', 'assets/route-b.js'],
@@ -28,7 +32,8 @@ const ownership = new Map([
 
 describe('splitting the sheet per chunk', () => {
   test('moves each owned rule under its at-rule chain, and keeps the rest', () => {
-    const { css, chunks, moved } = splitStaticCss(sheet, createStaticCompilationSession(), ownership)
+    const split = splitStaticCss(sheet, session(), ownership)
+    const { css, chunks } = split
 
     expect(css).not.toContain('route-a_only')
     expect(css).not.toContain('route-b_only')
@@ -36,7 +41,7 @@ describe('splitting the sheet per chunk', () => {
     expect(css, 'a shared atom stays').toContain('.shared_only{color:red}')
     expect(css, 'the shared member of a split rule stays').toContain('.shared_hover:hover{opacity:1}')
     expect(css, 'the shared atom under the query stays').toContain('@media (width>=48rem){.md\\:shared{color:gray}}')
-    expect(moved).toEqual(new Set(['route-a_only', 'route-a_hover', 'md:route-b_only']))
+    expect(movedClasses(split)).toEqual(new Set(['route-a_only', 'route-a_hover', 'md:route-b_only']))
 
     const a = chunks.get('assets/route-a.js')!
     expect(a).toContain('@layer utilities{')
@@ -53,11 +58,11 @@ describe('splitting the sheet per chunk', () => {
   })
 
   test('drops a wrapper the move emptied', () => {
-    const only = new Map([
+    const only = planOf([
       ['md:route-b_only', 'b'],
       ['md:shared', 'b'],
     ])
-    const { css } = splitStaticCss(sheet, createStaticCompilationSession(), only)
+    const { css } = splitStaticCss(sheet, session(), only)
 
     expect(css).not.toContain('@layer u1')
     expect(css).not.toContain('@media')
@@ -67,11 +72,11 @@ describe('splitting the sheet per chunk', () => {
     // LightningCSS, Vite 8's default minifier, keeps the order only as the order of the blocks.
     // Once `u1` has left the entry, nothing there would place it between `u0` and `u2`.
     const folded = sheet.replace('@layer u0,u1,u2;', '')
-    const only = new Map([
+    const only = planOf([
       ['md:route-b_only', 'b'],
       ['md:shared', 'b'],
     ])
-    const { css, chunks } = splitStaticCss(folded, createStaticCompilationSession(), only)
+    const { css, chunks } = splitStaticCss(folded, session(), only)
 
     expect(css).not.toContain('@layer u1{')
     expect(css, 'the entry still places the sublayer that left it').toContain('@layer utilities{@layer u0,u1,u2;')
@@ -81,50 +86,108 @@ describe('splitting the sheet per chunk', () => {
   test('opens a chunk sheet with the layers around the utilities, rebuilt where a minifier folded them', () => {
     // LightningCSS keeps a statement only for a layer with no block; the rest is the block order.
     const folded = sheet.replace('@layer reset, base, tokens, utilities;', '@layer reset;@layer base{a{color:inherit}}')
-    const { chunks } = splitStaticCss(folded, createStaticCompilationSession(), ownership)
+    const { chunks } = splitStaticCss(folded, session(), ownership)
 
     expect(chunks.get('assets/route-a.js')).toMatch(/^@layer reset,base,utilities;\s*@layer utilities\{/)
   })
 
   test('declares no layer order in a chunk sheet when the utilities are the only layer', () => {
     const alone = sheet.replace('@layer reset, base, tokens, utilities;', '')
-    const { chunks } = splitStaticCss(alone, createStaticCompilationSession(), ownership)
+    const { chunks } = splitStaticCss(alone, session(), ownership)
 
     expect(chunks.get('assets/route-a.js')).toMatch(/^@layer utilities\{/)
   })
 
   test('leaves the entry’s own layer order as it was', () => {
-    const { css } = splitStaticCss(sheet, createStaticCompilationSession(), ownership)
+    const { css } = splitStaticCss(sheet, session(), ownership)
 
     expect(css).toMatch(/^@layer reset, base, tokens, utilities;@layer utilities\{/)
     expect(css.match(/@layer reset/g)).toHaveLength(1)
   })
 
   test('keeps a statement that still carries the order, once', () => {
-    const { css } = splitStaticCss(sheet, createStaticCompilationSession(), ownership)
+    const { css } = splitStaticCss(sheet, session(), ownership)
 
     expect(css.match(/@layer u0,u1,u2;/g)).toHaveLength(1)
   })
 
   test('leaves a sheet with nothing to move byte-identical', () => {
-    const { css, chunks } = splitStaticCss(sheet, createStaticCompilationSession(), new Map())
+    const { css, chunks } = splitStaticCss(sheet, session(), planOf([]))
 
     expect(css).toBe(sheet)
     expect(chunks.size).toBe(0)
   })
 
-  test('leaves a compound selector alone, since no single atom owns it', () => {
-    const compound = `@layer utilities{@layer u0{.route-a_only.other{color:blue}}}` + `:root{--made-with-bamboo:🌱}`
-    const { css, chunks } = splitStaticCss(compound, createStaticCompilationSession(), ownership)
+  /** A class written by hand is part of the condition, as the `.dark` of `_dark` is, whichever side it is on. */
+  test('moves a selector with the one class of ours it names, and leaves one naming two', () => {
+    const named =
+      `@layer utilities{@layer u0{` +
+      `.route-a_only.open{color:blue}.dark .route-a_only{margin:0}` +
+      `.route-a_only.shared_only{padding:0}.route-a_only .route-a_hover{gap:0}` +
+      `}}:root{--made-with-bamboo:🌱}`
+    const { css, chunks } = splitStaticCss(named, session(), ownership)
 
-    expect(css).toContain('.route-a_only.other{color:blue}')
-    expect(chunks.size).toBe(0)
+    expect(chunks.get('assets/route-a.js')).toBe(
+      '@layer utilities{@layer u0;@layer u0{.route-a_only.open{color:blue}.dark .route-a_only{margin:0}}}',
+    )
+    expect(css, 'no one of the two owns it').toContain(
+      '@layer u0{.route-a_only.shared_only{padding:0}.route-a_only .route-a_hover{gap:0}}',
+    )
+  })
+
+  /** Such a rule applies where nothing carries the class, on pages whose chunks have no use for it. */
+  test('leaves a selector that matches where no element carries the class', () => {
+    const negated =
+      `@layer utilities{@layer u0{` +
+      `:not(.route-a_only)>a{color:blue}:is(.route-a_only,.open){margin:0}` +
+      `:is(.route-a_only):not(.open){padding:0}.route-a_only:not(.route-a_only *){gap:0}` +
+      `}}:root{--made-with-bamboo:🌱}`
+    const { css, chunks } = splitStaticCss(negated, session(), ownership)
+
+    expect(css).toContain('@layer u0{:not(.route-a_only)>a{color:blue}:is(.route-a_only,.open){margin:0}}')
+    // Each of these needs an element that carries it, whatever else it says.
+    expect(chunks.get('assets/route-a.js')).toContain(
+      '@layer u0{:is(.route-a_only):not(.open){padding:0}.route-a_only:not(.route-a_only *){gap:0}}',
+    )
+  })
+
+  test('copies a rule several chunks need into a sheet of each, and into no other', () => {
+    const split = splitStaticCss(
+      sheet,
+      session(),
+      planOf([
+        ['shared_only', ['assets/route-a.js', 'assets/route-b.js']],
+        ['shared_hover', ['assets/route-b.js', 'assets/route-c.js']],
+        ['route-a_only', 'assets/route-a.js'],
+      ]),
+    )
+
+    expect(split.css).not.toContain('shared_only')
+    expect(split.css).not.toContain('shared_hover')
+    expect(Object.fromEntries([...split.chunks].map(([chunk, css]) => [chunk, css.replace(/^.*?u2;/, '')]))).toEqual({
+      'assets/route-a.js': '@layer u0{.shared_only{color:red}.route-a_only{color:blue}}}',
+      'assets/route-b.js': '@layer u0{.shared_only{color:red}}@layer u2{.shared_hover:hover{opacity:1}}}',
+      'assets/route-c.js': '@layer u2{.shared_hover:hover{opacity:1}}}',
+    })
+    expect(split.css, 'the member of a rule that stayed').toContain('@layer u2{.route-a_hover:hover{opacity:1}}')
+  })
+
+  /** What a prune of the sheet from its source again, once more environments are built, has to come to. */
+  test('takes the rules it moved out of a sheet written again, and leaves what that one has more of', () => {
+    const split = splitStaticCss(sheet, session(), ownership)
+
+    expect(withoutMoved(sheet, session(), split.moved)).toBe(split.css)
+    const grown = sheet.replace('.shared_only{color:red}', '.shared_only{color:red}.later_only{color:gold}')
+    expect(withoutMoved(grown, session(), split.moved)).toBe(
+      split.css.replace('.shared_only{color:red}', '.shared_only{color:red}.later_only{color:gold}'),
+    )
+    expect(withoutMoved(sheet, session(), new Map())).toBe(sheet)
   })
 
   test('reads the escaped spelling of a class', () => {
     const escaped =
       `@layer utilities{@layer u0{.${esc('md:route-b_only')}{color:green}}}` + `:root{--made-with-bamboo:🌱}`
-    const { chunks } = splitStaticCss(escaped, createStaticCompilationSession(), ownership)
+    const { chunks } = splitStaticCss(escaped, session(), ownership)
 
     expect(chunks.get('assets/route-b.js')).toContain('route-b_only')
   })
@@ -133,7 +196,7 @@ describe('splitting the sheet per chunk', () => {
     const folded =
       `@layer reset,base,tokens;@layer utilities.u0{.shared_only{color:red}.route-a_only{color:blue}}` +
       `:root{--made-with-bamboo:🌱}`
-    const { css, chunks } = splitStaticCss(folded, createStaticCompilationSession(), ownership)
+    const { css, chunks } = splitStaticCss(folded, session(), ownership)
 
     expect(css).not.toContain('route-a_only')
     expect(css).toContain('.shared_only{color:red}')
@@ -141,7 +204,7 @@ describe('splitting the sheet per chunk', () => {
   })
 
   test('ignores a sheet that is not Bamboo’s', () => {
-    const { css, chunks } = splitStaticCss(`.route-a_only{color:blue}`, createStaticCompilationSession(), ownership)
+    const { css, chunks } = splitStaticCss(`.route-a_only{color:blue}`, session(), ownership)
 
     expect(css).toBe(`.route-a_only{color:blue}`)
     expect(chunks.size).toBe(0)

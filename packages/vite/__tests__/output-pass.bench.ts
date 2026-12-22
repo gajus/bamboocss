@@ -175,21 +175,24 @@ await pass(environments.client)
  * imports rather than by what none does.
  */
 const ROUTES = 12
-const routeAtoms = (route: number) => atoms.slice(route * 100, route * 100 + 100)
+const routeAtoms = (route: number, of = atoms) => of.slice(route * 100, route * 100 + 100)
 const routeOf = (moduleId: string) => Number(/route-(\d+)/.exec(moduleId)?.[1] ?? -1)
 
 /**
  * The sheet split with its utilities in layers, as a build writes them: in `SHEET`, with no layer
  * inside the utilities, the split reads nothing of which classes compete. Each layer holds one
  * route's 100 atoms, setting eight properties in turn, `border-top` and `border-color` among them.
+ * Each property's atoms are of a key of their own, as the compiler names them: no element carries two
+ * of one key, so the split keeps those apart without asking what they set.
  */
 const PROPERTIES = ['width', 'height', 'color', 'margin-top', 'padding-left', 'border-top', 'border-color', 'gap']
+const layeredAtoms = atoms.map((atom, index) => `_${'stuvwxyz'[(index % 100) % 8]!.repeat(6)}:${atom.slice(8)}`)
 const SPLIT_LAYERED =
   `@layer reset, base, tokens, utilities;` +
   `@layer utilities{${Array.from(
     { length: ATOMS / 100 },
     (_, layer) =>
-      `@layer u${layer}{${routeAtoms(layer)
+      `@layer u${layer}{${routeAtoms(layer, layeredAtoms)
         .map((atom, index) => `.${esc(atom)}{${PROPERTIES[index % PROPERTIES.length]}:${widthOf(atom)}px}`)
         .join('')}}`,
   ).join('')}}` +
@@ -200,16 +203,23 @@ const SPLIT_LAYERED =
  * as a component both import writes: seen from two chunks, that atom stays in the entry sheet while the
  * atoms beside it move, so the split asks whether the two compete in a layer, and holds both back
  * where they do, as a `border-top` beside a `border-color` does.
+ *
+ * Where announced, the run says that only browsers render these pages, as a client's own `vite build`
+ * does: that atom is then copied into the sheets of both routes, and goes with the ones it competes with.
  */
-const splitSession = (joined: boolean, shared = false) => {
+const splitSession = ({ joined = false, shared = false, announced = false, of = atoms } = {}) => {
   const split = applicationSession()
-  for (const atom of atoms) split.prunableClasses.add(esc(atom))
-  for (const atom of atoms.slice(0, 2000)) split.markClassUsed(atom)
+  if (announced) {
+    split.expectedEnvironments = new Set(['client'])
+    split.renderedBy = 'browser'
+  }
+  for (const atom of of) split.prunableClasses.add(esc(atom))
+  for (const atom of of.slice(0, 2000)) split.markClassUsed(atom)
   split.classNamesOf = (_environment, moduleId) => {
     const route = routeOf(moduleId)
     if (route < 0) return undefined
-    const own = routeAtoms(route)
-    const next = routeAtoms((route + 1) % ROUTES)
+    const own = routeAtoms(route, of)
+    const next = routeAtoms((route + 1) % ROUTES, of)
     return Array.from({ length: own.length / 5 }, (_, index) =>
       [...own.slice(index * 5, index * 5 + 5), ...(shared ? [next[index * 5]!] : [])].join(' '),
     )
@@ -217,7 +227,7 @@ const splitSession = (joined: boolean, shared = false) => {
   if (joined) {
     split.joinedClassNamesOf = (_environment, moduleId) => {
       const route = routeOf(moduleId)
-      return route < 0 ? undefined : routeAtoms(route).slice(0, 20)
+      return route < 0 ? undefined : routeAtoms(route, of).slice(0, 20)
     }
   }
   return split
@@ -269,26 +279,27 @@ const splitPass = (split: StaticCompilationSession, pages = false, sheet = SHEET
 
 // A split that stopped happening would leave these cases timing the pass above under another name.
 for (const pages of [false, true]) {
-  const sampled = Object.values(await splitPass(splitSession(false), pages)()).filter((output) =>
+  const sampled = Object.values(await splitPass(splitSession(), pages)()).filter((output) =>
     (output as { fileName?: string }).fileName?.endsWith('.css'),
   )
   if (sampled.length !== ROUTES + 1) {
     throw new Error(`Expected the entry sheet and one per route, found ${sampled.length} sheet(s).`)
   }
 }
-/** The entry sheet a split of the layered sheet writes. */
-const entryOf = async (shared: boolean) => {
-  const bundle = await splitPass(splitSession(false, shared), false, SPLIT_LAYERED)()
-  const [entry] = Object.values(bundle as Record<string, { fileName?: string; source?: string }>).filter(
-    ({ fileName }) => fileName?.endsWith('.css') && !fileName.includes('route-'),
-  )
-  return entry?.source ?? ''
-}
-// Route 1's atom 5, which route 0 names too, sets `border-top` and stays: atom 6 beside it sets
-// `border-color`.
-const held = `.${esc(routeAtoms(1)[6]!)}{`
-if ((await entryOf(false)).includes(held) || !(await entryOf(true)).includes(held)) {
-  throw new Error('Expected the split to hold back an atom competing in its layer with one that stays, alone.')
+/** Splits the layered sheet. */
+const layeredPass = (options: { shared?: boolean; announced?: boolean } = {}) =>
+  splitPass(splitSession({ ...options, of: layeredAtoms }), false, SPLIT_LAYERED)
+// Route 1's atom 5, which route 0 names too, sets `border-top`, and atom 6 beside it `border-color`.
+// Where the first stays in the entry sheet so does the second, and where it goes to both routes both do.
+const held = `.${esc(routeAtoms(1, layeredAtoms)[6]!)}{`
+const holding = async (options: { shared?: boolean; announced?: boolean }) =>
+  Object.values((await layeredPass(options)()) as Record<string, { fileName?: string; source?: string }>)
+    .filter(({ fileName, source }) => fileName?.endsWith('.css') && source?.includes(held))
+    .map(({ fileName }) => /route-\d+/.exec(fileName!)?.[0] ?? 'entry')
+    .join(' ')
+const found = [await holding({}), await holding({ shared: true }), await holding({ shared: true, announced: true })]
+if (found.join() !== 'route-1,entry,route-0 route-1') {
+  throw new Error(`Expected an atom to go where the one it competes with goes, found it in ${found.join()}.`)
 }
 
 const benchOptions = { iterations: 30, warmupIterations: 10, time: 1000 }
@@ -374,7 +385,7 @@ describe('early output pass, 3,000 atoms', () => {
     benchOptions,
   )
 
-  const split = splitPass(splitSession(false))
+  const split = splitPass(splitSession())
   bench(
     `a sheet split across ${ROUTES} lazy chunks`,
     async () => {
@@ -383,7 +394,7 @@ describe('early output pass, 3,000 atoms', () => {
     benchOptions,
   )
 
-  const joined = splitPass(splitSession(true))
+  const joined = splitPass(splitSession({ joined: true }))
   bench(
     `the same split, ${ROUTES * 20} atoms joined at runtime`,
     async () => {
@@ -392,7 +403,7 @@ describe('early output pass, 3,000 atoms', () => {
     benchOptions,
   )
 
-  const pages = splitPass(splitSession(false), true)
+  const pages = splitPass(splitSession(), true)
   bench(
     `the same split, each route a page entry importing the sheet's chunk`,
     async () => {
@@ -401,7 +412,7 @@ describe('early output pass, 3,000 atoms', () => {
     benchOptions,
   )
 
-  const layered = splitPass(splitSession(false), false, SPLIT_LAYERED)
+  const layered = layeredPass()
   bench(
     `the same split of a sheet in layers`,
     async () => {
@@ -410,11 +421,20 @@ describe('early output pass, 3,000 atoms', () => {
     benchOptions,
   )
 
-  const shared = splitPass(splitSession(false, true), false, SPLIT_LAYERED)
+  const shared = layeredPass({ shared: true })
   bench(
     `the same in layers, each class string naming an atom another route writes too`,
     async () => {
       await shared()
+    },
+    benchOptions,
+  )
+
+  const copies = layeredPass({ shared: true, announced: true })
+  bench(
+    `the same where only browsers render the pages, that atom copied to both routes`,
+    async () => {
+      await copies()
     },
     benchOptions,
   )

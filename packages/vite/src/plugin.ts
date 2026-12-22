@@ -13,7 +13,7 @@ import { bare } from './class-name'
 import { createCompilationHost, type CompilationGeneration } from './compilation-host'
 import type { FoldRefusal, FoldUnknown } from '@bamboocss/native-extractor'
 import { MAX_CX_COMBINATIONS } from './combinations'
-import { compoundLostIn, parseCompoundEntry, shortCompoundNames } from './compound-class'
+import { compoundEntry, compoundLostIn, parseCompoundEntry, shortCompoundNames } from './compound-class'
 import type { FoldResult, SkipReason, SkippedCall } from './fold'
 import { loadCssOutputModule, loadFoldModule, loadNodeModule } from './lazy-modules'
 import { createSideEffectsCheck } from './side-effects'
@@ -84,18 +84,22 @@ export interface BambooVitePluginOptions {
    */
   pruneCss?: boolean
   /**
-   * Give each chunk that not every page loads a stylesheet of the utilities only it uses, and
-   * keep the rest in the entry sheet: a lazily loaded chunk, and where every page is an entry of
-   * its own, as in an MPA or under Vike, a chunk only some pages import. Builds only, and only
-   * where Vite's own `build.cssCodeSplit` is on. A server environment splits only what it imports
+   * Give each chunk that not every page loads a stylesheet of the utilities it uses, and keep
+   * the rest in the entry sheet: a lazily loaded chunk, and where every page is an entry of its
+   * own, as in an MPA or under Vike, a chunk only some pages import. Builds only, and only where
+   * Vite's own `build.cssCodeSplit` is on. A server environment splits only what it imports
    * lazily, and under `@vitejs/plugin-rsc` keeps the sheet whole, as the plugin links a server
    * module's stylesheets only when the module imports CSS itself.
    *
-   * An atom two chunks use stays in the entry sheet, so nothing is ever downloaded twice; a
-   * route that is the only user of a style downloads that style with the route. Precedence
-   * does not depend on which sheet a rule is in, since it lives in the cascade sublayers.
-   * An atom a `cx()` joins with a class passed in at runtime stays in the entry sheet too, so
-   * whatever is passed in from another chunk loads after it, whichever route loaded first.
+   * A rule several chunks use is copied into each of their sheets, so that a page downloads what
+   * its own chunks use rather than what every page's do. It stays in the entry sheet where every
+   * page uses it, or where most pages would download a copy. Precedence does not depend on which
+   * sheet a rule is in, since it lives in the cascade sublayers, and the few rules whose order
+   * within one does decide something stand together in each sheet that holds any of them.
+   *
+   * Where a server renders the pages, a rule several chunks use goes only into sheets the page
+   * links with its markup. A build that does not say whether one does, as calling Vite's `build()`
+   * does not, copies nothing: a rule goes with the one chunk using it, or stays.
    *
    * @default true
    */
@@ -1650,6 +1654,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       for (const emitted of [...staticSession.emittedSheets.values()].flat()) {
         if (emitted.original !== sheet.originalFileName || emitted.fileName !== sheet.fileName) continue
         emitted.lost = lost
+        emitted.moved = sheet.moved
         if (!sheet.renamed) continue
         // What a discarded copy is named after moves with the sheet, as every written reference to
         // the sheet has, an alias's among them.
@@ -1668,11 +1673,12 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
         if (held.dir !== sheet.dir || held.fileName !== sheet.fileName) continue
         held.fileName = sheet.renamed
         held.provisional = sheet.final
+        held.moved = sheet.moved
       }
       logger.info(
         'vite',
-        `Pruned ${sheet.originalFileName} again ${when}, which restored a rule the earlier prune removed: ` +
-          `${sheet.before} → ${sheet.after} bytes, now ${sheet.renamed}.`,
+        `Pruned ${sheet.originalFileName} again ${when}, which restored a rule the earlier prune removed or ` +
+          `moved to a chunk's sheet: ${sheet.before} → ${sheet.after} bytes, now ${sheet.renamed}.`,
       )
     }
   }
@@ -1692,15 +1698,22 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
   ) => {
     if (!watching) return
     const due: EmittedSheet[] = []
+    /** Of those, the ones a rule comes back to from a chunk's sheet. @see WrittenBeyond */
+    const takingBack = new Set<EmittedSheet>()
     for (const sheet of [...staticSession.emittedSheets.values()].flat()) {
-      if (!sheet.awaiting?.size || sheet.dir === undefined || sheet.extracted === undefined) continue
+      if (sheet.dir === undefined || sheet.extracted === undefined) continue
       let settled = false
-      for (const environment of sheet.awaiting) {
+      for (const environment of sheet.awaiting ?? []) {
         if (staticSession.replacingEnvironments.has(environment)) continue
-        sheet.awaiting.delete(environment)
+        sheet.awaiting!.delete(environment)
         settled = true
       }
-      if (settled) due.push(sheet)
+      if (sheet.moved?.size) {
+        const beyond = staticSession.writtenBeyond?.(sheet.environment).classes
+        if (beyond?.size && [...sheet.moved.values()].some(({ className }) => beyond.has(className)))
+          takingBack.add(sheet)
+      }
+      if (settled || takingBack.has(sheet)) due.push(sheet)
     }
     if (!due.length) return
     const { pruneStaticCss } = await loadCssOutputModule()
@@ -1717,7 +1730,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       const written = statSync(join(sheet.dir!, sheet.fileName), { throwIfNoEntry: false })
       if (!written) continue
       const newer = (staticSession.pendingSheets.get(sheet.environment) ?? []).some(
-        (pending) => !pending.discarded && pending.dir === sheet.dir && pending.fileName === sheet.fileName,
+        (pending) => !pending.copy && pending.dir === sheet.dir && pending.fileName === sheet.fileName,
       )
       if (newer && written.mtimeMs !== sheet.writtenAt) continue
 
@@ -1734,7 +1747,8 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
         lost = staticSession.prunedClasses
         staticSession.prunedClasses = outer
       }
-      if (sheet.lost && ![...sheet.lost].some((className) => !lost.has(className) && used.has(className))) continue
+      const restores = !sheet.lost || [...sheet.lost].some((className) => !lost.has(className) && used.has(className))
+      if (!restores && !takingBack.has(sheet)) continue
 
       const asset = bundle
         ? Object.values(bundle as Record<string, { type?: string; fileName?: string; source?: unknown }>).find(
@@ -2035,26 +2049,118 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
   staticSession.joinGroupsOf = (environment, moduleId) =>
     transformStateByEnvironment.get(environment)?.transformArtifactsByModule.get(moduleId)?.joinGroups
 
+  staticSession.registeredCompoundsOf = (environment, moduleId) =>
+    transformStateByEnvironment.get(environment)?.transformArtifactsByModule.get(moduleId)?.mergeable
+
   /**
-   * Every class the artifacts of `state` count as used: what they write, and each registered compound
-   * with the atoms a `cx` may write back for it.
+   * Every class an artifact counts as used, into `classNames`: what it writes, and each compound it
+   * registers with the atoms a `cx` may write back for it.
    */
-  const classesCounted = (state: EnvironmentTransformState) => {
-    const classNames = new Set<string>()
-    for (const artifact of state.transformArtifactsByModule.values()) {
-      for (const entry of artifact.classNames) {
-        for (const token of entry.split(/\s+/)) if (token) classNames.add(token)
-      }
-      if (!artifact.mergeable.length) continue
-      const mergeable = new Set(artifact.mergeable)
-      for (const entry of artifact.compounds) {
-        const { name, atoms } = parseCompoundEntry(entry)
-        if (!mergeable.has(name)) continue
-        classNames.add(name)
-        for (const atom of atoms) classNames.add(atom)
-      }
+  const countClasses = (artifact: TransformArtifactPayload, classNames: Set<string>) => {
+    for (const entry of artifact.classNames) {
+      for (const token of entry.split(/\s+/)) if (token) classNames.add(token)
+    }
+    if (!artifact.mergeable.length) return classNames
+    const mergeable = new Set(artifact.mergeable)
+    for (const entry of artifact.compounds) {
+      const { name, atoms } = parseCompoundEntry(entry)
+      if (!mergeable.has(name)) continue
+      classNames.add(name)
+      for (const atom of atoms) classNames.add(atom)
     }
     return classNames
+  }
+
+  /** Every class the artifacts of `state` count as used. */
+  const classesCounted = (state: EnvironmentTransformState) => {
+    const classNames = new Set<string>()
+    for (const artifact of state.transformArtifactsByModule.values()) countClasses(artifact, classNames)
+    return classNames
+  }
+
+  /**
+   * The artifacts of the modules an environment's output holds: of the output being judged, where it
+   * is that environment's, and otherwise of the ones made. `undefined` before it has made any.
+   */
+  const outputArtifacts = (environment: string) => {
+    const judged = preparedGenerations.get(environment)?.epoch.state
+    const slots = liveOutputSlotsByEnvironment.get(environment)?.values() ?? []
+    const states =
+      judged && projectedTransformStates.has(judged)
+        ? [judged]
+        : [...new Set([...slots].map(({ epoch }) => epoch.state))]
+    if (!states.length) return undefined
+    const held = staticSession.bundledModules.get(environment)?.held
+    return states
+      .flatMap((state) => [...state.transformArtifactsByModule.values()])
+      .filter(({ moduleId }) => !held || held.has(moduleId))
+  }
+
+  /**
+   * A server renders the components the browser loads, on pages that link the sheets of the chunks
+   * holding them. What it puts on a page beside those is what its own code renders: a shell around
+   * the page, a server component. So of another environment's output, this takes the files this one's
+   * does not hold, and of the ones it does, those the first reach (`RenderGraph::reached`), as far as
+   * a file every page loads, which loads the rest in both. A second browser output is on pages of its
+   * own, which none of this one's chunks are on.
+   */
+  staticSession.writtenBeyond = (environment) => {
+    const styles = staticSession.projectStyles
+    const classes = new Set<string>()
+    const together = new Set(styles?.together)
+    const joined = new Set(styles?.joined)
+    const registered = new Set(styles?.registered)
+    const bundled = staticSession.bundledModules.get(environment)
+    const filesOf = (moduleIds: Iterable<string> = []) =>
+      new Set([...moduleIds].map((id) => extractedFileKey(id.split('?')[0]!)))
+    const own = filesOf(bundled?.held)
+    const withSheet = filesOf(bundled?.withSheet)
+    /** What this output's modules write, by file. */
+    let written: Map<string, TransformArtifactPayload[]> | undefined
+    const writtenIn = (file: string) => {
+      if (!written) {
+        written = new Map()
+        const current = transformStateByEnvironment.get(environment)?.transformArtifactsByModule.values() ?? []
+        for (const artifact of outputArtifacts(environment) ?? current) {
+          const key = extractedFileKey(artifact.file)
+          const known = written.get(key)
+          if (known) known.push(artifact)
+          else written.set(key, [artifact])
+        }
+      }
+      return written.get(file) ?? []
+    }
+    const sameStyles = (a: TransformArtifactPayload, b: TransformArtifactPayload) =>
+      a.classNames.join('\0') === b.classNames.join('\0') && a.mergeable.join('\0') === b.mergeable.join('\0')
+
+    for (const [other, { held }] of staticSession.bundledModules) {
+      const artifacts = other === environment ? undefined : outputArtifacts(other)
+      if (!artifacts) continue
+      const files = filesOf(held)
+      const reached = new Set<string>()
+      if (consumerByEnvironment.get(environment) !== 'server' && consumerByEnvironment.get(other) !== 'server') {
+        for (const file of files) reached.add(file)
+      } else {
+        const only = [...files].filter((file) => !own.has(file))
+        const shared = [...files].filter((file) => own.has(file) && !withSheet.has(file))
+        for (const file of only) reached.add(file)
+        for (const file of renders?.reached(only, shared) ?? []) reached.add(extractedFileKey(file))
+      }
+      for (const artifact of artifacts) {
+        const file = extractedFileKey(artifact.file)
+        const mine = reached.has(file) ? [] : writtenIn(file)
+        if (mine.some((each) => sameStyles(each, artifact))) continue
+        // A file both hold, compiled to other classes for the one than for the other.
+        const known = new Set<string>()
+        for (const each of mine) countClasses(each, known)
+        for (const className of countClasses(artifact, new Set()))
+          if (!known.has(className)) classes.add(bare(className))
+        for (const each of [...artifact.classNames, ...artifact.joinGroups]) together.add(each)
+        for (const className of artifact.joinedClassNames) joined.add(className)
+        for (const name of artifact.mergeable) registered.add(name)
+      }
+    }
+    return { classes, together, joined, registered }
   }
 
   /**
@@ -2677,6 +2783,8 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
    * @see FoldCall.once
    */
   let renders: ReturnType<CompilationGeneration['context']['renderGraph']> | undefined
+  /** A rebuild has started that has compiled nothing yet, which is when `renders` is read again. */
+  let rendersStale = false
   /**
    * The name each compound of the build goes by where it is shorter than its hash, read at the run's
    * first compile off the folds of every module of the inventory, and kept through every rebuild: an
@@ -2776,7 +2884,15 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
   const nameCompounds = (): ReadonlyMap<string, string> => {
     if (libraryBuild || !ctx || !foldSourceImpl || !styleCompiler) return new Map()
     const scripts = host.sources().files.filter((file) => SCRIPT_MODULE.test(file))
-    const compounds = new Set<string>()
+    /** What each module writes of each compound, by the compound's name. */
+    const compounds = new Map<string, string>()
+    // What the modules put on elements, for a sheet split before the run's last environment compiles.
+    const several = (staticSession.expectedEnvironments?.size ?? 0) > 1
+    const styles =
+      several && staticSession.renderedBy && staticSession.splitCss
+        ? { together: new Set<string>(), joined: new Set<string>(), registered: new Set<string>() }
+        : undefined
+    const written = new Set<string>()
     const analyses = new Map<string, PreparedAnalysis>()
     // What a build's compile asks for, so that it can take the analysis rather than read it again.
     const options = compileOptions(true, true)
@@ -2796,7 +2912,12 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
             compoundClasses: true,
             keepsSideEffects: keepsNone,
           })
-          for (const entry of result.compounds ?? []) compounds.add(parseCompoundEntry(entry).name)
+          for (const entry of result.compounds ?? []) compounds.set(parseCompoundEntry(entry).name, entry)
+          if (!styles) return
+          for (const { classNames } of result.folded) for (const each of classNames) written.add(each)
+          for (const each of result.joinGroups ?? []) styles.together.add(each)
+          for (const each of result.joinedClassNames ?? []) styles.joined.add(each)
+          for (const each of result.mergeable ?? []) styles.registered.add(each)
         } catch {
           // Its transform says why, and names by their hashes whatever it writes.
         }
@@ -2825,7 +2946,26 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       }
     }
     prepared = { revision: ctx.project.overlayRevision, analyses }
-    return shortCompoundNames(compounds, ctx.utility.prefix)
+    const names = shortCompoundNames(compounds.keys(), ctx.utility.prefix)
+    if (styles) {
+      // By the names the modules will write.
+      const nameOf = (className: string) => names.get(className) ?? className
+      const named = (each: ReadonlySet<string>) =>
+        new Set([...each].map((classNames) => classNames.split(' ').map(nameOf).join(' ')))
+      const classes = new Set([...named(written)].flatMap((classNames) => classNames.split(' ')).filter(Boolean))
+      for (const [name, entry] of compounds) {
+        const { atoms } = parseCompoundEntry(entry)
+        registerCompounds([compoundEntry(nameOf(name), atoms)])
+        if (styles.registered.has(name)) for (const atom of atoms) classes.add(atom)
+      }
+      staticSession.projectStyles = {
+        classes,
+        together: named(new Set([...written, ...styles.together])),
+        joined: named(styles.joined),
+        registered: named(styles.registered),
+      }
+    }
+    return names
   }
 
   /** What a compile asks the native analysis for. */
@@ -2907,9 +3047,10 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     // A build writes components out where they are used; the dev server keeps them, as it keeps atoms.
     // @see BambooVitePluginOptions.inlineComponents
     const writeCompounds = compoundClasses && pruneCss && command === 'build'
-    if (writeCompounds && !renders) {
+    if (writeCompounds && (!renders || rendersStale)) {
       const { files, packages } = host.sources()
       renders = ctx.renderGraph(files, { packages, library: libraryBuild, beyond: filesBeyond(ctx) })
+      rendersStale = false
     }
     if (writeCompounds && !compoundNames) {
       compoundNames = nameCompounds()
@@ -3240,8 +3381,9 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       const environment = environmentName(this)
       consumerByEnvironment.set(environment, consumerOf(this))
       const state = beginEnvironmentGeneration(environment)
-      // Read again: a rebuild may follow an edit to any module.
-      renders = undefined
+      // Read again as this build first compiles: a rebuild may follow an edit to any module. One that
+      // compiles nothing still splits its sheet by the last. @see writtenBeyond
+      rendersStale = true
 
       // Normalized here too. `ensureContext` loads and evaluates the user's config file and
       // its hooks, so what it throws is entirely outside this plugin's control — and in dev
@@ -3511,7 +3653,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
           }
           if (!pending) return
           for (const sheet of staticSession.pendingSheets.get(other) ?? []) {
-            if (!sheet.discarded && sheet.dir !== undefined) (sheet.awaiting ??= new Set()).add(environment)
+            if (!sheet.copy && sheet.dir !== undefined) (sheet.awaiting ??= new Set()).add(environment)
           }
         }
         const lostTo = (other: string): Iterable<string> => {
@@ -3525,7 +3667,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
           }
           if (staticSession.replacingEnvironments.has(other)) {
             const generation = preparedGenerations.get(other)
-            const named = (staticSession.pendingSheets.get(other) ?? []).filter((sheet) => !sheet.discarded)
+            const named = (staticSession.pendingSheets.get(other) ?? []).filter((sheet) => !sheet.copy)
             const final =
               generation?.prunedLosses !== undefined &&
               named.length > 0 &&

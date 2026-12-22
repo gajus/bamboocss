@@ -1,4 +1,6 @@
 import { esc } from '@bamboocss/shared'
+import { bare } from './class-name'
+import { compoundLostIn } from './compound-class'
 
 /** Store one semantic class token in the selector spelling used by reachability sets. */
 export const selectorClassName = (token: string) => (token.includes('\\') ? token : esc(token))
@@ -44,10 +46,10 @@ export interface DeferredSheet {
   asset?: { fileName: string; source: string | Uint8Array }
   bundle?: Record<string, unknown>
   /**
-   * Escape-free classes the sheet's emission moved into chunk sheets of their own. A
-   * finalization prunes from the unpruned source, so it has to move them out again.
+   * The rules the sheet's emission moved into sheets of chunks, by unit. A finalization prunes from
+   * the unpruned source, so it has to take them out again. @see SplitStaticCssResult.moved
    */
-  moved?: ReadonlySet<string>
+  moved?: ReadonlyMap<string, MovedRules>
 }
 
 /**
@@ -68,8 +70,10 @@ export interface EmittedSheet {
   dir?: string
   /** The sheet as extracted, before any pruning, to prune again from. */
   extracted?: string
-  /** Escape-free classes its emission moved into chunk sheets of their own. */
-  moved?: ReadonlySet<string>
+  /** The rules its emission moved into sheets of chunks. @see DeferredSheet.moved */
+  moved?: ReadonlyMap<string, MovedRules>
+  /** What renders the pages those sheets were chosen for, where the run says. @see StaticCompilationSession.renderedBy */
+  placedFor?: 'browser' | 'server'
   /** Escape-free classes the prune it was written with removed, where its output recorded them. */
   lost?: ReadonlySet<string>
   /**
@@ -88,19 +92,22 @@ export interface EmittedSheet {
 }
 
 /**
- * A sheet an environment's output pass named, until that output is written: one it writes is an
- * `EmittedSheet` then, and a copy it discards that the written output links is a `SheetAlias`.
- * Neither is anything before: an output another plugin rejects writes nothing, and names nothing.
+ * A sheet an environment's output pass named, until that output is written: one of its own is an
+ * `EmittedSheet` then, and a copy that the written output links is a `SheetAlias`. Neither is
+ * anything before: an output another plugin rejects writes nothing, and names nothing.
  */
 export interface PendingSheet extends EmittedSheet {
-  /** Whether the environment discards it, rather than writing it. */
-  discarded: boolean
+  /**
+   * Whether it goes by the name of the sheet another environment writes: one this environment
+   * discards, or a server's own that a browser's stands in for. @see browserSheetFor
+   */
+  copy: boolean
 }
 
 /**
- * Where an output an environment wrote links a copy of the stylesheet that environment discards,
- * and by which name, so the link moves with the sheet written under the same original name: to it
- * once one is written, after it as it is renamed.
+ * Where an output an environment wrote links its copy of the stylesheet another writes, and by which
+ * name, so the link moves with the sheet written under the same original name: to it once one is
+ * written, after it as it is renamed.
  */
 export interface SheetAlias {
   environment: string
@@ -126,6 +133,41 @@ export interface WrittenOutput {
 /** One key per output an environment writes: its directory, and its slot where that is known. */
 export const writtenOutputKey = (output: { environment: string; dir: string; slot?: number }) =>
   `${output.environment}\0${output.dir}\0${output.slot ?? ''}`
+
+/** Rules a split moved out of an entry sheet: the chunks whose sheets hold them, and what they moved with. */
+export interface MovedRules {
+  /** The class they are for, escape-free. */
+  className: string
+  chunks: readonly string[]
+  /** The units standing in every one of those sheets, as order decides between them, this one included. */
+  together: readonly string[]
+}
+
+/** What the scripts of a project can put on elements, read before any environment compiles one. */
+export interface ProjectStyles {
+  /** Each class they write, and each atom a runtime `cx` can write back for a compound they register. */
+  classes: ReadonlySet<string>
+  /** Their class strings, and what each runtime join of their own calls puts on one element. */
+  together: ReadonlySet<string>
+  /** The atoms a `cx()` of theirs joins with a class passed in at runtime. */
+  joined: ReadonlySet<string>
+  /** The compounds they register with the runtime `cx`. */
+  registered: ReadonlySet<string>
+}
+
+/**
+ * What code beyond one environment's output puts on the pages that output styles: its `classes`,
+ * escape-free, are those a server's own code puts on a page none of whose chunks need write them. The
+ * rest says what those outputs can put on one element, whether they are built yet or not.
+ */
+export type WrittenBeyond = ProjectStyles
+
+/** The modules of one output, by id. */
+export interface BundledModules {
+  held: ReadonlySet<string>
+  /** Those of the chunks every page loads with the entry sheet, which keeps the rules of their classes. */
+  withSheet: ReadonlySet<string>
+}
 
 /** Shared state between the build-time fold and the virtual CSS module. */
 export interface StaticCompilationSession {
@@ -193,6 +235,22 @@ export interface StaticCompilationSession {
    * Reachability is complete the moment that one finishes, so pruning goes ahead.
    */
   expectedEnvironments: Set<string> | undefined
+  /**
+   * What renders the pages of a run that says every environment it builds: `browser` where only
+   * browsers run what it writes, and `server` where a server renders markup first, which carries the
+   * classes of a component before anything has loaded the chunk it is in. `undefined` for a run that
+   * has not said, or that writes an SSR manifest, for a server built apart. @see planSplit
+   */
+  renderedBy?: 'browser' | 'server'
+  /**
+   * The styles of the project's scripts, read as a run of several environments names its compounds.
+   * A sheet written before the run's last environment compiles is split by them: what a chunk's sheet
+   * holds is settled then, and what the rest of the run writes can still decide where a rule belongs.
+   * Without them such a run is split as one that has not said what it builds. @see planSplit
+   */
+  projectStyles?: ProjectStyles
+  /** What the last output of each environment holds, as its early output pass saw it. */
+  bundledModules: Map<string, BundledModules>
   /** Environments that have entered this shared plugin instance at least once. */
   participatingEnvironments: Set<string>
   /** Environments whose latest generation reached its observable output commit point. */
@@ -252,7 +310,7 @@ export interface StaticCompilationSession {
    */
   prunedSheetNames: WeakMap<object, Set<string>>
   /**
-   * Whether utilities exclusive to a lazily loaded chunk go into a sheet of that chunk's own.
+   * Whether utilities only some pages or lazily loaded chunks use go into sheets of their chunks.
    *
    * The plugin option; Vite's own `build.cssCodeSplit` has to agree, per environment, since
    * a sheet Vite emits whole in its own `generateBundle` is not there to split when the early
@@ -306,21 +364,35 @@ export interface StaticCompilationSession {
    */
   joinGroupsOf?: (environment: string, moduleId: string) => readonly string[] | undefined
   /**
+   * The compounds a module registers with the runtime `cx`, which can meet no other.
+   * @see FoldResult.mergeable
+   *
+   * Installed by the compiler, which owns the transform artifacts.
+   */
+  registeredCompoundsOf?: (environment: string, moduleId: string) => readonly string[] | undefined
+  /**
+   * What code beyond `environment`'s own output puts on the pages it styles, by the outputs made so
+   * far.
+   *
+   * Installed by the compiler, which owns the transform artifacts.
+   */
+  writtenBeyond?: (environment: string) => WrittenBeyond
+  /**
    * The files whose compiled calls named `className`, for a report of a class with no rule.
    *
    * Installed by the compiler, which owns the transform artifacts.
    */
   compiledIn?: (className: string) => readonly string[]
   /**
-   * The escape-free classes a split moved out of an environment's entry sheet into a chunk's
-   * own, with that environment and the chunk's file name.
+   * The escape-free classes a split moved out of an environment's entry sheet into sheets of
+   * chunks, with that environment and the chunks' file names.
    *
    * A copy of the entry sheet carried into another output lacks their rules, and the guard has
    * to say the rules were moved rather than never written: told the latter, a framework's
    * missing chunk sheets read as a theme value nothing resolves. Recorded afresh for an
    * environment each time its early output pass runs.
    */
-  splitClasses?: Map<string, { environment: string; chunk: string }>
+  splitClasses?: Map<string, { environment: string; chunks: readonly string[] }>
   /**
    * Finalize the deferred sheets if `environment` completes the run, rewriting `bundle` too.
    *
@@ -354,6 +426,7 @@ export const createStaticCompilationSession = (): StaticCompilationSession => {
     usedClasses: new Set(),
     compoundAtoms: new Map(),
     expectedEnvironments: undefined,
+    bundledModules: new Map(),
     participatingEnvironments: new Set(),
     completedEnvironments: new Set(),
     replacingEnvironments: new Set(),
@@ -453,15 +526,36 @@ export const emittedSheetFor = (session: StaticCompilationSession, original: str
   return found
 }
 
+/**
+ * The sheet a browser environment wrote of the rules in `source`, for a server's own copy of them to
+ * stand in for: the last placed for pages a server renders, which with the sheets of chunks its rules
+ * went to holds everything those pages use. None where it is missing a rule something uses, unless it
+ * is still to be pruned again for the run (`deferredSheets`).
+ */
+export const browserSheetFor = (session: StaticCompilationSession, source: string): EmittedSheet | undefined => {
+  let found: EmittedSheet | undefined
+  for (const sheet of [...session.emittedSheets.values()].flat()) {
+    if (sheet.browser && sheet.placedFor === 'server' && sheet.dir !== undefined && sheet.extracted === source) {
+      found = sheet
+    }
+  }
+  if (!found?.lost?.size) return found
+  const { dir, fileName, lost } = found
+  if (session.deferredSheets.some((held) => held.dir === dir && held.fileName === fileName)) return found
+  const isLost = (className: string) =>
+    lost.has(bare(className)) || (session.compoundAtoms.has(className) && compoundLostIn(lost, className))
+  return [...session.usedClasses].some(isLost) ? undefined : found
+}
+
 /** Text a written output's references to a stylesheet live in: chunk code, and HTML. */
 const LINKING_EXTENSIONS = /\.(?:[cm]?js|html?)$/i
 
 /**
  * What an output's write makes of the sheets its environment's output pass named (`PendingSheet`):
- * a sheet it writes is the one a copy of the same name is named after from now, and a copy it
- * discards that its code or HTML links is a link to move with that sheet. Both replace what the
- * same output recorded the last time it was written; an output held in memory, `dir` unset, records
- * its sheets and links nothing that could be moved.
+ * a sheet of its own is the one a copy of the same name is named after from now, and a copy that its
+ * code or HTML links is a link to move with that sheet. Both replace what the same output recorded the
+ * last time it was written; an output held in memory, `dir` unset, records its sheets and links nothing
+ * that could be moved.
  *
  * Code and HTML only: a manifest lists the copy whether or not anything links it, and read as a link
  * it said a server bundle importing the sheet for its effect linked a sheet nothing serves.
@@ -476,8 +570,8 @@ export const commitWrittenSheets = (
   const key = writtenOutputKey({ environment: written.environment, dir: written.dir ?? '', slot: written.slot })
   const files = new Set(written.files)
   const named = session.pendingSheets.get(written.environment) ?? []
-  const committed = named.filter((sheet) => !sheet.discarded && files.has(sheet.fileName))
-  const emitted = committed.map(({ discarded: _discarded, ...sheet }) => ({ ...sheet, dir: written.dir, lost }))
+  const committed = named.filter((sheet) => !sheet.copy && files.has(sheet.fileName))
+  const emitted = committed.map(({ copy: _copy, ...sheet }) => ({ ...sheet, dir: written.dir, lost }))
   // No longer pending: a sheet of the environment pending under the same name is a newer output's.
   if (committed.length)
     session.pendingSheets.set(
@@ -489,7 +583,7 @@ export const commitWrittenSheets = (
   if (emitted.length) session.emittedSheets.set(key, emitted)
 
   session.sheetAliases.delete(key)
-  const copies = written.dir === undefined ? [] : named.filter((sheet) => sheet.discarded)
+  const copies = written.dir === undefined ? [] : named.filter((sheet) => sheet.copy)
   if (!copies.length) return
   const texts = Object.values(bundle).flatMap((output) => {
     if (!LINKING_EXTENSIONS.test(output.fileName)) return []

@@ -1,21 +1,22 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import remapping from '@ampproject/remapping'
-import { propertiesCompete, selectorPlace, type AtomOrigin } from '@bamboocss/core'
+import type { AtomOrigin } from '@bamboocss/core'
 import { toHash } from '@bamboocss/shared'
 import { GenMapping, addMapping, toEncodedMap } from '@jridgewell/gen-mapping'
 import MagicString from 'magic-string'
 import postcss from 'postcss'
-import selectorParser from 'postcss-selector-parser'
 import type { Rollup } from 'vite'
 import { bare } from './class-name'
-import { nestUtilityLayers, readUtilityLayers } from './layer-tree'
-import { pruneStaticCss } from './prune-static-css'
+import { pruneStaticCss, reachableRules } from './prune-static-css'
+import type { SplitPlan } from './split-plan'
+import { splitStaticCss, withoutMoved } from './split-static-css'
 import {
   emittedSheetFor,
   writtenOutputKey,
   type DeferredSheet,
   type EmittedSheet,
+  type MovedRules,
   type StaticCompilationSession,
   type WrittenOutput,
 } from './static-session'
@@ -123,10 +124,13 @@ const generatedCssSource = (output: Rollup.OutputBundle[string]) => {
   return source.includes('--made-with-bamboo') ? source : undefined
 }
 
-/** The names of the generated stylesheets in this bundle, by which a chunk says it carries one. */
-export const generatedSheetNames = (bundle: Rollup.OutputBundle) =>
-  new Set(
-    Object.values(bundle).flatMap((output) => (generatedCssSource(output) === undefined ? [] : [output.fileName])),
+/** The generated stylesheets in this bundle, by name, which is how a chunk says it carries one. */
+export const generatedSheets = (bundle: Rollup.OutputBundle) =>
+  new Map(
+    Object.values(bundle).flatMap((output): Array<[string, string]> => {
+      const source = generatedCssSource(output)
+      return source === undefined ? [] : [[output.fileName, source]]
+    }),
   )
 
 /**
@@ -166,17 +170,16 @@ export interface OptimizedSheet {
   optimized: string
   /** The asset itself, as the bundler holds it. */
   asset: Rollup.OutputAsset
-  /** Escape-free classes moved into chunk sheets of their own. */
-  moved: ReadonlySet<string>
+  /** The rules moved into sheets of chunks, by unit. @see SplitStaticCssResult.moved */
+  moved: ReadonlyMap<string, MovedRules>
 }
 
 export interface SplitOptions {
-  /** Which lazily loaded chunk each exclusive atom belongs to. @see `ChunkOwnership` */
-  ownership: ChunkOwnership
+  plan: SplitPlan
+  /** The classes environments still to compile can use, which can give the sheet rules it has not. */
+  toCome?: Iterable<string>
   /** Emit one chunk's sheet, and attach it to that chunk. */
   emit: (chunk: string, css: string) => void
-  /** Escape-free class names observed together on one element. @see `CoOccurrences` */
-  coOccurrences?: CoOccurrences
 }
 
 export const optimizeStaticCssAssets = (
@@ -191,7 +194,7 @@ export const optimizeStaticCssAssets = (
     handled?: WeakSet<object>
     /** The same by file name, for a bundler whose asset objects do not keep their identity. */
     handledNames?: Set<string>
-    /** Move each lazily loaded chunk's exclusive atoms into a sheet of its own. */
+    /** Move the rules only some chunks need into sheets of those chunks. */
     split?: SplitOptions
   } = {},
 ) => {
@@ -231,7 +234,7 @@ export const optimizeStaticCssAssets = (
         source,
         optimized: source,
         asset: output as Rollup.OutputAsset,
-        moved: new Set(),
+        moved: new Map(),
       })
       continue
     }
@@ -239,16 +242,17 @@ export const optimizeStaticCssAssets = (
     // After pruning, so an atom nothing reaches never gets a sheet; before the rename, so the
     // entry sheet's name describes its bytes with the moved rules gone.
     let optimized = pruned
-    let moved: ReadonlySet<string> = new Set()
-    if (split?.ownership.size) {
-      const divided = splitStaticCss(pruned, session, split.ownership, split.coOccurrences)
+    let moved: OptimizedSheet['moved'] = new Map()
+    if (split?.plan.destinations.size) {
+      const whole = split.toCome && reachableRules(source, session, split.toCome)
+      const divided = splitStaticCss(pruned, session, split.plan, whole)
       optimized = divided.css
       moved = divided.moved
       for (const [chunk, css] of divided.chunks) split.emit(chunk, css)
-      if (divided.moved.size) {
+      if (moved.size) {
         const record = (session.splitClasses ??= new Map())
-        for (const className of divided.moved) {
-          record.set(className, { environment: environment ?? 'default', chunk: split.ownership.get(className) ?? '' })
+        for (const { className, chunks } of moved.values()) {
+          record.set(className, { environment: environment ?? 'default', chunks })
         }
       }
     }
@@ -384,9 +388,8 @@ const rewriteWrittenReferences = (outputs: readonly WrittenOutput[], previous: s
 }
 
 /**
- * Give a copy of the sheet an environment discards the name and bytes of the one written under
- * the same original name (`StaticCompilationSession.emittedSheets`), every reference its bundle
- * makes moving with the name.
+ * Give an environment's copy of the sheet the name and bytes of the one another wrote
+ * (`StaticCompilationSession.emittedSheets`), every reference its bundle makes moving with the name.
  */
 export const adoptEmittedSheet = (
   bundle: Rollup.OutputBundle,
@@ -430,6 +433,28 @@ export const moveSheetAliases = (session: StaticCompilationSession) => {
   }
 }
 
+/**
+ * What of the rules `sheet` moved is still for its chunks alone. A class the run's other outputs turn
+ * out to write where this one's do not, a component only the server renders, is on pages none of those
+ * chunks is loaded with, so its rules belong in the entry sheet too, and with them those they moved with.
+ */
+const stillMoved = ({ environment, moved }: DeferredSheet, session: StaticCompilationSession) => {
+  const beyond = moved?.size ? session.writtenBeyond?.(environment).classes : undefined
+  if (!moved || !beyond?.size) return moved ?? new Map<string, MovedRules>()
+  const back = new Set<string>()
+  for (const { className, together } of moved.values()) {
+    if (beyond.has(className)) for (const each of together) back.add(each)
+  }
+  return new Map([...moved].filter(([unit]) => !back.has(unit)))
+}
+
+/**
+ * A sheet's bytes as Vite writes them, less the comment it ends them with while it names the file
+ * and takes out again once the early pass has read them. Finalized with it, a sheet was written with
+ * the comment, and a copy in another output never held the bytes it was compared with.
+ */
+const asWritten = (css: string) => css.replace(/\/\*\$vite\$:\d+\*\//, '')
+
 export interface FinalizedSheet extends DeferredSheet {
   /** The name the final sheet was written under, or `undefined` when its bytes did not move. */
   renamed?: string
@@ -471,15 +496,14 @@ export const finalizeDeferredSheets = (
     // rewrite: whatever replaced it was derived from bytes this pass never changed.
     if (!existsSync(path)) continue
 
-    let final = pruneStaticCss(sheet.source, session, { prune, requiredClasses })
-    // The rules that went to chunk sheets of their own are still in the source; they belong
-    // where they went, and only the entry sheet is being decided here.
-    if (sheet.moved?.size) {
-      final = splitStaticCss(final, session, new Map([...sheet.moved].map((className) => [className, '']))).css
-    }
+    // The rules that went to sheets of chunks are still in the source; they belong where they went,
+    // and only the entry sheet is being decided here.
+    const moved = stillMoved(sheet, session)
+    const final = withoutMoved(pruneStaticCss(sheet.source, session, { prune, requiredClasses }), session, moved)
     if (!prune || final === sheet.provisional) {
       finalized.push({
         ...sheet,
+        moved,
         final: sheet.provisional,
         before: sheet.provisional.length,
         after: sheet.provisional.length,
@@ -495,8 +519,8 @@ export const finalizeDeferredSheets = (
     for (const dir of directories) {
       const copy = join(dir, sheet.fileName)
       if (!existsSync(copy)) continue
-      if (dir !== sheet.dir && readFileSync(copy, 'utf8') !== sheet.provisional) continue
-      writeFileSync(join(dir, nextName), final)
+      if (dir !== sheet.dir && readFileSync(copy, 'utf8') !== asWritten(sheet.provisional)) continue
+      writeFileSync(join(dir, nextName), asWritten(final))
       rmSync(copy, { force: true })
     }
 
@@ -507,7 +531,7 @@ export const finalizeDeferredSheets = (
     // chunks recorded — `@vitejs/plugin-rsc` does both. And the bundle in flight, whose own
     // references are not on disk yet.
     if (sheet.asset) {
-      sheet.asset.source = final
+      sheet.asset.source = asWritten(final)
       sheet.asset.fileName = nextName
       if (sheet.bundle) {
         // Re-keyed only where the bundler allows it, as `optimizeStaticCssAssets` does: Rolldown logs
@@ -525,378 +549,14 @@ export const finalizeDeferredSheets = (
     }
     if (bundle) replaceAssetReferences(bundle as Rollup.OutputBundle, sheet.fileName, nextName, sourcemap)
 
-    finalized.push({ ...sheet, renamed: nextName, final, before: sheet.provisional.length, after: final.length })
+    finalized.push({ ...sheet, moved, renamed: nextName, final, before: sheet.provisional.length, after: final.length })
   }
 
   return finalized
 }
 
 export { pruneStaticCss } from './prune-static-css'
-
-/**
- * What decides which chunk a utility rule belongs to, by the escape-free class it selects on.
- *
- * Only atoms exclusive to a chunk that is not loaded with an entry appear here. Everything
- * else — an atom two chunks use, one an entry or its static imports reach, one a `cx()` joins
- * with a class passed in at runtime, `staticCss` — has no owner and stays in the entry sheet,
- * which is what every route loads.
- */
-export type ChunkOwnership = ReadonlyMap<string, string>
-
-/**
- * For each escape-free class, the classes seen alongside it on one element.
- *
- * Built from the class strings the compiler emitted, which is exactly the set of atoms that
- * can end up on the same element together — and therefore the only pairs that can compete in
- * the cascade at all. Two atoms never written together cannot resolve against each other
- * however the sheet is arranged.
- */
-export type CoOccurrences = ReadonlyMap<string, ReadonlySet<string>>
-
-/** A rule naming a class: one of its selectors, and the properties the rule sets. */
-interface Setting {
-  selector: string
-  properties: readonly string[]
-}
-
-/** By class, the rules naming it in each layer of the utilities. */
-type Settings = ReadonlyMap<string, ReadonlyMap<string, readonly Setting[]>>
-
-/** Whether two properties compete, by their names in either order. */
-const competition = new Map<string, boolean>()
-const competing = (a: string, b: string) => {
-  const key = a < b ? `${a}\0${b}` : `${b}\0${a}`
-  let result = competition.get(key)
-  if (result === undefined) competition.set(key, (result = propertiesCompete(a, b)))
-  return result
-}
-
-/**
- * Whether two classes set one value of an element at one place (`selectorPlace`) of one layer, where
- * order decides. Places are read last, as few properties compete.
- */
-const compete = (
-  mine: ReadonlyMap<string, readonly Setting[]>,
-  theirs: ReadonlyMap<string, readonly Setting[]>,
-  placeOf: (selector: string) => string,
-) => {
-  for (const [layer, settings] of mine) {
-    const others = theirs.get(layer)
-    if (!others) continue
-    for (const setting of settings) {
-      for (const other of others) {
-        const meet = setting.properties.some((property) => other.properties.some((each) => competing(property, each)))
-        if (meet && placeOf(setting.selector) === placeOf(other.selector)) return true
-      }
-    }
-  }
-  return false
-}
-
-/**
- * Which classes must not leave the entry sheet, because moving them would change a winner.
- *
- * Layers carry precedence between rules of different specificity, condition and priority, but
- * within one layer two rules setting one value of an element, as specific as each other and both
- * matching, still resolve by source order. Core leaves two kinds of pair in one: important
- * declarations, which all share a layer, and rules under conditions that style objects write in
- * both orders (`Layers.orderTiedSublayers`). The entry sheet and a chunk sheet have no defined order
- * relative to each other, so moving one member of such a pair makes the winner depend on which file
- * the browser parses first, which varies with caching and preload.
- *
- * So a class is held back when some element carries it together with another class it competes with
- * that way, and the two would not travel to the same sheet. Everything else still splits: classes
- * that never co-occur, and co-occurring classes whose layers or specificity order them, or whose
- * properties never meet (`propertiesCompete`). An atom has rules in one layer. A compound class has
- * its atoms' rules, so it can have rules in several, and competes in each.
- */
-const unsafeToMove = (
-  settings: Settings,
-  placeOf: (selector: string) => string,
-  ownership: ChunkOwnership,
-  coOccurrences: CoOccurrences,
-) => {
-  const held = new Set<string>()
-  const destinationOf = (className: string) => ownership.get(className) ?? ''
-
-  for (const [className, neighbours] of coOccurrences) {
-    const mine = settings.get(className)
-    if (mine === undefined) continue
-    for (const neighbour of neighbours) {
-      if (neighbour === className || destinationOf(className) === destinationOf(neighbour)) continue
-      const theirs = settings.get(neighbour)
-      // Order decides between them. Safe only if they stay together.
-      if (!theirs || !compete(mine, theirs, placeOf)) continue
-      held.add(className)
-      held.add(neighbour)
-    }
-  }
-  return held
-}
-
-export interface SplitStaticCssResult {
-  /** The entry sheet with the owned rules taken out. */
-  css: string
-  /** One sheet per owning chunk, keyed as `ownership` keys them. */
-  chunks: Map<string, string>
-  /** The escape-free classes moved out, for a finalization that has to move them again. */
-  moved: Set<string>
-}
-
-type Ancestor = Pick<postcss.AtRule, 'name' | 'params' | 'raws'>
-
-/** The at-rules a rule sits under, outermost first. */
-const ancestryOf = (rule: postcss.Rule) => {
-  const chain: Ancestor[] = []
-  let parent = rule.parent as postcss.Node | undefined
-  while (parent && parent.type !== 'root') {
-    if (parent.type === 'atrule') chain.unshift(parent as postcss.AtRule)
-    parent = parent.parent as postcss.Node | undefined
-  }
-  return chain
-}
-
-/** The container in `root` under the same at-rule chain, created where absent, and laid out as those are. */
-const containerFor = (root: postcss.Root, chain: readonly Ancestor[]) => {
-  let container: postcss.Container = root
-  for (const { name, params, raws } of chain) {
-    let next = container.nodes?.find(
-      (node): node is postcss.AtRule =>
-        node.type === 'atrule' && (node as postcss.AtRule).name === name && (node as postcss.AtRule).params === params,
-    )
-    if (!next) {
-      next = postcss.atRule({ name, params, raws: { ...raws }, nodes: [] })
-      container.append(next)
-    }
-    container = next
-  }
-  return container
-}
-
-/**
- * Move every utility rule a lazily loaded chunk owns into a sheet of that chunk's own.
- *
- * Reads the finished entry sheet — pruned, sublayered, minified or not — and walks its
- * utility rules. A selector naming exactly one class that `ownership` assigns to a chunk is
- * moved to that chunk's sheet under the same at-rule chain: the utilities layer, its sublayer,
- * any media or container query. A rule with several selectors is split per selector, since a
- * merged rule's members can belong to different chunks. Whatever nothing owns stays.
- *
- * Each chunk sheet opens with the entry's layer order and its sublayer order statement, so
- * whichever sheet the document happens to parse first establishes the same order. That is what
- * makes the split safe at all: precedence lives in the layers and sublayers, not in where a rule
- * sits. Where a minifier removed a statement, it is rebuilt from the order of the blocks — the
- * sublayers' in the entry too, since the entry no longer holds every block that placed them.
- *
- * Where the sublayers are written as a tree (`nestsLayers`), each sheet says their order as far as
- * the last one it uses, at each level, in place of that statement. @see layer-tree.ts
- */
-export const splitStaticCss = (
-  css: string,
-  session: StaticCompilationSession,
-  ownership: ChunkOwnership,
-  coOccurrences?: CoOccurrences,
-): SplitStaticCssResult => {
-  const chunks = new Map<string, string>()
-  const moved = new Set<string>()
-  if (!ownership.size || !css.includes('--made-with-bamboo')) return { css, chunks, moved }
-
-  const root = postcss.parse(css)
-  /** The sublayers in the order the browser gives them: first appearance, statement or block. */
-  const sublayers = readUtilityLayers(root, session.utilityLayer)
-  const roots = new Map<string, postcss.Root>()
-  const rootFor = (chunk: string) => {
-    let chunkRoot = roots.get(chunk)
-    if (!chunkRoot) {
-      chunkRoot = postcss.root()
-      roots.set(chunk, chunkRoot)
-    }
-    return chunkRoot
-  }
-
-  const isUtilityRule = (rule: postcss.Rule) => {
-    let parent = rule.parent as postcss.Node | undefined
-    while (parent) {
-      if (parent.type === 'atrule') {
-        const atRule = parent as postcss.AtRule
-        if (atRule.name === 'layer' && atRule.params === session.utilityLayer) return true
-      }
-      parent = parent.parent as postcss.Node | undefined
-    }
-    return false
-  }
-
-  /**
-   * The layers the utilities sit among, in the order the browser gives them: first appearance,
-   * statement or block. Read before anything moves, while every block is still in place.
-   * LightningCSS leaves a statement only for a layer with no block, and the rest as block order.
-   */
-  const layers = new Set<string>()
-  for (const node of root.nodes) {
-    if (node.type !== 'atrule' || (node as postcss.AtRule).name !== 'layer') continue
-    for (const name of (node as postcss.AtRule).params.split(',')) if (name.trim()) layers.add(name.trim())
-  }
-
-  let order: postcss.AtRule | undefined
-  /** The first block of the utilities layer, which a rebuilt statement opens. */
-  let opening: postcss.AtRule | undefined
-  root.walkAtRules('layer', (atRule) => {
-    const parent = atRule.parent
-    if (parent?.type !== 'atrule' || (parent as postcss.AtRule).params !== session.utilityLayer) {
-      if (atRule.nodes && atRule.params === session.utilityLayer) opening ??= atRule
-      return
-    }
-    if (!atRule.nodes) order ??= atRule
-  })
-
-  /** The sublayer each single-class utility selector was written into. */
-  const sublayerOf = (rule: postcss.Rule) => {
-    let parent = rule.parent as postcss.Node | undefined
-    while (parent) {
-      if (parent.type === 'atrule') {
-        const atRule = parent as postcss.AtRule
-        if (atRule.name === 'layer') {
-          const grandparent = atRule.parent as postcss.AtRule | undefined
-          if (grandparent?.type === 'atrule' && grandparent.params === session.utilityLayer) return atRule.params
-        }
-      }
-      parent = parent.parent as postcss.Node | undefined
-    }
-    return undefined
-  }
-
-  /** The class a selector names, where it names one alone. Read once for both walks. */
-  const soleClasses = new Map<string, string | undefined>()
-  const soleClassOf = (selector: string) => {
-    if (soleClasses.has(selector)) return soleClasses.get(selector)
-    let only: string | undefined
-    try {
-      selectorParser((selectors) => {
-        const classes = new Set<string>()
-        selectors.walkClasses((classNode) => {
-          classes.add(bare(classNode.toString().trim().slice(1)))
-        })
-        if (classes.size === 1) only = [...classes][0]
-      }).processSync(selector)
-    } catch {
-      // An authored selector the parser cannot read is not a compiler-owned atom.
-    }
-    soleClasses.set(selector, only)
-    return only
-  }
-
-  /** Where a selector naming one class is styled, read with the class written `.x`, as many share it. */
-  const placesByTemplate = new Map<string, string>()
-  const placeOf = (selector: string) => {
-    const template = selectorParser((selectors) => {
-      selectors.walkClasses((classNode) => {
-        classNode.value = 'x'
-      })
-    }).processSync(selector)
-    let place = placesByTemplate.get(template)
-    if (place === undefined) placesByTemplate.set(template, (place = selectorPlace(template)))
-    return place
-  }
-
-  // What each class sets where, so co-occurring classes that compete in one layer — and therefore
-  // still resolve by source order — can be kept together. Only needed when the caller knows what
-  // co-occurs; without that, nothing can be judged and the split stays as it was.
-  const held = new Set<string>()
-  if (coOccurrences?.size) {
-    const settings = new Map<string, Map<string, Setting[]>>()
-    root.walkRules((rule) => {
-      if (!isUtilityRule(rule)) return
-      const layer = sublayerOf(rule)
-      if (layer === undefined) return
-      const properties: string[] = []
-      for (const node of rule.nodes) if (node.type === 'decl') properties.push(node.prop.toLowerCase())
-      for (const selector of rule.selectors) {
-        const className = soleClassOf(selector)
-        if (className === undefined) continue
-        let mine = settings.get(className)
-        if (!mine) settings.set(className, (mine = new Map()))
-        const each = mine.get(layer)
-        if (each) each.push({ selector, properties })
-        else mine.set(layer, [{ selector, properties }])
-      }
-    })
-    for (const className of unsafeToMove(settings, placeOf, ownership, coOccurrences)) held.add(className)
-  }
-
-  root.walkRules((rule) => {
-    if (!isUtilityRule(rule)) return
-
-    const kept: string[] = []
-    const taken = new Map<string, string[]>()
-    for (const selector of rule.selectors) {
-      let owner: string | undefined
-      const className = soleClassOf(selector)
-      if (className !== undefined && !held.has(className)) {
-        owner = ownership.get(className)
-        if (owner !== undefined) moved.add(className)
-      }
-      if (owner === undefined) kept.push(selector)
-      else (taken.get(owner) ?? taken.set(owner, []).get(owner)!).push(selector)
-    }
-    if (!taken.size) return
-
-    const chain = ancestryOf(rule)
-    for (const [chunk, selectors] of taken) {
-      containerFor(rootFor(chunk), chain).append(rule.clone({ selectors }))
-    }
-    if (kept.length) rule.selectors = kept
-    else rule.remove()
-  })
-
-  // A minifier may have folded the statement into the order of the blocks. LightningCSS does,
-  // and it is Vite 8's default CSS minifier: within one sheet the blocks say the same thing,
-  // but across two they say nothing. The entry no longer places the sublayers that moved out,
-  // so a chunk sheet parsed after it appends them last, and a lower breakpoint then beats a
-  // higher one. So the statement is rebuilt from the order the blocks gave and written into
-  // the entry as well as every chunk. It goes in before emptied wrappers are removed, so the
-  // block it opens is not dropped for having lost its rules.
-  if (roots.size && opening && sublayers.length) {
-    const ordered = sublayers.join(',')
-    if (order?.params.replace(/\s/g, '') !== ordered) {
-      order = postcss.atRule({ name: 'layer', params: ordered })
-      opening.prepend(order)
-    }
-  }
-
-  // Removing the last rule from a condition or layer should remove its wrappers as well.
-  let removed = true
-  while (removed) {
-    removed = false
-    root.walkAtRules((atRule) => {
-      if (atRule.nodes?.length !== 0) return
-      atRule.remove()
-      removed = true
-    })
-  }
-
-  if (session.nestsLayers) nestUtilityLayers(root, session.utilityLayer, sublayers)
-
-  for (const [chunk, chunkRoot] of roots) {
-    if (session.nestsLayers) nestUtilityLayers(chunkRoot, session.utilityLayer, sublayers)
-    else if (order) {
-      const utilities = chunkRoot.nodes.find(
-        (node): node is postcss.AtRule =>
-          node.type === 'atrule' &&
-          (node as postcss.AtRule).name === 'layer' &&
-          (node as postcss.AtRule).params === session.utilityLayer,
-      )
-      utilities?.prepend(order.clone())
-    }
-    // And before the utilities, the layers around them. A chunk sheet the document parses before
-    // the entry — a server can render its link first, a cache can deliver it first — would
-    // otherwise declare `utilities` first, below the reset, base and tokens the entry declares
-    // after it, and preflight and global styles would beat every utility on the page.
-    if (layers.size > 1) chunkRoot.prepend(postcss.atRule({ name: 'layer', params: [...layers].join(',') }))
-    chunks.set(chunk, chunkRoot.toString())
-  }
-
-  return { css: root.toString(), chunks, moved }
-}
+export { splitStaticCss } from './split-static-css'
 
 /** The served stylesheet's source map, as Vite's `load` hook takes one. @see `cssSourceMap` */
 export type CssSourceMap = Rollup.ExistingRawSourceMap

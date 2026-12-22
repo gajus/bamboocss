@@ -44,8 +44,8 @@ covered by more than 3,000 tests.
 
 - 🎯 [Predictable composition](https://bamboocss.com/docs/concepts/cascade-layers) – analyzable style sets merge before
   class allocation; recipes and `css()` share utility atoms
-- 📦 [Per-route CSS](https://bamboocss.com/docs/installation/vite#per-route-stylesheets) – lazy chunks load their
-  exclusive utilities with them
+- 📦 [Per-route CSS](https://bamboocss.com/docs/installation/vite#per-route-stylesheets) – a page loads the utilities
+  its own chunks use, not what other pages do
 - 🔎 [Development source maps](https://bamboocss.com/docs/installation/vite#source-maps-in-development) – DevTools can
   point from a CSS rule to its first style call
 - 🤖 [MCP server](https://bamboocss.com/docs/ai/mcp-server) – AI assistants read your tokens, recipes and usage

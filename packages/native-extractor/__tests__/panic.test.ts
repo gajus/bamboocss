@@ -53,6 +53,8 @@ describe('a panic in the native extractor', () => {
     expect(uncaught).toEqual([])
   })
 
+  const renders = native.renderGraph([], { paths: [], packages: [] })
+
   test.each([
     ['analyze', () => native.analyze('/a.ts', SOURCE, ENTRYPOINTS)],
     ['analyzeMany', () => native.analyzeMany([{ filename: '/a.ts', source: SOURCE }], ENTRYPOINTS)],
@@ -61,6 +63,7 @@ describe('a panic in the native extractor', () => {
     ['tokenTable', () => native.tokenTable([{ path: 'colors.brand', variable: 'var(--colors-brand)' }])],
     ['recipeVariants', () => native.recipeVariants({ button: ['size', 'tone'] })],
     ['renderGraph', () => native.renderGraph([], { paths: [], packages: [] })],
+    ['reached', () => renders.reached([], [])],
   ])('is thrown from %s as an error, and the next call runs', (_, call) => {
     native.__panicNext()
 

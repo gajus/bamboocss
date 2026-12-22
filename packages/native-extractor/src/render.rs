@@ -32,6 +32,10 @@
 //! A count only decides how a class string is written, never which styles an element gets: the
 //! atoms and the compound standing for them have rules in the same sublayers. A count that is wrong
 //! costs bytes, in the sheet or in the page.
+//!
+//! The same edges say what code only one environment holds puts on a page (`RenderGraph::reached`): a
+//! server's shell renders components whose rules no chunk of that page's brings. There a wrong
+//! answer would leave an element without its rules, so where the graph cannot tell it answers yes.
 
 use std::{
     cell::RefCell,
@@ -47,10 +51,10 @@ use oxc_allocator::Allocator;
 use oxc_ast::{
     AstKind,
     ast::{
-        Argument, BindingPattern, CallExpression, Declaration, ExportDefaultDeclarationKind,
-        Expression, FormalParameters, ImportDeclarationSpecifier, ImportExpression,
-        JSXAttributeName, JSXAttributeValue, ModuleExportName, ObjectPropertyKind, PropertyKey,
-        Statement,
+        Argument, ArrayExpressionElement, BindingPattern, CallExpression, Declaration,
+        ExportDefaultDeclarationKind, Expression, FormalParameters, ImportDeclarationSpecifier,
+        ImportExpression, JSXAttributeName, JSXAttributeValue, ModuleExportName,
+        ObjectPropertyKind, PropertyKey, Statement,
     },
 };
 use oxc_semantic::{AstNodes, NodeId, Scoping, SemanticBuilder};
@@ -170,6 +174,37 @@ const ELEMENT_FACTORIES: [&str; 7] = [
     "jsx",
     "jsxDEV",
     "jsxs",
+];
+
+/// Globals that hold no element and no style, and that make none of what they are handed but keep it:
+/// `Object.freeze({ … })`, `new Map([ … ])`. Any other name nothing in a module binds may be one a
+/// plugin imports for it.
+const GLOBALS: [&str; 25] = [
+    "Array",
+    "BigInt",
+    "Boolean",
+    "Date",
+    "Infinity",
+    "Intl",
+    "JSON",
+    "Map",
+    "Math",
+    "NaN",
+    "Number",
+    "Object",
+    "RegExp",
+    "Set",
+    "String",
+    "Symbol",
+    "URL",
+    "document",
+    "globalThis",
+    "navigator",
+    "parseFloat",
+    "parseInt",
+    "process",
+    "undefined",
+    "window",
 ];
 
 fn unwrap<'e, 'a>(mut expression: &'e Expression<'a>) -> &'e Expression<'a> {
@@ -521,6 +556,14 @@ pub(crate) struct ModuleFacts {
     globs: Vec<Glob>,
     /// How many elements' classes each function writes, at the top level first, then by index.
     sites: Vec<u32>,
+    /// The exports that are values which may hold an element or a style, `{ card: css(…) }` or a
+    /// record of icons, rather than functions. @see Collector::may_hold
+    values: HashSet<String>,
+    /// The imports whose members the module reads, `styles.card`, by the function reading them.
+    members: HashSet<(Option<u32>, Target)>,
+    /// Read off its text, or not at all where the parser gave up on it, so that nothing says what it
+    /// exports.
+    scanned: bool,
 }
 
 /// How a module-scope or local binding's value is read: what it stands for.
@@ -630,6 +673,107 @@ impl<'s, 'a> Collector<'s, 'a> {
         let specifier = self.specifier(source.value.as_str());
         self.loaded.insert(import.node_id.get());
         Some(Value::Loaded(specifier, name.to_string()))
+    }
+
+    /// Whether what `expression` makes may hold an element, a style or something to run. Text, a
+    /// number and a record of those cannot, which a module often exports beside its component: a
+    /// GraphQL fragment, a path, a list of options.
+    fn may_hold(&self, expression: &Expression<'_>, depth: u32) -> bool {
+        let argument = |argument: &Argument<'_>| match argument {
+            Argument::SpreadElement(spread) => self.may_hold(&spread.argument, depth),
+            argument => argument
+                .as_expression()
+                .is_none_or(|expression| self.may_hold(expression, depth)),
+        };
+        match unwrap(expression) {
+            Expression::BooleanLiteral(_)
+            | Expression::NullLiteral(_)
+            | Expression::NumericLiteral(_)
+            | Expression::BigIntLiteral(_)
+            | Expression::RegExpLiteral(_)
+            | Expression::StringLiteral(_)
+            | Expression::UnaryExpression(_)
+            | Expression::BinaryExpression(_) => false,
+            Expression::TemplateLiteral(template) => template
+                .expressions
+                .iter()
+                .any(|expression| self.may_hold(expression, depth)),
+            Expression::TaggedTemplateExpression(tagged) => tagged
+                .quasi
+                .expressions
+                .iter()
+                .any(|expression| self.may_hold(expression, depth)),
+            Expression::LogicalExpression(logical) => {
+                self.may_hold(&logical.left, depth) || self.may_hold(&logical.right, depth)
+            }
+            Expression::ConditionalExpression(conditional) => {
+                self.may_hold(&conditional.consequent, depth)
+                    || self.may_hold(&conditional.alternate, depth)
+            }
+            Expression::ArrayExpression(array) => {
+                array.elements.iter().any(|element| match element {
+                    ArrayExpressionElement::SpreadElement(spread) => {
+                        self.may_hold(&spread.argument, depth)
+                    }
+                    ArrayExpressionElement::Elision(_) => false,
+                    element => element
+                        .as_expression()
+                        .is_none_or(|expression| self.may_hold(expression, depth)),
+                })
+            }
+            Expression::ObjectExpression(object) => {
+                object.properties.iter().any(|property| match property {
+                    ObjectPropertyKind::ObjectProperty(property) => {
+                        self.may_hold(&property.value, depth)
+                    }
+                    ObjectPropertyKind::SpreadProperty(spread) => {
+                        self.may_hold(&spread.argument, depth)
+                    }
+                })
+            }
+            Expression::CallExpression(call) => {
+                !self.is_global(&call.callee) || call.arguments.iter().any(argument)
+            }
+            Expression::NewExpression(new) => {
+                !self.is_global(&new.callee) || new.arguments.iter().any(argument)
+            }
+            Expression::ImportMeta(_) => false,
+            Expression::StaticMemberExpression(member) => self.may_hold(&member.object, depth),
+            Expression::ComputedMemberExpression(member) => self.may_hold(&member.object, depth),
+            expression @ Expression::Identifier(_) => {
+                !self.is_global(expression)
+                    && self
+                        .symbol_of(expression)
+                        .is_none_or(|symbol| self.symbol_may_hold(symbol, depth))
+            }
+            _ => true,
+        }
+    }
+
+    /// Whether what a binding is set to may hold an element, a style or something to run.
+    fn symbol_may_hold(&self, symbol: SymbolId, depth: u32) -> bool {
+        if depth > 8 || self.bindings.contains_key(&symbol) {
+            return true;
+        }
+        match self.nodes.kind(self.scoping.symbol_declaration(symbol)) {
+            AstKind::VariableDeclarator(declarator) => declarator
+                .init
+                .as_ref()
+                .is_none_or(|init| self.may_hold(init, depth + 1)),
+            AstKind::TSEnumDeclaration(_) => false,
+            _ => true,
+        }
+    }
+
+    /// Whether an expression is one of `GLOBALS` or a member of one, `Object.freeze`.
+    fn is_global(&self, expression: &Expression<'_>) -> bool {
+        match unwrap(expression) {
+            expression @ Expression::Identifier(identifier) => {
+                GLOBALS.contains(&identifier.name.as_str()) && self.symbol_of(expression).is_none()
+            }
+            Expression::StaticMemberExpression(member) => self.is_global(&member.object),
+            _ => false,
+        }
     }
 
     fn bind(&mut self, symbol: Option<SymbolId>, target: Target) {
@@ -818,6 +962,11 @@ impl<'s, 'a> Collector<'s, 'a> {
                 let target = Target::Import(*specifier, name);
                 self.read(member, target);
             }
+            (Use::Member(member, _), Target::Import(..)) => {
+                if let Some(from) = self.from(context_of(self.nodes, member)) {
+                    self.facts.members.insert((from, target));
+                }
+            }
             (Use::Member(..), _) => {}
             (Use::Site(site, weight), Target::Module(_)) => {
                 // A namespace used whole: every export may run, as often as whoever runs it.
@@ -988,6 +1137,7 @@ fn collect(filename: &str, source: &str) -> ModuleFacts {
     let parsed = crate::evaluator::parse_source(&allocator, source, filename);
     let facts = ModuleFacts {
         hash: content_hash(source),
+        scanned: parsed.panicked,
         ..ModuleFacts::default()
     };
     if parsed.panicked {
@@ -1209,6 +1359,8 @@ fn collect(filename: &str, source: &str) -> ModuleFacts {
         symbol.and_then(|symbol| collector.bindings.get(&symbol).cloned())
     };
     let mut exports: Vec<(String, Target)> = Vec::new();
+    // And that may hold an element or a style.
+    let mut values: HashSet<String> = HashSet::new();
     for statement in &parsed.program.body {
         match statement {
             Statement::ExportDeclaration(export) => {
@@ -1229,8 +1381,23 @@ fn collect(filename: &str, source: &str) -> ModuleFacts {
                                 && let Some(target) = binding(&collector, id.symbol_id.get())
                             {
                                 exports.push((id.name.to_string(), target));
+                            } else if declarator
+                                .init
+                                .as_ref()
+                                .is_none_or(|init| collector.may_hold(init, 0))
+                            {
+                                values.extend(
+                                    declarator
+                                        .id
+                                        .get_binding_identifiers()
+                                        .iter()
+                                        .map(|id| id.name.to_string()),
+                                );
                             }
                         }
+                    }
+                    Declaration::ClassDeclaration(class) => {
+                        values.extend(class.id.as_ref().map(|id| id.name.to_string()));
                     }
                     _ => {}
                 }
@@ -1248,6 +1415,8 @@ fn collect(filename: &str, source: &str) -> ModuleFacts {
                     });
                     if let Some(target) = binding(&collector, symbol) {
                         exports.push((export_name(&specifier.exported), target));
+                    } else if symbol.is_some_and(|symbol| collector.symbol_may_hold(symbol, 0)) {
+                        values.insert(export_name(&specifier.exported));
                     }
                 }
             }
@@ -1292,12 +1461,19 @@ fn collect(filename: &str, source: &str) -> ModuleFacts {
                 };
                 if let Some(target) = target {
                     exports.push(("default".to_string(), target));
+                } else if export
+                    .declaration
+                    .as_expression()
+                    .is_none_or(|expression| collector.may_hold(expression, 0))
+                {
+                    values.insert("default".to_string());
                 }
             }
             _ => {}
         }
     }
     collector.facts.exports = exports;
+    collector.facts.values = values;
     collector.facts
 }
 
@@ -1696,7 +1872,10 @@ fn read_all(files: &[String]) -> Vec<Option<Arc<ModuleFacts>>> {
                 }
             };
         }
-        let mut facts = ModuleFacts::default();
+        let mut facts = ModuleFacts {
+            scanned: true,
+            ..ModuleFacts::default()
+        };
         for specifier in scanned_specifiers(source) {
             let index = u32::try_from(facts.specifiers.len()).unwrap_or(u32::MAX);
             facts.specifiers.push(specifier);
@@ -2056,6 +2235,11 @@ impl ModuleRuns {
 #[derive(Default)]
 pub(crate) struct RenderGraph {
     modules: HashMap<String, ModuleRuns>,
+    /// Every module read, and the node of its top level, which its functions' follow.
+    paths: Vec<String>,
+    base: Vec<usize>,
+    /// The functions each node runs, and the top level of each module it reads a value of.
+    reads: Vec<Vec<u32>>,
 }
 
 impl RenderGraph {
@@ -2063,6 +2247,64 @@ impl RenderGraph {
     pub(crate) fn module(&self, filename: &str, source: &str) -> Option<&ModuleRuns> {
         let runs = self.modules.get(&normalize_path(filename))?;
         (runs.hash == content_hash(source)).then_some(runs)
+    }
+
+    /// The files of `through` that the code of `from` can render, call or read an element or a style
+    /// of anything in, itself or by what it reaches of the others: what a page rendered by code only
+    /// one environment holds has on it, beyond what that code writes itself.
+    ///
+    /// By function, so that a module reached for a helper brings what the helper runs and not what
+    /// the component beside it renders, and with the module's top level, where the values its
+    /// functions read are made. A module only a loader of a glob loads is a page of its own, and is
+    /// not reached through it.
+    pub(crate) fn reached(&self, from: &[String], through: &[String]) -> Vec<String> {
+        let index_of: HashMap<&str, usize> = self
+            .paths
+            .iter()
+            .enumerate()
+            .map(|(index, path)| (path.as_str(), index))
+            .collect();
+        let modules = |files: &[String]| -> Vec<usize> {
+            files
+                .iter()
+                .filter_map(|file| index_of.get(normalize_path(file).as_str()).copied())
+                .collect()
+        };
+        let mut open = vec![false; self.paths.len()];
+        for module in modules(through) {
+            open[module] = true;
+        }
+        let mut pending: Vec<usize> = Vec::new();
+        for module in modules(from) {
+            open[module] = false;
+            let next = self.base.get(module + 1).copied();
+            pending.extend(self.base[module]..next.unwrap_or(self.reads.len()));
+        }
+        let mut seen = vec![false; self.reads.len()];
+        let mut entered = vec![false; self.paths.len()];
+        while let Some(node) = pending.pop() {
+            if std::mem::replace(&mut seen[node], true) {
+                continue;
+            }
+            for &to in &self.reads[node] {
+                let to = to as usize;
+                let module = self.module_of(to);
+                if open[module] {
+                    entered[module] = true;
+                    pending.extend([to, self.base[module]]);
+                }
+            }
+        }
+        let reached = self.paths.iter().zip(entered);
+        reached
+            .filter(|&(_, entered)| entered)
+            .map(|(path, _)| path.clone())
+            .collect()
+    }
+
+    /// The module a node is of.
+    fn module_of(&self, node: usize) -> usize {
+        self.base.partition_point(|&start| start <= node) - 1
     }
 
     pub(crate) fn build(files: &[String], options: &GraphOptions) -> Self {
@@ -2135,7 +2377,10 @@ impl RenderGraph {
             base: &base,
             exports: RefCell::new(HashMap::new()),
             every: RefCell::new(HashMap::new()),
+            holders: RefCell::new(HashMap::new()),
         };
+        // What each node reads a value of, beside what it runs. @see RenderGraph::reached
+        let mut reads: Vec<Vec<u32>> = vec![Vec::new(); total];
         let mut in_edges: Vec<Vec<(u32, Weight)>> = vec![Vec::new(); total];
         let mut out_edges: Vec<Vec<(u32, Weight)>> = vec![Vec::new(); total];
         // The edges a page's own code follows: all but those into a module a loader loads.
@@ -2167,9 +2412,21 @@ impl RenderGraph {
                 if globbed {
                     continue;
                 }
+                reads[from].extend(linker.held(module, target, &targets));
                 for to in targets {
                     edge(from, to, *weight, lazy);
                 }
+            }
+            for (from, target) in &collected.members {
+                let from = from.map_or(base[module], |index| base[module] + 1 + index as usize);
+                let targets = linker.targets(module, target, Weight::Unknown);
+                // `Menu.Item`, set on the function it is a member of: by the module declaring that one.
+                let declared = targets.first().map(|&node| {
+                    let module = base.partition_point(|&start| start <= node) - 1;
+                    u32::try_from(base[module]).unwrap_or(u32::MAX)
+                });
+                reads[from].extend(declared);
+                reads[from].extend(linker.held(module, target, &targets));
             }
             // A library's every export is rendered by whoever installs it, as often as they do.
             if options.library {
@@ -2220,7 +2477,17 @@ impl RenderGraph {
                 },
             );
         }
-        Self { modules }
+        for (reads, runs) in reads.iter_mut().zip(&out_edges) {
+            reads.extend(runs.iter().map(|&(to, _)| to));
+            reads.sort_unstable();
+            reads.dedup();
+        }
+        Self {
+            modules,
+            paths: paths.into_iter().cloned().collect(),
+            base,
+            reads,
+        }
     }
 }
 
@@ -2233,6 +2500,7 @@ struct Linker<'l> {
     base: &'l [usize],
     exports: RefCell<HashMap<(usize, String), Option<usize>>>,
     every: RefCell<HashMap<usize, Vec<usize>>>,
+    holders: RefCell<HashMap<(usize, String), Option<usize>>>,
 }
 
 impl Linker<'_> {
@@ -2290,6 +2558,87 @@ impl Linker<'_> {
         found.dedup();
         self.every.borrow_mut().insert(module, found.clone());
         found
+    }
+
+    /// The module declaring what `module` exports as `name`, followed through re-exports, where that
+    /// is a value that may hold an element or a style.
+    fn holder(&self, module: usize, name: &str) -> Option<usize> {
+        let facts = &self.facts[module];
+        if facts.scanned || facts.values.contains(name) {
+            return Some(module);
+        }
+        let key = (module, name.to_string());
+        if let Some(found) = self.holders.borrow().get(&key) {
+            return *found;
+        }
+        // A cycle of re-exports names nothing.
+        self.holders.borrow_mut().insert(key.clone(), None);
+        let found = match facts.exports.iter().find(|(exported, _)| exported == name) {
+            Some((_, Target::Import(specifier, imported))) => self
+                .module_of(module, *specifier)
+                .and_then(|target| self.holder(target, imported)),
+            Some((_, Target::Module(specifier))) => self.module_of(module, *specifier),
+            Some(_) => None,
+            None if name != "default" => facts.stars.iter().find_map(|&star| {
+                self.module_of(module, star)
+                    .and_then(|target| self.holder(target, name))
+            }),
+            None => None,
+        };
+        self.holders.borrow_mut().insert(key, found);
+        found
+    }
+
+    /// `module` and every module it re-exports of, into `found`.
+    fn re_exported(&self, module: usize, found: &mut Vec<usize>) {
+        if found.contains(&module) {
+            return;
+        }
+        found.push(module);
+        let facts = &self.facts[module];
+        let named = facts.exports.iter().filter_map(|(_, target)| match target {
+            Target::Import(specifier, _) | Target::Module(specifier) => Some(specifier),
+            _ => None,
+        });
+        for &specifier in named.chain(&facts.stars) {
+            if let Some(target) = self.module_of(module, specifier) {
+                self.re_exported(target, found);
+            }
+        }
+    }
+
+    /// The top level of each module a site in `module` naming `target` can read an element or a style
+    /// of, given the functions it runs.
+    fn held(&self, module: usize, target: &Target, runs: &[usize]) -> Vec<u32> {
+        let mut found = Vec::new();
+        match target {
+            Target::Function(_) => {}
+            Target::Import(specifier, name) | Target::Lazy(specifier, name) => {
+                if runs.is_empty()
+                    && let Some(target) = self.module_of(module, *specifier)
+                {
+                    found.extend(self.holder(target, name));
+                }
+            }
+            Target::Module(specifier) => {
+                if let Some(target) = self.module_of(module, *specifier) {
+                    self.re_exported(target, &mut found);
+                }
+            }
+            Target::Glob(index) => {
+                for &target in self.globbed[module]
+                    .get(*index as usize)
+                    .into_iter()
+                    .flatten()
+                {
+                    self.re_exported(target, &mut found);
+                }
+            }
+        }
+        found
+            .into_iter()
+            .map(|module| u32::try_from(self.base[module]).unwrap_or(u32::MAX))
+            .collect()
     }
 
     /// The functions a site in `module` naming `target` runs.
@@ -2653,7 +3002,10 @@ mod tests {
     }
 
     mod tempfile_dir {
-        use std::path::PathBuf;
+        use std::{
+            path::PathBuf,
+            sync::atomic::{AtomicUsize, Ordering},
+        };
 
         pub(super) struct Dir {
             pub(super) path: PathBuf,
@@ -2661,12 +3013,15 @@ mod tests {
 
         impl Dir {
             pub(super) fn new() -> Self {
+                // Tests run at once, and a clock can tick slower than they make folders.
+                static MADE: AtomicUsize = AtomicUsize::new(0);
                 let path = std::env::temp_dir().join(format!(
-                    "bamboo-render-{}-{}",
+                    "bamboo-render-{}-{}-{}",
                     std::process::id(),
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
-                        .map_or(0, |elapsed| elapsed.as_nanos())
+                        .map_or(0, |elapsed| elapsed.as_nanos()),
+                    MADE.fetch_add(1, Ordering::Relaxed)
                 ));
                 std::fs::create_dir_all(&path).expect("a scratch folder");
                 Self { path }
@@ -3281,6 +3636,256 @@ mod tests {
                 assert!(!count(&dir, &graph, "modals/row.tsx", row, "function Row").at_most_once());
             }
         }
+    }
+
+    /// What `from` reaches of every other file, by name and in order.
+    fn reached(files: &[(&str, &str)], from: &[&str]) -> Vec<String> {
+        let others: Vec<&str> = files
+            .iter()
+            .map(|&(name, _)| name)
+            .filter(|name| !from.contains(name))
+            .collect();
+        reached_through(files, from, &others)
+    }
+
+    fn reached_through(files: &[(&str, &str)], from: &[&str], through: &[&str]) -> Vec<String> {
+        let (dir, graph) = graph(files);
+        let at = |names: &[&str]| -> Vec<String> {
+            names
+                .iter()
+                .map(|name| dir.path.join(name).to_string_lossy().into_owned())
+                .collect()
+        };
+        let mut found: Vec<String> = graph
+            .reached(&at(from), &at(through))
+            .into_iter()
+            .map(|path| {
+                Path::new(&path)
+                    .file_name()
+                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+            })
+            .collect();
+        found.sort();
+        found
+    }
+
+    const AVATAR: &str = "export function Avatar() { return <img className={css({})} /> }\n";
+
+    #[test]
+    fn code_reaches_what_it_renders_and_what_that_renders() {
+        let files = [
+            (
+                "shell.tsx",
+                "import { Card } from './card'\nexport function shell() { return render(<Card />) }\n",
+            ),
+            (
+                "card.tsx",
+                "import { Avatar } from './avatar'\nexport function Card() { return <div><Avatar /></div> }\nexport function Unused() { return <Other /> }\nimport { Other } from './other'\n",
+            ),
+            ("avatar.tsx", AVATAR),
+            ("other.tsx", "export function Other() { return <i /> }\n"),
+        ];
+        assert_eq!(reached(&files, &["shell.tsx"]), ["avatar.tsx", "card.tsx"]);
+        // Followed only through the files it is given: what the card renders is reached with it.
+        assert_eq!(
+            reached_through(&files, &["shell.tsx"], &["avatar.tsx", "other.tsx"]),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_module_read_for_a_helper_or_text_brings_no_component_of_it() {
+        let card = "import { Avatar } from './avatar'\nexport const CARD = gql`fragment Card on User { name }`\nexport const HOST = process.env.HOST ?? import.meta.env.HOST\nexport const PATHS = Object.freeze({ card: '/card', all: ['/a', `/b`] })\nexport const nameOf = (user) => user.name\nexport function Card() { return <Avatar /> }\n";
+        for (data, found) in [
+            // Text, and a record of it: nothing of the module is on the page.
+            (
+                "import { CARD, PATHS, HOST } from './card'\nexport const data = () => query(CARD, HOST, PATHS.card)\n",
+                vec![],
+            ),
+            // A helper: the module, whose styles it may return, and not what the card renders.
+            (
+                "import { nameOf } from './card'\nexport const data = (user) => nameOf(user)\n",
+                vec!["card.tsx".to_string()],
+            ),
+        ] {
+            let files = [
+                ("data.ts", data),
+                ("card.tsx", card),
+                ("avatar.tsx", AVATAR),
+            ];
+            assert_eq!(reached(&files, &["data.ts"]), found, "{data}");
+        }
+    }
+
+    #[test]
+    fn code_reaches_the_modules_whose_styles_and_elements_it_reads() {
+        for (read, module) in [
+            (
+                "import { card } from './held'\nexport const a = () => <Box className={card} />\n",
+                "export const card = css({})\n",
+            ),
+            (
+                "import { styles } from './held'\nexport const a = () => <Box className={styles.card} />\n",
+                "export const styles = { card: css({}) }\n",
+            ),
+            (
+                "import { styles } from './held'\nexport const a = (key) => cx(styles[key])\n",
+                "const styles = { card: css({}) }\nexport { styles }\n",
+            ),
+            (
+                "import { styles } from './held'\nconst { card } = styles\nexport const a = () => card\n",
+                "export const styles = { ...base, card: css({}) }\n",
+            ),
+            (
+                "import icons from './held'\nexport const a = (name) => icons[name]\n",
+                "export default { add: <Plus /> }\n",
+            ),
+            (
+                "import * as held from './held'\nexport const a = () => held.card\n",
+                "export const card = css({})\n",
+            ),
+            (
+                "import * as held from './held'\nexport const a = (key) => held[key]\n",
+                "export const card = css({})\n",
+            ),
+            (
+                "import { Panel } from './held'\nexport const a = () => <Panel />\n",
+                "export class Panel extends Component { render() { return <div className={css({})} /> } }\n",
+            ),
+            (
+                "import { card } from './held'\nexport const a = () => card\n",
+                "const base = css({})\nexport const card = base\n",
+            ),
+            (
+                "import { card } from './held'\nexport const a = () => card\n",
+                "let card\ncard = css({})\nexport { card }\n",
+            ),
+            (
+                "import { Panel } from './held'\nexport const a = () => <Panel />\n",
+                "export const Panel = styled(Base)\n",
+            ),
+            (
+                "const held = () => import('./held')\nexport const a = async () => (await held()).card\n",
+                "export const card = css({})\n",
+            ),
+        ] {
+            let files = [("shell.tsx", read), ("held.tsx", module)];
+            assert_eq!(
+                reached(&files, &["shell.tsx"]),
+                ["held.tsx"],
+                "{read}{module}"
+            );
+            // The same through a barrel, whether it names what it re-exports or not.
+            if read.contains("default") || read.contains("import icons") || read.contains("import(")
+            {
+                continue;
+            }
+            let barrelled = read.replace("./held", "./index");
+            for barrel in ["export * from './held'\n".to_string(), {
+                let name = if module.contains("Panel") {
+                    "Panel"
+                } else if module.contains("styles") {
+                    "styles"
+                } else {
+                    "card"
+                };
+                format!("export {{ {name} }} from './held'\n")
+            }] {
+                let files = [
+                    ("shell.tsx", barrelled.as_str()),
+                    ("index.ts", barrel.as_str()),
+                    ("held.tsx", module),
+                    ("beside.tsx", "export const other = css({})\n"),
+                ];
+                let found = reached(&files, &["shell.tsx"]);
+                assert!(
+                    found.contains(&"held.tsx".to_string())
+                        && !found.contains(&"beside.tsx".to_string()),
+                    "{barrelled}{barrel}{module}{found:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn code_reaches_the_members_a_component_is_given() {
+        let menu = "import { Avatar } from './avatar'\nfunction MenuRoot() { return <ul /> }\n";
+        for declared in [
+            "MenuRoot.Item = Avatar\nexport { MenuRoot as Menu }\n",
+            "export const Menu = Object.assign(MenuRoot, { Item: Avatar })\n",
+            "export const Menu = { Root: MenuRoot, Item: Avatar }\n",
+        ] {
+            let menu = format!("{menu}{declared}");
+            let files = [
+                (
+                    "shell.tsx",
+                    "import { Menu } from './menu'\nexport const a = () => <Menu.Item />\n",
+                ),
+                ("menu.tsx", menu.as_str()),
+                ("avatar.tsx", AVATAR),
+            ];
+            assert_eq!(
+                reached(&files, &["shell.tsx"]),
+                ["avatar.tsx", "menu.tsx"],
+                "{declared}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_component_a_loader_loads_is_reached_and_a_page_of_a_glob_is_not() {
+        let page = "export default function Page() { return <p className={css({})} /> }\n";
+        for (shell, found) in [
+            (
+                "const Page = lazy(() => import('./page'))\nexport const a = () => <Page />\n",
+                vec!["page.tsx".to_string()],
+            ),
+            (
+                "export const a = async () => (await import('./page')).default\n",
+                vec!["page.tsx".to_string()],
+            ),
+            (
+                "const pages = import.meta.glob('./page.tsx', { eager: true })\nexport const a = (at) => pages[at].default\n",
+                vec!["page.tsx".to_string()],
+            ),
+            // A server's router lists the pages the client's own does.
+            (
+                "const pages = import.meta.glob('./page.tsx')\nexport const a = (at) => pages[at]()\n",
+                vec![],
+            ),
+        ] {
+            let files = [("shell.tsx", shell), ("page.tsx", page)];
+            assert_eq!(reached(&files, &["shell.tsx"]), found, "{shell}");
+        }
+    }
+
+    #[test]
+    fn a_file_the_graph_does_not_parse_reaches_all_it_imports() {
+        let files = [
+            (
+                "shell.vue",
+                "<script setup>\nimport { Card, card } from './card'\n</script>\n<template><Card :class=\"card\" /></template>\n",
+            ),
+            (
+                "card.tsx",
+                "import { Avatar } from './avatar'\nexport const card = css({})\nexport function Card() { return <Avatar /> }\n",
+            ),
+            ("avatar.tsx", AVATAR),
+        ];
+        assert_eq!(reached(&files, &["shell.vue"]), ["avatar.tsx", "card.tsx"]);
+        // And one that imports it is taken to read what it may hold.
+        let files = [
+            (
+                "shell.tsx",
+                "import Card from './card.vue'\nexport const a = () => h(Card)\n",
+            ),
+            (
+                "card.vue",
+                "<script setup>\nimport { Avatar } from './avatar'\n</script>\n",
+            ),
+            ("avatar.tsx", AVATAR),
+        ];
+        assert_eq!(reached(&files, &["shell.tsx"]), ["avatar.tsx", "card.vue"]);
     }
 
     #[test]

@@ -21,8 +21,9 @@ const Card = (props) => <div className={cx(css({ padding: '4' }), props.classNam
 Every join outside `cx` is reported: `clsx`, `classnames` and a `cn` wrapper, a template literal, `+` and an array's
 `join()`. The build cannot see them, which matters when the Vite plugin
 [splits the stylesheet per route](https://bamboocss.com/docs/installation/vite#per-route-stylesheets): it keeps the
-atoms a `cx()` joins with an outside class in the entry sheet, so a class passed in from a lazily loaded route loads
-after them, but with any other join, which class applies can change with the route the visitor opened first.
+atoms a `cx()` joins with an outside class beside every rule only source order ranks against them, so the same one
+applies whichever sheet loads last, but with any other join, which class applies can change with the route the visitor
+opened first.
 
 Only a `cx` imported from Bamboo is known to merge. A `cx` imported from `classnames`, or one the file defines, is a
 join like any other and is reported.

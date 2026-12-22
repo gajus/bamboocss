@@ -98,6 +98,12 @@ export function recipeVariants(variants: Record<string, string[]>): NativeRecipe
  */
 export declare class NativeRenderGraph {
   private constructor()
+  /**
+   * The files of `through` that the code of `files` can render, call or read an element or a style
+   * of anything in, itself or by what it reaches of the others. A server's shell reaches the
+   * components it renders, whichever pages of the client's hold them.
+   */
+  reached(files: string[], through: string[]): string[]
 }
 
 export interface NativeRenderGraphOptions {

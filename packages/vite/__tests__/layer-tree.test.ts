@@ -6,6 +6,7 @@ import { cascadeOrder } from '../../core/__tests__/cascade-oracle'
 import { bamboocssCss } from '../src/css'
 import { optimizeStaticCssAssets, pruneStaticCss, splitStaticCss } from '../src/css-output-module'
 import { createStaticCompilationSession } from '../src/static-session'
+import { permutations, planOf } from './split-fixture'
 
 /**
  * The layers inside the utilities, which core writes side by side, `u0`, `u1` and on, and an
@@ -62,6 +63,13 @@ const folded = (names: readonly string[], used: readonly string[] = names) => {
 }
 
 const prune = (css: string, nestsLayers = true) => pruneStaticCss(css, session(nestsLayers))
+
+/** `css` with each of `owners`' classes moved to the sheet of its chunk. */
+const split = (css: string, owners: Iterable<readonly [className: string, chunk: string]>) => {
+  const holding = session()
+  for (const [className] of owners) holding.prunableClasses.add(className)
+  return splitStaticCss(css, holding, planOf(owners))
+}
 const colors = (css: string) => cascadeOrder(css).color
 
 /** Every third layer or so, by a fixed sequence, and always the first of `names` and the last. */
@@ -72,11 +80,6 @@ const someOf = (names: readonly string[]) => {
     return at === 0 || at === names.length - 1 || seed % 3 === 0
   })
 }
-
-const permutations = <T>(items: readonly T[]): T[][] =>
-  items.length < 2
-    ? [[...items]]
-    : items.flatMap((item, at) => permutations(items.filter((_, each) => each !== at)).map((rest) => [item, ...rest]))
 
 /** The text of the utilities layer, whose block is the last thing before the sentinel. */
 const utilitiesOf = (css: string) => css.slice(css.indexOf('@layer utilities{'), css.indexOf(':root{'))
@@ -159,17 +162,15 @@ describe('the layers inside the utilities, in an application’s build', () => {
     const names = layersOf(200)
     const used = someOf(names)
     const chunks = ['a.js', 'b.js', 'c.js']
-    const ownership = new Map(
-      used.flatMap((name, at) => (at % 4 === 3 ? [] : [[`in-${name}`, chunks[at % 4]!] as [string, string]])),
-    )
+    const owners = used.flatMap((name, at) => (at % 4 === 3 ? [] : [[`in-${name}`, chunks[at % 4]!] as const]))
     for (const write of [sheet, spaced, folded]) {
       const flat = write(names, used)
       const ranked = colors(flat)
-      const split = splitStaticCss(prune(flat), session(), ownership)
+      const divided = split(prune(flat), owners)
 
-      expect(split.moved.size).toBe(ownership.size)
-      expect([...split.chunks.keys()].sort()).toEqual(chunks)
-      for (const sheets of permutations([split.css, ...split.chunks.values()])) {
+      expect(divided.moved.size).toBe(owners.length)
+      expect([...divided.chunks.keys()].sort()).toEqual(chunks)
+      for (const sheets of permutations([divided.css, ...divided.chunks.values()])) {
         expect(colors(sheets.join('\n')), write.name).toEqual(ranked)
       }
     }
@@ -177,11 +178,10 @@ describe('the layers inside the utilities, in an application’s build', () => {
 
   test('are said in a chunk’s sheet as far as the last one it uses', () => {
     const names = layersOf(300)
-    const ownership = new Map([
+    const { chunks } = split(prune(sheet(names)), [
       ['in-u2', 'plain.js'],
       ['in-u92', 'deep.js'],
     ])
-    const { chunks } = splitStaticCss(prune(sheet(names)), session(), ownership)
 
     expect(chunks.get('plain.js')).toBe(
       '@layer reset,base,tokens,utilities;' +
@@ -199,12 +199,12 @@ describe('the layers inside the utilities, in an application’s build', () => {
     const css =
       `@layer base{*{color:red}}@layer utilities{@layer u0{.in-u0{color:red}}}@layer overrides{.last{color:red}}` +
       `:root{--made-with-bamboo:🌱}`
-    const split = splitStaticCss(prune(css), session(), new Map([['in-u0', 'route.js']]))
-    const chunk = split.chunks.get('route.js')!
+    const divided = split(prune(css), [['in-u0', 'route.js']])
+    const chunk = divided.chunks.get('route.js')!
 
-    expect(split.css).not.toContain('in-u0')
-    expect(colors(split.css + chunk)).toEqual(['*', '.in-u0', '.last'])
-    expect(colors(chunk + split.css)).toEqual(['*', '.in-u0', '.last'])
+    expect(divided.css).not.toContain('in-u0')
+    expect(colors(divided.css + chunk)).toEqual(['*', '.in-u0', '.last'])
+    expect(colors(chunk + divided.css)).toEqual(['*', '.in-u0', '.last'])
   })
 
   test('hold a rule core writes into no layer as they did, over every one of them', () => {
@@ -232,11 +232,10 @@ describe('a tree read again', () => {
     ['mixins alone', ['compositions']],
     ['nothing', []],
   ])('comes out byte for byte as it went in: %s', (_, used) => {
-    const nothing = new Map([['nobody', 'route.js']])
     for (const write of [sheet, spaced, folded]) {
       const css = prune(write(names, used))
       expect(prune(css), write.name).toBe(css)
-      expect(splitStaticCss(css, session(), nothing).css, write.name).toBe(css)
+      expect(split(css, [['nobody', 'route.js']]).css, write.name).toBe(css)
     }
   })
 

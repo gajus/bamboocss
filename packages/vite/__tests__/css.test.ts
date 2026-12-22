@@ -704,6 +704,7 @@ describe('late CSS asset renaming', () => {
     code: string
     map: null
     referencedFiles?: string[]
+    viteMetadata?: { importedCss: Set<string>; importedAssets: Set<string> }
   }
 
   const cssAsset = () => ({ type: 'asset' as const, fileName: CSS_NAME, names: [], source: prunableSheet() })
@@ -752,6 +753,24 @@ describe('late CSS asset renaming', () => {
     optimizeStaticCssAssets(bundle as never, sessionWithPruning())
 
     expect(entry.referencedFiles).toEqual([renamedName(bundle)])
+  })
+
+  /**
+   * What Vite's manifest lists beside a chunk: its stylesheets, and the assets its code asks for by
+   * URL, the sheet itself among those for `virtual:bamboo.css?url`. Left under the name nothing was
+   * written by, it had React Router move a file that did not exist and fail the build.
+   */
+  test("moves the name in the lists Vite's manifest is written from", () => {
+    const other = 'assets/logo-cccccccc.svg'
+    const viteMetadata = { importedCss: new Set([CSS_NAME]), importedAssets: new Set([other, CSS_NAME]) }
+    const { bundle } = bundleWith({ ...chunk(), viteMetadata })
+
+    optimizeStaticCssAssets(bundle as never, sessionWithPruning())
+
+    const next = renamedName(bundle)
+    expect(next).not.toBe(CSS_NAME)
+    expect([...viteMetadata.importedCss]).toEqual([next])
+    expect([...viteMetadata.importedAssets]).toEqual([other, next])
   })
 
   test('leaves the asset name alone when pruning changed nothing', () => {

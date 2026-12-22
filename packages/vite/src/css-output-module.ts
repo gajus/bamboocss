@@ -93,10 +93,14 @@ const replaceAssetReferences = (
     if (referencedFiles) output.referencedFiles = referencedFiles.map(replace)
 
     // Vite's HTML, manifest, preload, and SSR-manifest passes consume this metadata. It is
-    // deliberately not in Rollup's public type.
-    const importedCss = (output as typeof output & { viteMetadata?: { importedCss?: Set<string> } }).viteMetadata
-      ?.importedCss
+    // deliberately not in Rollup's public type. A sheet asked for by its URL is one of the assets:
+    // left there under the old name, the manifest listed a file nothing wrote, and React Router,
+    // which moves each asset a server's lists to the client's output, failed the build over it.
+    const { importedCss, importedAssets } =
+      (output as typeof output & { viteMetadata?: { importedCss?: Set<string>; importedAssets?: Set<string> } })
+        .viteMetadata ?? {}
     if (importedCss?.delete(previous)) importedCss.add(next)
+    if (importedAssets?.delete(previous)) importedAssets.add(next)
   }
 }
 

@@ -1,5 +1,11 @@
 # @bamboocss/preset-bamboo
 
+## 1.68.4
+
+### Patch Changes
+
+- @bamboocss/types@1.68.4
+
 ## 1.68.3
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@bamboocss/vite",
-  "version": "1.68.3",
+  "version": "1.68.4",
   "description": "Vite integration for Bamboo CSS",
   "homepage": "https://bamboocss.com",
   "license": "MIT",

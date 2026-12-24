@@ -67,8 +67,8 @@ export interface CompilationHost {
   setCommand(command: 'build' | 'serve'): void
   /** Whether a build rebuilds on change: it then reloads the config only once it changed. */
   setWatch(enabled: boolean): void
-  /** Whether a dev server will emit a source map for the stylesheet, which needs atom origins. */
-  setDevSourcemap(enabled: boolean): void
+  /** Record first call sites for a development source map or a build's selector report. */
+  setAtomOrigins(enabled: boolean): void
   /** Whether `include` covers this path and `exclude` does not. `true` before a Builder exists. */
   isSourceFile(filePath: string): boolean
   /** Whether the inventory holds files of a package, by name. `true` before a Builder exists. */
@@ -117,7 +117,7 @@ export const createCompilationHost = (options: CompilationHostOptions = {}): Com
 
   let command: 'build' | 'serve' = 'build'
   let watch = false
-  let devSourcemap = false
+  let atomOrigins = false
   let builder: Builder | undefined
   let generation: CompilationGeneration | undefined
   let nextGenerationId = 0
@@ -205,7 +205,7 @@ export const createCompilationHost = (options: CompilationHostOptions = {}): Com
         cwd,
         dev: command === 'serve',
         watch: command === 'build' && watch,
-        atomOrigins: command === 'serve' && devSourcemap,
+        atomOrigins,
         ...(command === 'serve' ? { sourceChanges } : {}),
       })
       return publish()
@@ -245,8 +245,8 @@ export const createCompilationHost = (options: CompilationHostOptions = {}): Com
       watch = enabled
     },
 
-    setDevSourcemap(enabled) {
-      devSourcemap = enabled
+    setAtomOrigins(enabled) {
+      atomOrigins = enabled
     },
 
     isSourceFile(filePath) {

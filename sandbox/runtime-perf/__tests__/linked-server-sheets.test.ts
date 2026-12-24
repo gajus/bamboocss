@@ -50,7 +50,6 @@ const STYLES = {
 }
 type Style = keyof typeof STYLES
 const style = (name: Style) => `css({ width: '[${STYLES[name]}]' })`
-/** Two declarations, which a build writes as a compound. */
 const pair = (name: Style) => `css({ width: '[${STYLES[name]}]', height: '[1.1px]' })`
 
 const head = `import { css, cx } from '../styled-system/css'\n`
@@ -137,7 +136,6 @@ interface SiteOptions {
   /** Code a plugin adds to the island in the browser's build, which its file does not hold. */
   added?: string
   splitCss?: boolean
-  compoundClasses?: boolean
   pruneCss?: boolean
 }
 
@@ -299,7 +297,6 @@ for (const [version, create] of [
       ['by default', {}],
       ['with one stylesheet for all the CSS', { cssCodeSplit: false }],
       ['with its utilities in one sheet', { splitCss: false }],
-      ['with atoms alone', { compoundClasses: false }],
     ])(
       'links each page a sheet with every rule it needs, %s',
       async (_, options: SiteOptions) => {
@@ -339,26 +336,19 @@ for (const [version, create] of [
       60_000,
     )
 
-    test.each([
-      ['by default', {}],
-      ['with atoms alone', { compoundClasses: false }],
-    ])(
-      'links a page with no style of its own a sheet with the rules of its island, %s',
-      async (_, options: SiteOptions) => {
-        const { pages, browser } = await build(create, { ...options, pages: APP })
+    test('links a page with no style of its own a sheet with the rules of its island', async () => {
+      const { pages, browser } = await build(create, { pages: APP })
 
-        expect(holding(pages['app']!.css)).toEqual([
-          'island',
-          'island parted',
-          'island joined',
-          'nested',
-          'beside',
-          'button',
-        ])
-        expect(giving(pages['app']!.css, STYLES.nested, browser)).not.toEqual([])
-      },
-      60_000,
-    )
+      expect(holding(pages['app']!.css)).toEqual([
+        'island',
+        'island parted',
+        'island joined',
+        'nested',
+        'beside',
+        'button',
+      ])
+      expect(giving(pages['app']!.css, STYLES.nested, browser)).not.toEqual([])
+    }, 60_000)
 
     test('stops at a script no page names, whose rules no sheet has', async () => {
       const error = await build(create, { injected: true }).then(

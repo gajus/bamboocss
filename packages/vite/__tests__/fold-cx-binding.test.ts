@@ -134,8 +134,8 @@ describe('cx in a compiled module', () => {
 
 describe('the runtime import', () => {
   test('ends its statement, so code on the line after the last import stays its own', () => {
-    const { foldCompound } = createFoldFixture()
-    const result = foldCompound(
+    const { fold } = createFoldFixture()
+    const result = fold(
       `import { cx } from 'styled-system/css'; export const join = (a, b) => cx(a, b); export const x = 1\n`,
     )
     expect(result.code).toContain(`${fromPlugin('cx')} export const join`)

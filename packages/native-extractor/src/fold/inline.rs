@@ -2429,7 +2429,7 @@ pub(super) struct Inliner<'i, 'a, 'p> {
 
 impl<'a> Inliner<'_, 'a, '_> {
     /// The JSX roots of local functions nobody can call once every proposed inline has
-    /// been applied. Their own class joins no longer need compound registrations. Work
+    /// been applied. Work
     /// backwards through chains: once the only caller of A was written out, the <B> that
     /// A returns is no longer a caller of B. An export, a non-tag read, one tag left as
     /// written or one in an attribute an element copies (`copied`) keeps the function and

@@ -94,7 +94,6 @@ interface PagesOptions {
   ssrManifest?: boolean
   /** The server writes its assets, its own copy of the stylesheet among them, as Vike's does. */
   emitAssets?: boolean
-  compoundClasses?: boolean
   watch?: boolean
 }
 
@@ -346,25 +345,13 @@ for (const [version, create] of [
       expect(unstyled(built)).toEqual([])
     }, 60_000)
 
-    /**
-     * A server built apart renders what it likes: by what an SSR manifest links, which is a chunk's own
-     * sheets once it has rendered from it. And without compounds a run has not read the project's
-     * styles, so what the server puts beside a client's is not known as the client's sheet is split.
-     */
-    test.each([
-      ['a server built apart', { environments: ['client'], ssrManifest: true }],
-      ['a server whose styles nothing read', { environments: ['client', 'ssr'], compoundClasses: false }],
-    ])(
-      'leaves what several pages use in the sheet they all link, beside %s',
-      async (_, options) => {
-        const built = await buildPages(create, options)
+    test('keeps shared styles in the common sheet for a separately built server', async () => {
+      const built = await buildPages(create, { environments: ['client'], ssrManifest: true })
 
-        expect(unstyled(built)).toEqual([])
-        expect(built.entry).toEqual(expect.arrayContaining(['shell', 'a and b', 'everywhere', 'a and the dialog']))
-        expect(built.pages['a']!.beside).toEqual(['a alone'])
-        expect(built.dialog.beside).toEqual(['dialog alone'])
-      },
-      60_000,
-    )
+      expect(unstyled(built)).toEqual([])
+      expect(built.entry).toEqual(expect.arrayContaining(['shell', 'a and b', 'everywhere', 'a and the dialog']))
+      expect(built.pages['a']!.beside).toEqual(['a alone'])
+      expect(built.dialog.beside).toEqual(['dialog alone'])
+    }, 60_000)
   })
 }

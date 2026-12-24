@@ -3,7 +3,7 @@ import postcss from 'postcss'
 import selectorParser from 'postcss-selector-parser'
 import { bare } from './class-name'
 import { nestUtilityLayers, readUtilityLayers } from './layer-tree'
-import { CLASS_TOKEN, contextOf, mergeKeyBehind, SAME_ELEMENT, standingOf } from './prune-static-css'
+import { CLASS_TOKEN, SAME_ELEMENT, requiredClass } from './prune-static-css'
 import type { SplitPlan } from './split-plan'
 import type { MovedRules, StaticCompilationSession } from './static-session'
 
@@ -95,7 +95,7 @@ const readTemplate = (template: string): Template => {
   } catch {
     // An authored selector the parser cannot read is taken to match anywhere, and stays where it is.
   }
-  const reaches = slots.filter((slot) => standingOf(slot).required).map(reachOf)
+  const reaches = slots.filter((slot) => requiredClass(slot)).map(reachOf)
   read = {
     place: selectorPlace(written),
     // Each place the class is named at has to hold, so the one saying the most of where it is does.
@@ -111,8 +111,6 @@ const readTemplate = (template: string): Template => {
 /** A selector of a utility rule. */
 interface Selector {
   selector: string
-  /** The selector with every class of ours it names written `&`. */
-  template: string
   place: string
   tags: Template['tags']
   /** The classes of ours it names, escape-free, and how each reaches the element styled; `''` for none. */
@@ -123,7 +121,6 @@ interface Selector {
 
 /** What reads the selectors of utility rules, and the layers those stand in. */
 const createReader = (session: StaticCompilationSession) => {
-  const compounds = new Set([...session.compoundAtoms.keys()].map(bare))
   const prunable = new Set([...session.prunableClasses].map(bare))
 
   /**
@@ -145,7 +142,7 @@ const createReader = (session: StaticCompilationSession) => {
    * An atom's name holds a colon, which is how the runtime `cx` tells one from a class written by
    * hand. Any other class is part of the condition, as `.dark` is.
    */
-  const isOurs = (className: string) => className.includes(':') || compounds.has(className) || prunable.has(className)
+  const isOurs = (className: string) => className.includes(':') || prunable.has(className)
 
   const readSelector = (selector: string, layer: string): Selector => {
     const own: string[] = []
@@ -160,18 +157,17 @@ const createReader = (session: StaticCompilationSession) => {
     const [className = ''] = own
     if (own.length < 2) {
       const unit = className && required ? unitOf(className, layer, place) : undefined
-      return { selector, template, place, tags, carriers: [{ className, reach }], unit }
+      return { selector, place, tags, carriers: [{ className, reach }], unit }
     }
     // Several, each at a place of its own.
     const carriers = own.map((mine) => {
       const alone = written.replace(CLASS_TOKEN, (token, name: string) => (bare(name) === mine ? '&' : token))
       return { className: mine, reach: readTemplate(alone).reach }
     })
-    return { selector, template, place, tags, carriers, unit: undefined }
+    return { selector, place, tags, carriers, unit: undefined }
   }
 
   return {
-    compounds,
     /** Each utility rule of `root`, with its layer and its selectors. */
     walk(root: postcss.Root, visit: (rule: postcss.Rule, layer: string, selectors: Selector[]) => void) {
       root.walkRules((rule) => {
@@ -196,7 +192,7 @@ interface Setting {
   className: string
   /** The node of its unit in the union, or `STAYS`. */
   node: number
-  /** The merge key behind it, or `undefined` where it is not known. @see mergeKeyBehind */
+  /** The merge key behind it, or `undefined` where it is not known. */
   key: string | undefined
   property: string
   /** `property:value`: two that are the same decide nothing between them. */
@@ -261,8 +257,6 @@ interface Alike {
   settings: Setting[]
   /** Those of a class a `cx()` joins with one passed in at runtime. */
   open: Setting[]
-  /** Those of a class such a `cx()` can be passed. */
-  passed: Setting[]
 }
 
 /**
@@ -282,15 +276,14 @@ interface Alike {
  * - Reached from one element, the one carrying both classes, they do where the compiler wrote the two
  *   on one element, or where a `cx()` joins one with a class passed in at runtime. Not two classes of
  *   one merge key, as nothing leaves both on an element: a string is merged as it is compiled, and `cx`
- *   merges what it joins. Nor a compound no module registers with `cx`, which is never passed to one.
+ *   merges what it joins.
  * - Reached any other way, each class can be on an element of its own, and they always can, but where
  *   the tags they style differ.
  */
 const uniteTies = (
   /** By what they are set at, and then by property. */
   settings: ReadonlyMap<string, ReadonlyMap<string, readonly Setting[]>>,
-  { together, joined, registered }: SplitPlan,
-  { compounds, atomsOf }: { compounds: ReadonlySet<string>; atomsOf: (token: string) => readonly string[] | undefined },
+  { together, joined }: SplitPlan,
   unite: (a: number, b: number) => void,
 ) => {
   /** Join settings each of which can reach an element from one that carries no other's class. */
@@ -311,11 +304,9 @@ const uniteTies = (
       const { reach, key, declaration, className } = setting
       const keys = reaches.get(reach) ?? reaches.set(reach, new Map()).get(reach)!
       const alikes = keys.get(key) ?? keys.set(key, new Map()).get(key)!
-      const alike =
-        alikes.get(declaration) ?? alikes.set(declaration, { settings: [], open: [], passed: [] }).get(declaration)!
+      const alike = alikes.get(declaration) ?? alikes.set(declaration, { settings: [], open: [] }).get(declaration)!
       alike.settings.push(setting)
       if (joined.has(className)) alike.open.push(setting)
-      if (!compounds.has(className) || registered.has(className)) alike.passed.push(setting)
     }
     return reaches
   }
@@ -347,8 +338,8 @@ const uniteTies = (
   }
   const meet = (a: Alike, b: Alike) => {
     if (!decides(a.settings[0]!, b.settings[0]!)) return
-    uniteJoined(a.open, b.passed)
-    uniteJoined(b.open, a.passed)
+    uniteJoined(a.open, b.settings)
+    uniteJoined(b.open, a.settings)
     contest(a)
     contest(b)
   }
@@ -390,26 +381,19 @@ const uniteTies = (
   if (!contested.size) return
 
   for (const classNames of together) {
-    /** What the string's classes set, by where, each with the token it is of and whether it is that token. */
-    const meeting = new Map<string, Array<{ setting: Setting; token: string; whole: boolean }>>()
-    const carry = (className: string, token: string, whole: boolean) => {
+    const meeting = new Map<string, Setting[]>()
+    for (const token of classNames.split(' ')) {
+      const className = bare(token)
       for (const setting of contested.get(className) ?? []) {
         const at = `${setting.at}\0${setting.reach}`
         const met = meeting.get(at) ?? meeting.set(at, []).get(at)!
         for (const other of met) {
-          // A compound, or the atoms `cx` writes back in its place: no element carries both.
-          if (other.token === token && other.whole !== whole) continue
-          if (decides(setting, other.setting) && competes(setting.property, other.setting.property)) {
-            unite(setting.node, other.setting.node)
+          if (decides(setting, other) && competes(setting.property, other.property)) {
+            unite(setting.node, other.node)
           }
         }
-        met.push({ setting, token, whole })
+        met.push(setting)
       }
-    }
-    for (const token of classNames.split(' ')) {
-      const className = bare(token)
-      carry(className, token, true)
-      if (registered.has(className)) for (const atom of atomsOf(token) ?? []) carry(bare(atom), token, false)
     }
   }
 }
@@ -428,24 +412,26 @@ const competes = (a: string, b: string) => {
  * The chunks each unit goes to: those the plan gives its class, and with it every unit whose order
  * against it decides something, in every sheet any of them goes to. None for one that stays.
  */
-const placeUnits = (root: postcss.Root, session: StaticCompilationSession, plan: SplitPlan, reader: Reader) => {
+const placeUnits = (root: postcss.Root, plan: SplitPlan, reader: Reader) => {
   const union = createUnion()
   /** The node of each unit with somewhere to go. */
   const nodes = new Map<string, number>()
-  const nodeOf = (unit: string | undefined) => {
-    if (unit === undefined || !plan.destinations.has(classOfUnit(unit))) return STAYS
+  const broad = new Set<string>()
+  const nodeOf = (unit: string | undefined, reachesOther: boolean) => {
+    if (unit === undefined) return STAYS
+    const name = classOfUnit(unit)
+    if (!plan.destinations.has(name) && !plan.broadDestinations?.has(name)) return STAYS
+    if (reachesOther) broad.add(unit)
     let node = nodes.get(unit)
     if (node === undefined) nodes.set(unit, (node = union.add()))
     return node
   }
 
   const settings = new Map<string, Map<string, Setting[]>>()
-  const keyBehind = mergeKeyBehind(session)
   reader.walk(root, (rule, layer, selectors) => {
-    const context = contextOf(rule.parent)
     const declarations = rule.nodes.filter((node): node is postcss.Declaration => node.type === 'decl')
-    for (const { template, place, tags, carriers, unit } of selectors) {
-      const node = nodeOf(unit)
+    for (const { place, tags, carriers, unit } of selectors) {
+      const node = nodeOf(unit, carriers[0]!.reach !== '')
       for (const { prop, value, important } of declarations) {
         const property = prop.toLowerCase()
         const at = `${layer}\0${place}${important ? '!' : ''}`
@@ -453,14 +439,13 @@ const placeUnits = (root: postcss.Root, session: StaticCompilationSession, plan:
         const each = byProperty.get(property) ?? byProperty.set(property, []).get(property)!
         const declaration = `${property}:${value}`
         for (const { className, reach } of carriers) {
-          const key = className ? keyBehind(className, property, template, context) : undefined
+          const key = className.includes(':') ? className.slice(0, className.indexOf(':')) : undefined
           each.push({ className, node, key, property, declaration, at, reach, tags })
         }
       }
     }
   })
-  const { compounds } = reader
-  uniteTies(settings, plan, { compounds, atomsOf: (token) => session.compoundAtoms.get(token) }, union.unite)
+  uniteTies(settings, plan, union.unite)
 
   const groups = new Map<number, string[]>()
   for (const [unit, node] of nodes) {
@@ -473,7 +458,14 @@ const placeUnits = (root: postcss.Root, session: StaticCompilationSession, plan:
   const placed = new Map<string, MovedRules>()
   for (const [at, together] of groups) {
     if (at === stays) continue
-    const chunks = plan.combine(together.map((unit) => plan.destinations.get(classOfUnit(unit))!))
+    // Decide after tying competitors. Their union may cover more pages than any one class.
+    const reachesOther = together.some((unit) => broad.has(unit))
+    const lists = together.map((unit) => {
+      const name = classOfUnit(unit)
+      return plan.destinations.get(name) ?? (reachesOther ? plan.broadDestinations?.get(name) : undefined)
+    })
+    if (!lists.every((list) => list !== undefined)) continue
+    const chunks = plan.combine(lists, reachesOther)
     if (chunks) for (const unit of together) placed.set(unit, { className: classOfUnit(unit), chunks, together })
   }
   return placed
@@ -665,13 +657,13 @@ export const splitStaticCss = (
    */
   whole?: postcss.Root,
 ): SplitStaticCssResult => {
-  if (!plan.destinations.size || !css.includes('--made-with-bamboo')) {
+  if ((!plan.destinations.size && !plan.broadDestinations?.size) || !css.includes('--made-with-bamboo')) {
     return { css, chunks: new Map(), moved: new Map() }
   }
   const root = postcss.parse(css)
   const sublayers = readUtilityLayers(root, session.utilityLayer)
   const reader = createReader(session)
-  const placed = placeUnits(whole ?? root, session, plan, reader)
+  const placed = placeUnits(whole ?? root, plan, reader)
   const { taken, ...sheets } = takeOut(root, session, reader, sublayers, placed)
   return { ...sheets, moved: new Map([...placed].filter(([unit]) => taken.has(unit))) }
 }

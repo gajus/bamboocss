@@ -85,10 +85,7 @@ pub struct FoldCall {
     /// `token.value('zIndex.hide').toFixed()` standing as one. What replaces it there cannot open
     /// with `(` or `-`, which would continue the line before it where that line has no semicolon.
     pub statement_start: bool,
-    /// The class string the call writes reaches one element of a page at most, which a production
-    /// build writes as its atoms rather than as a compound class: the stylesheet would pay for a
-    /// compound more than the one element saves. Absent where it may reach more, or the build
-    /// cannot tell. See `render.rs`.
+    /// The render graph estimates that at most one element per page receives this class string.
     pub once: Option<bool>,
 }
 
@@ -374,13 +371,6 @@ pub struct FoldInlineAttribute {
     pub text: Option<String>,
 }
 
-/// A direct `export const` style whose binding has no local readers.
-#[napi(object)]
-pub struct FoldStyleExport {
-    pub name: String,
-    pub span: FoldSpan,
-}
-
 /// A named import of a module-scope `const` that another module initialises with an exact
 /// `css()` or pattern call: `export const base = css({ … })`.
 #[napi(object)]
@@ -520,13 +510,6 @@ pub struct FoldAnalysis {
     /// Imports of this module that a `cx()` argument names and that resolve to an exact style
     /// call bound at module scope elsewhere.
     pub imported_styles: Vec<FoldImportedStyle>,
-    pub style_exports: Option<Vec<FoldStyleExport>>,
-    /// The start of the call of each module-scope `const` bound to a style call, in a module with no
-    /// direct `eval`. The call's value reaches code only through the binding, so a production build
-    /// writing compound classes may register its compound in the initializer, which runs before
-    /// anything can join the class, and goes with the binding when nothing reads it. Only starts:
-    /// a module can bind dozens, and an object for each cost the transfer more than the fold used.
-    pub style_bindings: Option<Vec<u32>>,
     /// Other modules whose values reached a call's data.
     pub dependencies: Vec<String>,
     /// Bamboo bindings a `<script setup>` exposes to a separately compiled template.

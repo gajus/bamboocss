@@ -17,16 +17,17 @@ export interface OutputChunkShape {
 /** Which sheets hold the rules of a build's utilities, and which classes an element can carry together. */
 export interface SplitPlan {
   /**
-   * By escape-free class, the chunks whose sheets hold its rules. A class not here keeps them in the
-   * entry sheet, which every page loads.
+   * By escape-free class, the chunks whose sheets hold its rules. A class absent from both maps
+   * keeps them in the entry sheet, which every page loads.
    */
   destinations: ReadonlyMap<string, readonly string[]>
+  /** Additional destinations worth copying only for rules that reach other elements. */
+  broadDestinations?: ReadonlyMap<string, readonly string[]>
   /**
    * The chunks for rules that have to stand together in the sheets of every one of `lists`, or none
-   * where the entry sheet serves them better. `lists` are `destinations`' own, which holds one for
-   * each set of chunks.
+   * where the entry sheet serves them better. `lists` come from either map, with one list for each set of chunks.
    */
-  combine: (lists: ReadonlyArray<readonly string[]>) => readonly string[] | undefined
+  combine: (lists: ReadonlyArray<readonly string[]>, broad?: boolean) => readonly string[] | undefined
   /**
    * Each class string the compiler wrote, and each a runtime `cx()` can join of its own calls, space
    * separated: the classes one element can carry.
@@ -34,8 +35,6 @@ export interface SplitPlan {
   together: Iterable<string>
   /** Escape-free classes a `cx()` joins with one passed in at runtime. */
   joined: ReadonlySet<string>
-  /** Escape-free compounds a module registers with the runtime `cx`, the only ones passed to one. */
-  registered: ReadonlySet<string>
 }
 
 /** What imports what among an output's chunks. */
@@ -139,9 +138,8 @@ const loadedWithSheet = (
  * A class every page's code writes, or one no compiled module writes, as `staticCss` asks for, keeps
  * its rules in the entry sheet. Any other has them in a sheet of each chunk writing it, as often as
  * there are such chunks: a page loads the ones it needs, where one sheet would hand every page the
- * rules of all of them. Only where most of what a browser loads would hold a copy does one in the
- * entry sheet serve them better. What the copies must not do is decide a winner by which arrives last,
- * which `splitStaticCss` sees to.
+ * rules of all of them. The cutoff for copying depends on whether the selector reaches beyond the
+ * element with the class. `splitStaticCss` keeps the arrival order of copies from deciding a winner.
  *
  * What renders the pages decides how far that goes (`StaticCompilationSession.renderedBy`):
  *
@@ -181,9 +179,8 @@ export const planSplit = (
   const destinations = new Map<string, readonly string[]>()
   const together = new Set<string>()
   const joined = new Set<string>()
-  const registered = new Set<string>()
-  const { classNamesOf, joinedClassNamesOf, joinGroupsOf, registeredCompoundsOf } = session
-  if (!classNamesOf) return { destinations, combine: () => undefined, together, joined, registered }
+  const { classNamesOf, joinedClassNamesOf, joinGroupsOf } = session
+  if (!classNamesOf) return { destinations, combine: () => undefined, together, joined }
 
   const by = browser ? renderedBy : undefined
   const graph = readGraph(chunks)
@@ -213,12 +210,6 @@ export const planSplit = (
         together.add(classNames)
         for (const token of classNames.split(' ')) if (token) write(token)
       }
-      // The atoms a runtime `cx` writes back for a compound it merges, which it knows of only where a
-      // module registering it has run.
-      for (const compound of registeredCompoundsOf?.(environment, moduleId) ?? []) {
-        registered.add(bare(compound))
-        for (const atom of session.compoundAtoms.get(compound) ?? []) write(atom)
-      }
       for (const group of joinGroupsOf?.(environment, moduleId) ?? []) together.add(group)
       for (const className of joinedClassNamesOf?.(environment, moduleId) ?? []) joined.add(bare(className))
     }
@@ -228,7 +219,6 @@ export const planSplit = (
     for (const className of beyond.classes) if (writers.has(className)) writers.set(className, null)
     for (const classNames of beyond.together) together.add(classNames)
     for (const className of beyond.joined) joined.add(bare(className))
-    for (const className of beyond.registered) registered.add(bare(className))
   }
 
   /**
@@ -296,18 +286,27 @@ export const planSplit = (
     })
   }
   /** One list per set of chunks, by their names in order. */
-  const lists = new Map<string, readonly string[] | undefined>()
+  const lists = new Map<string, { usual?: readonly string[]; broad?: readonly string[] }>()
+  const broadDestinations = new Map<string, readonly string[]>()
   /**
-   * The chunks for rules each of `files` needs, or none where most loads would hold a copy of them:
-   * those are loaded once from the entry sheet, and not again with the next page.
+   * Keep ordinary utilities in the entry sheet once most loads would fetch a copy. Descendant
+   * and sibling selectors also cost matching time on pages without their carrier. Keep those
+   * local while the total copies across loads are fewer than one per load. A page loading two
+   * copies counts twice. Only an announced graph can copy.
    */
   const listOf = (files: Iterable<string>) => {
     const sorted = [...new Set(files)].sort()
     const key = sorted.join('\0')
-    if (lists.has(key)) return lists.get(key)
+    const known = lists.get(key)
+    if (known) return known
     const list = sorted.length > 1 ? apart(sorted) : sorted
     const copies = list.reduce((sum, file) => sum + (loadedBy.get(file) ?? 0), 0)
-    const result = list.length > 1 && copies * 2 > loads.length ? undefined : list
+    const result =
+      list.length === 1 || copies * 2 <= loads.length
+        ? { usual: list, broad: list }
+        : by && copies < loads.length
+          ? { broad: list }
+          : {}
     lists.set(key, result)
     return result
   }
@@ -329,7 +328,8 @@ export const planSplit = (
   for (const [className, writing] of writers) {
     const files = writing && neededWith(className, writing)
     const list = files && listOf(files)
-    if (list) destinations.set(className, list)
+    if (list?.usual) destinations.set(className, list.usual)
+    else if (list?.broad) broadDestinations.set(className, list.broad)
   }
   logger.debug(
     'vite',
@@ -338,13 +338,15 @@ export const planSplit = (
   )
   return {
     destinations,
-    combine(each) {
+    broadDestinations,
+    combine(each, broad) {
       const [first, ...rest] = new Set(each)
       if (!rest.length) return first
-      return by === undefined ? undefined : listOf([first!, ...rest].flat())
+      if (by === undefined) return undefined
+      const list = listOf([first!, ...rest].flat())
+      return broad ? list.broad : list.usual
     },
     together,
     joined,
-    registered,
   }
 }

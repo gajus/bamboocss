@@ -37,7 +37,6 @@ pub(crate) use inline::Jsx;
 
 /// Entrypoints the fold recognises, by kind.
 pub struct FoldEntrypoints<'e> {
-    pub compound_classes: bool,
     /// An element written out may name a function of another module, which that module exports
     /// for it. See `inline::Inliner::binding_exports`.
     pub export_bindings: bool,
@@ -476,7 +475,6 @@ fn member_name(binding: &str, key: &str) -> String {
 /// binding stands for: `const base = css({ … })`, `const row = hstack({ … })`.
 struct StyleDefinition<'a> {
     name: String,
-    exported: bool,
     call: &'a oxc_ast::ast::CallExpression<'a>,
     /// `css` or `pattern`.
     kind: String,
@@ -532,7 +530,6 @@ fn style_definitions<'a>(
             };
             output.push(StyleDefinition {
                 name: id.name.to_string(),
-                exported: matches!(statement, Statement::ExportDeclaration(_)),
                 call,
                 kind,
                 callee,
@@ -966,8 +963,6 @@ fn empty_analysis(errors: Vec<String>) -> FoldAnalysis {
         local_exports: Vec::new(),
         imported_recipes: Vec::new(),
         imported_styles: Vec::new(),
-        style_exports: None,
-        style_bindings: None,
         dependencies: Vec::new(),
         vue_exposures: Vec::new(),
         sinks: String::new(),
@@ -1150,34 +1145,13 @@ fn analyze_facts<'a>(
     // What a `cx()` argument naming a binding can stand for: a style call bound at module scope
     // here, by the call, or in a module this one imports it from, by its local name.
     let properties = sink::style_properties(facts, &utf16, &bindings, entrypoints);
-    let mut style_exports = Vec::new();
-    let mut style_bindings = Vec::new();
-    // A direct `eval` can read any binding of the module, by a name no reference spells.
-    let registers_bindings =
-        entrypoints.compound_classes && !scoping.root_scope_flags().contains_direct_eval();
     let style_symbols: HashMap<SymbolId, FoldSpan> =
         style_definitions(facts, &bindings, entrypoints)
             .iter()
             .filter_map(|definition| {
                 scoping
                     .get_binding(scoping.root_scope_id(), definition.name.as_str().into())
-                    .map(|symbol| {
-                        let span = utf16.span(definition.call.span);
-                        if registers_bindings {
-                            style_bindings.push(span.start);
-                            // Only the exported binding can expose this value. A second export,
-                            // even an alias, is itself a local reference.
-                            if definition.exported
-                                && scoping.get_resolved_references(symbol).next().is_none()
-                            {
-                                style_exports.push(FoldStyleExport {
-                                    name: definition.name.clone(),
-                                    span,
-                                });
-                            }
-                        }
-                        (symbol, span)
-                    })
+                    .map(|symbol| (symbol, utf16.span(definition.call.span)))
             })
             .collect();
     let imported_style_symbols: HashMap<SymbolId, String> = imported_styles
@@ -1210,7 +1184,7 @@ fn analyze_facts<'a>(
     let mut element_reads: HashMap<&str, Vec<FoldSpan>> = HashMap::new();
     // Each local's reads together reach one element of a page at most. See `render.rs`.
     let mut once_read: HashSet<&str> = HashSet::new();
-    if entrypoints.compound_classes {
+    if runs.is_some() {
         for (&symbol, local) in &imported_style_symbols {
             let mut sites = Vec::new();
             for reference in scoping.get_resolved_references(symbol) {
@@ -2005,7 +1979,7 @@ fn analyze_facts<'a>(
                 sinks.push(sink);
             }
         }
-        // A class string one element of a page carries at most is written as its atoms.
+        // Only callers requesting render counts supply a graph.
         if let Some(runs) = runs {
             let property_reads = |node: oxc_semantic::NodeId| {
                 properties
@@ -2064,8 +2038,6 @@ fn analyze_facts<'a>(
             })
             .chain(inline_recipes)
             .collect(),
-        style_exports: (!style_exports.is_empty()).then_some(style_exports),
-        style_bindings: (!style_bindings.is_empty()).then_some(style_bindings),
         imported_styles: imported_styles
             .into_iter()
             .filter_map(|style| {

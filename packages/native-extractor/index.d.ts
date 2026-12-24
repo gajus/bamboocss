@@ -91,11 +91,7 @@ export declare class NativeRecipeVariants {
 
 export function recipeVariants(variants: Record<string, string[]>): NativeRecipeVariants
 
-/**
- * How many times a page runs each function of a project, read off its modules. Made by
- * `renderGraph` once for a production build and handed to `compileModules`, which writes a class
- * string one element of a page carries as its atoms rather than as a compound class.
- */
+/** Project reachability and optional per-page render counts. */
 export declare class NativeRenderGraph {
   private constructor()
   /**
@@ -448,11 +444,7 @@ export interface FoldCall {
    * semicolon.
    */
   statementStart: boolean
-  /**
-   * The class string the call writes reaches one element of a page at most, which a production
-   * build writes as its atoms rather than as a compound class. Absent where it may reach more, or
-   * the build cannot tell. Only from a `compileModules` handed a `NativeRenderGraph`.
-   */
+  /** The render graph estimates at most one element per page receives this class string. */
   once?: boolean
 }
 
@@ -603,13 +595,6 @@ export interface FoldAnalysis {
     data: unknown[]
     dependencies: string[]
   }>
-  /** Direct exported style constants with no local references. */
-  styleExports?: Array<{ name: string; span: FoldSpan }>
-  /**
-   * The start of the call of each module-scope `const` bound to a style call, in a module with no
-   * direct `eval`: its value reaches code only through the binding.
-   */
-  styleBindings?: number[]
   dependencies: string[]
   /**
    * Bamboo bindings a `<script setup>` compiled for a separate render function exposes to its
@@ -620,8 +605,8 @@ export interface FoldAnalysis {
   /**
    * `css()`, pattern, recipe and `cx()` calls whose class string no runtime `cx` can read, as a JSON array,
    * empty where there are none. Each is `[start, end, kind, ...reads]`, `start` and `end` the call's:
-   * kind `0`, the `className` of an intrinsic element or text joined into one; `1`, a module-scope
-   * local `const` or one of its static properties. Each read reaches an element or appears in `reads` as
+   * Kind `0` marks an intrinsic element, `1` a binding read by an element, and `2` a binding
+   * with no direct element reads. Other proven reads appear in `reads` as
    * a start and end pair for an argument of a `cx()` that may still read the string at runtime.
    */
   sinks: string
@@ -651,8 +636,6 @@ export interface NativeFoldOptions {
   recipeNames: string[]
   patternNames: string[]
   references: boolean
-  /** Collect export registrations and direct element reads for compound builds. */
-  compoundClasses?: boolean
   /** The class prefix a `keyframes()` name is written after. */
   classPrefix?: string
   /** Write out the elements of components that only style an element. See `FoldInline`. */

@@ -178,7 +178,7 @@ describe('a workspace recipe imported by package name', () => {
       story: () => string
     }
     expect(js).not.toContain('import ')
-    expect(hasRuleFor(css, story())).toBe(true)
+    for (const atom of story().split(' ')) expect(hasRuleFor(css, atom), atom).toBe(true)
   }, 60_000)
 })
 
@@ -205,5 +205,5 @@ test('keeps the stylesheet a package with no side effects imports beside a style
     element: () => string
   }
   expect(css).toContain('acme-tile-sheet')
-  expect(hasRuleFor(css, element())).toBe(true)
+  for (const atom of element().split(' ')) expect(hasRuleFor(css, atom), atom).toBe(true)
 }, 60_000)

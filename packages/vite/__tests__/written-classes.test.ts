@@ -12,13 +12,13 @@ describe('a class the compiler shaped', () => {
   test('counts as written where any chunk writes it, and not where none does', () => {
     const kept = atom('AbCdEf', 'h5u26')
     const gone = atom('AbCdEf', 'x9Q-_')
-    const compound = '_z8wXqn7'
+    const second = '_z8wXqn7'
     const written = writtenClasses(
-      [`const a = "x ${kept}"`, `export default {className:\`${compound}\`}`],
-      [kept, gone, compound, '_Q0q0q0q'],
+      [`const a = "x ${kept}"`, `export default {className:\`${second}\`}`],
+      [kept, gone, second, '_Q0q0q0q'],
     )
     expect(written(kept)).toBe(true)
-    expect(written(compound)).toBe(true)
+    expect(written(second)).toBe(true)
     expect(written(gone)).toBe(false)
     expect(written('_Q0q0q0q')).toBe(false)
   })
@@ -55,36 +55,6 @@ describe('a class the compiler shaped', () => {
     const name = atom('AbCdEf', 'md:w_[480px]')
     expect(writtenClasses([`"${name}"`], [name])(name)).toBe(true)
     expect(writtenClasses(['""'], [name])(name)).toBe(false)
-  })
-})
-
-describe('a compound the build named shorter than its hash', () => {
-  test('is judged where the build says it named one, and found by its whole name', () => {
-    const [kept, gone] = ['_Qzab', '_Qzac']
-    const written = writtenClasses([`jsx("div",{className:"${kept}"})`], [kept, gone], '', new Set([kept, gone]))
-    expect(written(kept)).toBe(true)
-    expect(written(gone)).toBe(false)
-  })
-
-  test('is found whatever the names have in common', () => {
-    const names = ['_Qzab', '_Qzcd', '_Xyef']
-    expect(names.filter(writtenClasses(['"_Xyef _Qzcd"'], names, '', new Set(names)))).toEqual(['_Qzcd', '_Xyef'])
-  })
-
-  test('is found where it stands whole, not where it starts a longer class or word', () => {
-    const names = ['_ab', '_cd', '_e', '_fg', '_hi']
-    const codes = ['jsx("i",{className:"_abQx7Rz"});var _cdef=1', '`_e ${x}`', 'x("_fg")', 'y=_hi']
-    expect(names.filter(writtenClasses(codes, names, '', new Set(names)))).toEqual(['_e', '_fg', '_hi'])
-  })
-
-  test('is read past its prefix', () => {
-    const name = 'ui-_Qzab'
-    expect(writtenClasses([`"${name}"`], [name], 'ui', new Set([name]))(name)).toBe(true)
-    expect(writtenClasses(['"x"'], [name], 'ui', new Set([name]))(name)).toBe(false)
-  })
-
-  test('counts as written where the build does not say it named one, too short to be the compiler’s', () => {
-    expect(writtenClasses(['""'], ['_Qzab'])('_Qzab')).toBe(true)
   })
 })
 

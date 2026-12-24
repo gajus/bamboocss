@@ -143,7 +143,6 @@ interface BambooCssPluginOptions {
 
 /** The plugin-context shape the output hooks read. */
 type OutputContext = {
-  getModuleInfo?: (id: string) => { isIncluded?: boolean | null } | null
   environment?: {
     name?: string
     config?: {
@@ -166,35 +165,6 @@ type OutputContext = {
 const renderedByOf = (environments: ReadonlyArray<{ consumer?: string; build?: { ssrManifest?: unknown } }>) => {
   if (environments.some((each) => each.build?.ssrManifest)) return undefined
   return environments.some((each) => each.consumer === 'server') ? 'server' : 'browser'
-}
-
-/**
- * Rollup omits a tree-shaken module. Rolldown can report it with zero length.
- * Only asked about a direct export that has no local readers or other exports
- * under which the same binding might still be needed.
- */
-const removedExports = (context: OutputContext, bundle: object) => {
-  type Rendered = { renderedLength: number; renderedExports?: string[]; removedExports?: string[] }
-  let modules: Map<string, Rendered | null> | undefined
-  return (id: string, binding: string) => {
-    if (!modules) {
-      modules = new Map()
-      for (const output of Object.values(bundle) as OutputChunkShape[]) {
-        if (output.type !== 'chunk') continue
-        for (const key of Object.keys(output.modules ?? {})) {
-          // A single chunk cannot vouch for a module another chunk also contains.
-          modules.set(key, modules.has(key) ? null : (output.modules[key] as Rendered))
-        }
-      }
-    }
-    const info = modules.get(id)
-    if (info === undefined) return context.getModuleInfo?.(id)?.isIncluded === false
-    if (!info?.renderedExports || info.renderedExports.includes(binding)) return false
-    if (info.renderedLength === 0) return true
-    // Rollup lists removals. Rolldown lists only the exports it rendered.
-    // An empty list on a nonempty module may just be missing metadata.
-    return info.removedExports?.includes(binding) ?? info.renderedExports.length > 0
-  }
 }
 
 /**
@@ -249,8 +219,13 @@ const pruneEmittedSheets = async (
   // Load the complete parser/remapping closure before opening the output projection. A
   // rejected chunk load therefore publishes no partial reachability or prune state, and the
   // process-wide retryable loader lets a later rebuild recover.
-  const { adoptEmittedSheet, containsGeneratedCssAsset, generatedSheets, optimizeStaticCssAssets } =
-    await loadCssOutputModule()
+  const {
+    adoptEmittedSheet,
+    containsGeneratedCssAsset,
+    generatedSheets,
+    optimizeStaticCssAssets,
+    reportEntrySelectors,
+  } = await loadCssOutputModule()
   let handledNames = session.prunedSheetNames.get(outputOptions)
   if (!handledNames) {
     handledNames = new Set()
@@ -292,13 +267,7 @@ const pruneEmittedSheets = async (
   // replaces that sheet's loss history. `optimizeStaticCssAssets` repopulates the set from
   // this generation. Opened even for a bundle carrying no sheet when the run completes here:
   // the projection is what makes the reachability below the whole run's.
-  const outputProjection = session.beginOutputProjection(
-    environmentName,
-    outputOptions,
-    bundle,
-    carriesSheet,
-    removedExports(context, bundle),
-  )
+  const outputProjection = session.beginOutputProjection(environmentName, outputOptions, bundle, carriesSheet)
   try {
     const outputDir = outputOptions.dir ?? (outputOptions.file ? dirname(outputOptions.file) : undefined)
     const remaining = truncateList(pending, { unit: 'environment', separator: ', ' })
@@ -412,6 +381,9 @@ const pruneEmittedSheets = async (
       handledNames,
       split,
     })
+    if (session.selectorReport && !isCopy && !deferred) {
+      for (const result of results) reportEntrySelectors(result.optimized, session, result.fileName)
+    }
     if (before) {
       for (const className of [...session.prunedClasses]) {
         if (!before.has(className)) session.prunedClasses.delete(className)
@@ -804,6 +776,8 @@ export const bamboocssCss = (options: BambooCssPluginOptions): Plugin => {
 
       // The whole stylesheet, so it carries the `@layer` order statement itself.
       const css = activeBuilder.toCss({ layerParams: true })
+      if (session.selectorReport && command === 'build')
+        session.selectorReport.origins = activeBuilder.getAtomOrigins?.()
       atomOrigins = devSourcemap ? activeBuilder.getAtomOrigins?.() : undefined
 
       session.prunableClasses.clear()
@@ -926,7 +900,7 @@ export const bamboocssCss = (options: BambooCssPluginOptions): Plugin => {
       host.setCommand(config.command)
       host.setWatch(config.command === 'build' && config.build.watch != null)
       devSourcemap = config.command === 'serve' && Boolean(config.css?.devSourcemap)
-      host.setDevSourcemap(devSourcemap)
+      host.setAtomOrigins(devSourcemap || (command === 'build' && Boolean(session.selectorReport)))
       session.sourcemap = config.build.sourcemap
       session.cssCodeSplit = config.build.cssCodeSplit
       session.nestsLayers = config.command === 'build' && !config.build.lib

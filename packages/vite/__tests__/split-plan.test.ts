@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { splitStaticCss, withoutMoved } from '../src/split-static-css'
 import { planSplit, type OutputChunkShape } from '../src/split-plan'
 import { createStaticCompilationSession, type WrittenBeyond } from '../src/static-session'
 
@@ -23,16 +24,12 @@ const plan = (
   chunks: Record<string, Chunk>,
   {
     joined = {},
-    registers = {},
-    compounds = {},
     beyond,
     ...options
   }: {
     renderedBy?: 'browser' | 'server'
     browser?: boolean
     joined?: Record<string, string[]>
-    registers?: Record<string, string[]>
-    compounds?: Record<string, string[]>
     beyond?: Partial<WrittenBeyond>
   } = {},
 ) => {
@@ -40,14 +37,11 @@ const plan = (
   const nameOf = (moduleId: string) => moduleId.slice(1, -4)
   session.classNamesOf = (_, moduleId) => chunks[nameOf(moduleId)]?.writes ?? []
   session.joinedClassNamesOf = (_, moduleId) => joined[nameOf(moduleId)]
-  session.registeredCompoundsOf = (_, moduleId) => registers[nameOf(moduleId)]
-  for (const [name, atoms] of Object.entries(compounds)) session.compoundAtoms.set(name, atoms)
   if (beyond) {
     session.writtenBeyond = () => ({
       classes: new Set(),
       together: new Set(),
       joined: new Set(),
-      registered: new Set(),
       ...beyond,
     })
   }
@@ -314,21 +308,70 @@ describe('which sheets hold the rules of a class', () => {
     }
   })
 
-  /** What a runtime `cx` writes back for a compound it overrode a part of. */
-  test('are given the atoms of a compound where a module registers it with cx', () => {
-    const chunks = { ...PAGES, d: { ...PAGES.d, writes: ['_cmpnd01'] }, e: { ...PAGES.e, writes: ['_cmpnd01'] } }
-    const compounds = { _cmpnd01: ['_colour:red', '_height:1px'] }
-    const { where, registered } = plan(chunks, { renderedBy: 'server', compounds, registers: { e: ['_cmpnd01'] } })
-    expect(where('_cmpnd01', '_colour:red', '_height:1px')).toEqual({
-      _cmpnd01: 'd e',
-      '_colour:red': 'e',
-      '_height:1px': 'e',
-    })
-    expect(registered).toEqual(new Set(['_cmpnd01']))
-  })
-
   test('says which modules the code every page loads holds, for what a server renders beside it', () => {
     const { session } = plan(PAGES, { renderedBy: 'server' })
     expect(session.bundledModules.get('client')!.withSheet).toEqual(new Set(['/core.tsx']))
+  })
+})
+
+describe('routing selectors that reach other elements', () => {
+  const sheet = (body: string) => ':root{--made-with-bamboo:1}@layer utilities{' + body + '}'
+  // The broad rule is the only reason to split. Four pages use the same component.
+  const pages = (count: number) =>
+    Object.fromEntries([
+      ['core', {}],
+      ...[...'abcdef'].map((name, i) => [
+        name,
+        { entry: true, imports: ['core'], writes: i < count ? ['parent'] : [] },
+      ]),
+    ]) as Record<string, Chunk>
+  const selector = '.parent>*,.parent span,.parent+:first-child{color:red}'
+  test.each(['browser', 'server'] as const)('spares unrelated pages in a %s-rendered app', (renderedBy) => {
+    const made = plan(pages(4), { renderedBy })
+    made.session.prunableClasses.add('parent')
+    const css = sheet('@layer u0{.parent{display:grid}}@layer u1{' + selector + '}')
+    const split = splitStaticCss(css, made.session, made)
+    expect(made.destinations.size).toBe(0)
+    expect([...split.chunks.keys()]).toEqual([...'abcd'])
+    for (const chunk of split.chunks.values()) {
+      expect(chunk).toContain(selector)
+      expect(chunk).not.toContain('display:grid')
+    }
+    expect(split.css).toContain('display:grid')
+    expect(split.css).not.toContain('color:red')
+    expect(withoutMoved(css, made.session, split.moved)).toBe(split.css)
+  })
+
+  test('keeps unproven or global rules and selectors that can match without the carrier', () => {
+    const css = sheet(selector)
+    for (const made of [
+      plan(pages(4)),
+      plan(pages(6), { renderedBy: 'browser' }),
+      plan(pages(4), { renderedBy: 'server', beyond: { classes: new Set(['parent']) } }),
+    ]) {
+      made.session.prunableClasses.add('parent')
+      expect(splitStaticCss(css, made.session, made).chunks.size).toBe(0)
+    }
+    const made = plan(pages(4), { renderedBy: 'server' })
+    made.session.prunableClasses.add('parent')
+    expect(splitStaticCss(sheet(':not(.parent) span{color:red}'), made.session, made).chunks.size).toBe(0)
+  })
+
+  test('keeps the whole order-dependent group in each sheet, or in the entry when it spans every page', () => {
+    for (const count of [4, 6]) {
+      const chunks = pages(0)
+      for (const [i, name] of [...'abcdef'].entries()) if (i < count) chunks[name]!.writes = [i < 3 ? 'red' : 'blue']
+      const made = plan(chunks, { renderedBy: 'server' })
+      made.session.prunableClasses = new Set(['red', 'blue'])
+      const rules = '.red span{color:red}.blue span{color:blue}'
+      const split = splitStaticCss(sheet(rules), made.session, made)
+      if (count === 4) {
+        expect([...split.chunks.keys()]).toEqual([...'abcd'])
+        for (const css of split.chunks.values()) expect(css).toContain(rules)
+      } else {
+        expect(split.chunks.size).toBe(0)
+        expect(split.css).toContain(rules)
+      }
+    }
   })
 })

@@ -1218,10 +1218,7 @@ impl NativeRenderGraph {
     }
 }
 
-/// How many times a page runs each function of `files`, for `compileModules` to write a class
-/// string one element of a page carries as its atoms rather than as a compound. Built once for a
-/// build, before its modules are compiled; a module whose text is not what the graph read keeps
-/// its compounds. See `render.rs`.
+/// Build a project graph for server stylesheet reachability and optional render counts.
 #[napi(catch_unwind)]
 pub fn render_graph(files: Vec<String>, options: NativeRenderGraphOptions) -> NativeRenderGraph {
     panic_if_asked();
@@ -1263,8 +1260,6 @@ pub struct NativeFoldOptions {
     pub pattern_names: Vec<String>,
     /// Collect survivor-check references and runtime shapes. Off for a provisional re-fold.
     pub references: bool,
-    /// Track exported styles and their element reads in builds that write compounds.
-    pub compound_classes: Option<bool>,
     /// The class prefix a `keyframes()` name is written after.
     pub class_prefix: Option<String>,
     /// Write out the elements of components that only style an element. See `FoldInline`.
@@ -1358,7 +1353,6 @@ pub fn compile_modules(
         options.pattern_names.iter().cloned().collect();
     let no_variants = HashMap::new();
     let fold_entrypoints = fold::FoldEntrypoints {
-        compound_classes: options.compound_classes.unwrap_or(false),
         export_bindings: options.export_bindings.unwrap_or(false),
         css: &options.css_modules,
         tokens: &options.token_modules,
@@ -1377,9 +1371,7 @@ pub fn compile_modules(
                 &source.filename,
                 &source.source,
                 &fold_entrypoints,
-                renders
-                    .filter(|_| fold_entrypoints.compound_classes)
-                    .and_then(|renders| renders.graph.module(&source.filename, &source.source)),
+                renders.and_then(|renders| renders.graph.module(&source.filename, &source.source)),
                 options.references,
                 options
                     .inline

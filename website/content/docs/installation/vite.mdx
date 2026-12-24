@@ -196,17 +196,17 @@ export const title = css({ fontSize: 'lg', fontWeight: 'bold' })
 export const title = '_Ocpc8R:fs_lg _0vvNua:fw_bold'
 ```
 
-| option             | default | what it does                                                        |
-| ------------------ | ------- | ------------------------------------------------------------------- |
-| `maxRecipeStates`  | `65536` | Bound build-time enumeration of recipe axes decided together.       |
-| `reportSummary`    | `true`  | Print a compiler coverage summary when a build finishes.            |
-| `reportSkipped`    | `false` | Report every call site the compiler rejected, and why, per file.    |
-| `configPath`       | –       | Path to `bamboo.config.ts`, resolved the same way as the CLI.       |
-| `cwd`              | –       | Directory the config is resolved from.                              |
-| `pruneCss`         | `true`  | Remove rules for atoms no compiled module can emit. See below.      |
-| `splitCss`         | `true`  | Give each lazy or per-page chunk a sheet of the atoms it uses.      |
-| `compoundClasses`  | `true`  | Write one class for a class string only an element reads.           |
-| `inlineComponents` | `true`  | Write a component that only styles an element out where it is used. |
+| option             | default | what it does                                                         |
+| ------------------ | ------- | -------------------------------------------------------------------- |
+| `maxRecipeStates`  | `65536` | Bound build-time enumeration of recipe axes decided together.        |
+| `reportSummary`    | `true`  | Print a compiler coverage summary when a build finishes.             |
+| `reportSelectors`  | `false` | Show where broad child and sibling selectors in entry CSS came from. |
+| `reportSkipped`    | `false` | Report every call site the compiler rejected, and why, per file.     |
+| `configPath`       | –       | Path to `bamboo.config.ts`, resolved the same way as the CLI.        |
+| `cwd`              | –       | Directory the config is resolved from.                               |
+| `pruneCss`         | `true`  | Remove rules for atoms no compiled module can emit. See below.       |
+| `splitCss`         | `true`  | Give each lazy or per-page chunk a sheet of the atoms it uses.       |
+| `inlineComponents` | `true`  | Write a component that only styles an element out where it is used.  |
 
 `pruneCss` drops every rule the source graph produced that nothing in the bundle can reach. It applies to builds only —
 the dev server never prunes. Turning it off ships the whole extracted stylesheet: larger, and never wrong _by pruning_.
@@ -240,14 +240,35 @@ names a Bamboo entrypoint, so that the build's check for classes without rules r
 imports a module they cover, since it may call a recipe declared there. Excluding generated code, as in
 `exclude: ['**/__generated__/**']`, therefore also keeps it out of the compiler.
 
+### Selectors that style other elements
+
+With `pruneCss` enabled, Bamboo can give the browser a direct tag or class to match. For example, `.grid > :is(td, th)`
+becomes `.grid > td, .grid > th` with the same declarations in the same layer. The parent condition still applies when a
+new row renders. This can increase selector count and stylesheet size.
+
+Bamboo expands lists of up to 32 plain tags or plain authored classes on the element being styled, within the stylesheet
+and rule limits. It keeps mixed lists like `:is(td, .cell)` intact because expanding them would change specificity. It
+also preserves `:where()`.
+
+To locate rules that still target children broadly, run a build with `bamboocss({ reportSelectors: true })`. The
+`vite:selectors` report ranks up to ten source files by the number of selectors like `& > *` and `& > :first-child` left
+in each entry sheet. Each row includes an example and the first recorded source location of the class used to find it.
+Shared utilities can have other callers. Selectors without a recorded source location are omitted. For components that
+control every child, consider styling the child directly. Keep the parent rule when it needs to cover arbitrary content.
+
 ### Per-route stylesheets
 
 A utility goes into the stylesheet of each chunk using it, where not every page loads the chunk: a lazily loaded chunk,
 and, where every page is an entry of its own, as in a multi-page app or under Vike, a chunk only some pages import. One
 that several chunks use is copied into each of their sheets, so a page downloads what its own chunks use and not what
-other pages do. A utility every page uses, one most pages would download a copy of, or one `staticCss` asked for, stays
-in the entry sheet, which every page loads. Vite's manifest lists a chunk's sheet under the chunk, its HTML plugin links
-it on the pages importing the chunk, and its preload helper fetches it before a lazily loaded chunk runs.
+other pages do. Vite's manifest lists a chunk's sheet under the chunk, its HTML plugin links it on the pages importing
+the chunk, and its preload helper fetches it before a lazily loaded chunk runs.
+
+Utilities every page uses and those requested by `staticCss` stay in the entry sheet. For shared rules requiring
+multiple copies, Bamboo normally keeps a rule there when more than half of loads would fetch a copy. A descendant or
+sibling selector can cost matching time even on pages without the component. Bamboo can keep those rules in chunk sheets
+as long as the total copies fetched across loads are fewer than the number of loads. A page fetching two copies counts
+twice toward that total. In a browser-only build, the count also includes lazy imports.
 
 Where a server renders the pages, a utility several chunks use goes only into sheets a page links with its markup, so an
 element of a lazily loaded component is styled before that component's chunk arrives. A utility only one lazily loaded
@@ -289,107 +310,31 @@ links them only for a server module that imports CSS itself, so under it the ser
 server component loaded with `import()` has its utilities in the sheet every page links. Set `splitCss: false` to keep
 one sheet everywhere.
 
-### One class per element
+### Atomic utility classes
 
-Atoms let `cx()` merge a component's classes with the ones it is handed, at the cost of one class per declaration in the
-markup. A class string that only an element reads is never merged again, so a production build writes one class for it
-instead, and the stylesheet adds that class to every rule its atoms have:
+Development and production use the same utility classes. A style with padding and text color can put two classes on an
+element. Other components using the same padding reuse its class and CSS rule.
+
+Use `cx()` when combining styles that might overlap. In this example the second color wins and the padding stays.
 
 ```tsx
-// you write
-const card = css({ padding: '4', borderRadius: 'md', bg: 'white', _hover: { shadow: 'md' } })
-export const Card = ({ children }) => <article className={card}>{children}</article>
-
-// the bundle gets
-const card = '_aZm'
+const base = css({ padding: '4', color: 'gray.700' })
+const accent = css({ color: 'blue.500' })
+export const Card = ({ children }) => <article className={cx(base, accent)}>{children}</article>
 ```
 
-```css
-@layer utilities {
-  @layer u0 {
-    ._DJEIKl\:1su4f,
-    ._aZm {
-      padding: var(--spacing-4);
-    }
-    ._yGFwzG\:P_12o:is(:hover, [data-hover]),
-    ._aZm:is(:hover, [data-hover]) {
-      box-shadow: var(--shadows-md);
-    }
-    /* … and beside each of its other atoms */
-  }
-}
-```
+The compiler resolves static joins at build time. For a class passed in at runtime, `cx()` reads the merge key on each
+utility directly. Joining strings with a space leaves both colors on the element and lets the cascade decide which wins.
 
-An element carrying the compound gets the declarations it got with the atoms, in the same cascade layers, so it renders
-the same. Every class string the compiler writes from `css()`, patterns, `cx()` and recipe calls is written this way.
-
-A compound is named by a hash of its atoms, cut to the fewest characters that no other compound's hash starts with.
-Before compiling, the build reads every module of the project once and collects the compounds they write, so most names
-in a large app are three characters. A server bundle built by its own `vite build --ssr` reads the same modules and
-names each compound alike. A module outside `include`, which that read does not reach, writes the 7-character hash, as
-does a library build, whose classes meet other builds' on a page. A name tells compounds apart only within its own
-build, so two applications built separately and loaded into the same page need different
-[`prefix`](/docs/references/config#prefix) values. Each module's compile reuses what the read made of it, and a batch
-reads what its modules import once rather than once per module: on a production app with 10,000 modules, the shorter
-names made the stylesheet 14% smaller under brotli, and the build's compile work a third shorter.
-
-Then, in each layer, a compound's rules are merged into one, so an element matches a rule for each layer and condition
-rather than one for each declaration. A rule that also names an atom some element carries keeps the atom, and the
-compound leaves it only where that makes the sheet smaller: its declaration is then written twice, once for the atom and
-once in the compound's own rule, which pays off for a selector that repeats a condition such as `_dark`, or a rule
-several compounds share. A rule setting a value that another rule of its layer sets as specifically, as two can under
-conditions your styles write in both orders, is left where it is: an element matching both takes the value from the
-later of the two.
-
-A rule listing a compound beside each of its atoms can grow long in a large app. Chromium ignores every selector of a
-rule past its 8,192nd simple selector, `.dark ._x` being two, so a rule holding more than half that is written as
-several in a row with the same declarations. Chromium also ignores every rule of a stylesheet past its 262,144th
-selector, which the build warns of.
-
-`cx()` merges classes by reading atoms, so a compound it may meet is registered with it: one handed to a component,
-exported, or joined with a class passed in. `cx()` merges it as its atoms, then writes it back whole where nothing
-overrode any of them, and as the remaining atoms where something did, so its atoms keep rules of their own beside it. A
-wrapper chain, each level `cx(own, className)`, puts on its element one compound per level that still contributes
-something. A string that reaches nothing but the `className` of an element, written there, chosen there by a condition,
-joined there by a template, or through a module-scope `const` only such elements read, is registered with nothing and
-its atoms need no rules.
-
-A `cx()` written out per combination of its conditions, and a recipe's lookup table, write the atoms the same
-combinations hold as one compound: the base every combination holds, and each condition's answer or each value of a
-variant. An atom two values share goes into the compound of each, so an element carries about one class per variant, and
-a rule names each compound once however many combinations hold it. A compound per combination named a value's rules once
-for every combination holding it, which on a production app was 5% of its stylesheet.
-
-A compound costs the stylesheet, which every page loads, a selector beside each of its atoms, and saves each element
-carrying it the atoms' names. Where only one element of a page carries a class string, the sheet pays more than that
-element saves, so a production build writes the string as its atoms there. Before compiling anything, the build reads
-which components each module renders and how often: once for each element naming one, many times inside a `.map()`
-callback or a loop, and as often as the most of any branch for elements a condition chooses between. A component handed
-to a prop, a render callback or anything the build does not follow keeps the compound wherever its strings reach, as
-does a string handed to a prop other than `className`. A page is what nothing in the project renders, such as a route
-module or what `lazy()` loads, however its function picks the export: `() => import('./Card')`,
-`async () => ({ default: (await import('./Card')).Card })` or a body that awaits the module before its `return`. A
-loader that chooses between modules, or imports through a helper, keeps the compounds of every export of what it loads.
-A page that writes more than 3% of the project's element classes is taken to be one most visits render, a layout or one
-of a site's few pages, and keeps its compounds, since its classes are in every page's HTML. This decides only how a
-string is written: the atoms and the compound match the same rules.
-
-One reader the build cannot see: a component that takes the `className` back off an element it is handed, through
-`cloneElement` or an `asChild` slot, and joins it with its own through `cx()`. That `className` was the element's, so
-nothing registered it, and where both set one property the stylesheet's order decides between them rather than the later
-class. Joining them as text, as Radix's `Slot` does, is no different with atoms: no `cx()` merges them, and where both
-set one property under the same conditions, the stylesheet's order decides.
-
-The dev server writes atoms, which match the same rules, and so does a build with `pruneCss: false`, since compounds get
-their rules from the pruning pass. Set `compoundClasses: false` to write atoms in builds too. Vue, Svelte and Astro
-templates are compiled the same way; only a string written as a JSX element's `className` counts as read by an element
-alone.
+When upgrading, remove `compoundClasses` from your Vite configuration. Regenerate the styled system and rebuild
+libraries, server bundles and client assets together. Older bundles may still emit short class names that require their
+original stylesheet and runtime. Atomic output can increase the size of HTML and JavaScript class strings.
 
 ### Components written out where they are used
 
 A component that only styles the element it renders costs a render of its own wherever it is used, and a wrapper chain
 one per level. A production build writes such a component out where it is used: the element becomes the one the
-component renders, with one class composed from the styles of every component down to it and the class it is given.
+component renders, with the classes from each component and the class it is given merged together.
 
 ```tsx
 // you write
@@ -402,8 +347,8 @@ export const GhostButton = ({ className, children }) => <Button className={cx(gh
 // and, in a page
 <GhostButton>Save</GhostButton>
 
-// the page in the bundle gets
-<button className="_kq2V9xa">Save</button>
+// equivalent element after inlining (the compiler also evaluates the static cx call)
+<button className={cx(base, ghost)}>Save</button>
 ```
 
 A component is written out when it is a function of its props returning one element whose attributes are literals,

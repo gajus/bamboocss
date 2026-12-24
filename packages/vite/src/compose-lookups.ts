@@ -19,8 +19,6 @@ export const composeLookups = <T extends Part>(
   parts: T[],
   compiler: StaticStyleSetCompiler,
   maxStates: number | undefined,
-  compound: (classes: string) => string,
-  compoundLeaves: (classes: string[]) => string[],
   source: (part: T) => string,
   ref: (table: string) => string,
 ) => {
@@ -41,7 +39,7 @@ export const composeLookups = <T extends Part>(
     if (part.lookup) {
       // Read the actual property once. JavaScript still handles symbols, key
       // coercion, and keys such as "undefined". A miss selects the empty style.
-      const names = part.lookup.map((style) => compound(compiler.className(style)))
+      const names = part.lookup.map((style) => compiler.className(style))
       selectors.push(`[${ref(JSON.stringify(names))}.indexOf(${source(part)}) + 1]`)
       styles = [{}, ...part.lookup]
     } else {
@@ -67,9 +65,7 @@ export const composeLookups = <T extends Part>(
     leaves.push(compiler.className(compiler.composeCx(...selected)))
   }
 
-  // Name shared atoms across all outcomes before grouping the leaves by selector.
-  const classes = compoundLeaves(leaves)
-  let rows: unknown[] = classes
+  let rows: unknown[] = leaves
   for (let i = axes.length - 1; i >= 0; i--) {
     if (parts[i]!.styleSet) continue
     const width = axes[i]!.length
@@ -79,6 +75,6 @@ export const composeLookups = <T extends Part>(
   }
   return {
     source: ref(JSON.stringify(rows[0])) + selectors.join(''),
-    classNames: [...new Set(classes.flatMap((value) => value.split(' ')).filter(Boolean))],
+    classNames: [...new Set(leaves.flatMap((value) => value.split(' ')).filter(Boolean))],
   }
 }

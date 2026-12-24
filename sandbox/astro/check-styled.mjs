@@ -1,6 +1,4 @@
-// Fails unless each page loads the rules of what it renders. A production build may write a `css()`
-// call as one compound class standing beside its atoms' selectors, or as the atoms themselves, and
-// Astro inlines a page's stylesheet or links it by its size; each has to pass.
+// Check each page's utility rules whether Astro inlines the stylesheet or links it.
 import { readdirSync, readFileSync } from 'node:fs'
 
 const read = (path) => readFileSync(`dist/${path}`, 'utf8')

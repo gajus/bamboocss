@@ -1,12 +1,5 @@
-//! Where the class string a call returns ends up, for the compiler to name it by one class.
-//!
-//! The runtime `cx` merges classes by reading their names, so a class string has to stay a list of
-//! atoms wherever one can reach it. One that reaches nothing but the `className` of an element —
-//! `<div className={css({ … })}>` — is read by nobody but the browser, and the compiler may write
-//! one class standing for all of its atoms instead.
-//!
-//! A class string is joined there only as text, by a template or `+`, or chosen whole by a
-//! condition: anything else around it, a call above all, may hand it to a `cx`.
+//! Track where style bindings are read. A string used only as the key of a precomputed
+//! lookup needs no rules of its own. An element or a runtime join can still need them.
 
 use oxc_ast::{
     AstKind,
@@ -256,7 +249,7 @@ pub(super) fn style_properties(
 ) -> StyleProperties {
     let mut result = StyleProperties::default();
     let scoping = facts.semantic.scoping();
-    if !entrypoints.compound_classes || scoping.root_scope_flags().contains_direct_eval() {
+    if scoping.root_scope_flags().contains_direct_eval() {
         return result;
     }
     // An exported object may be mutated or passed to a join in another module.
@@ -322,7 +315,7 @@ pub(super) fn style_properties(
                         .reads
                         .insert(facts.semantic.nodes().kind(node).span(), span);
                 }
-                // A join that stays at runtime must keep every possible registration.
+                // A join that stays at runtime must keep the rules for every possible input.
                 reads.extend_from_slice(&lookups);
                 result.by_call.insert(call.span, reads);
             }

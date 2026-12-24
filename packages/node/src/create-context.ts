@@ -478,9 +478,8 @@ export class BambooContext extends Generator {
       references: boolean
       inline?: boolean
       solid?: boolean
-      compoundClasses?: boolean
       exportBindings?: boolean
-      /** How many times a page runs each function, for compounds to be written only where they pay. */
+      /** Include per-page render counts in the analysis. */
       renders?: NativeRenderGraph
     },
   ): FoldAnalysis[] => {
@@ -511,7 +510,6 @@ export class BambooContext extends Generator {
         recipeNames: this.recipes.keys,
         patternNames: this.patterns.keys,
         references: options.references,
-        compoundClasses: options.compoundClasses,
         classPrefix: this.utility.prefix || undefined,
         inline: options.inline,
         exportBindings: options.exportBindings,
@@ -524,9 +522,8 @@ export class BambooContext extends Generator {
   }
 
   /**
-   * How many times a page runs each function of `files`, read off them, for `compileModules` to
-   * write a class string one element of a page carries as its atoms rather than as a compound
-   * class. Specifiers resolve as `compileModules` resolves them; a bare one only where it names one
+   * A graph of which modules render each other, used to place CSS for server-rendered pages.
+   * Specifiers resolve as `compileModules` resolves them, a bare one only where it names one
    * of `packages`. Of `beyond`, the project's other files, those reaching into `files` are read for
    * what they run of them. See `native-extractor/src/render.rs`.
    */

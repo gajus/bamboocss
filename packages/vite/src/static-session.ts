@@ -1,6 +1,6 @@
+import type { AtomOrigin } from '@bamboocss/core'
 import { esc } from '@bamboocss/shared'
 import { bare } from './class-name'
-import { compoundLostIn } from './compound-class'
 
 /** Store one semantic class token in the selector spelling used by reachability sets. */
 export const selectorClassName = (token: string) => (token.includes('\\') ? token : esc(token))
@@ -145,14 +145,12 @@ export interface MovedRules {
 
 /** What the scripts of a project can put on elements, read before any environment compiles one. */
 export interface ProjectStyles {
-  /** Each class they write, and each atom a runtime `cx` can write back for a compound they register. */
+  /** Each class they write. */
   classes: ReadonlySet<string>
   /** Their class strings, and what each runtime join of their own calls puts on one element. */
   together: ReadonlySet<string>
   /** The atoms a `cx()` of theirs joins with a class passed in at runtime. */
   joined: ReadonlySet<string>
-  /** The compounds they register with the runtime `cx`. */
-  registered: ReadonlySet<string>
 }
 
 /**
@@ -173,6 +171,8 @@ export interface BundledModules {
 export interface StaticCompilationSession {
   /** Resolved CSS layer name that carries generated atomic utilities. */
   utilityLayer: string
+  /** First call sites, recorded only for the optional entry sheet report. */
+  selectorReport?: { root: string; origins?: ReadonlyMap<string, AtomOrigin> }
   /** Vite output sourcemap mode, needed if a late asset reference changes chunk text. */
   sourcemap: boolean | 'inline' | 'hidden'
   /** Whether the virtual stylesheet was actually imported by this build. */
@@ -195,24 +195,6 @@ export interface StaticCompilationSession {
   /** Escaped selectors the transformed Rollup graph can actually emit. */
   usedClasses: Set<string>
   /**
-   * Every compound class the compiler wrote this run, by name, with the atoms it stands for. The
-   * output pass gives a compound `usedClasses` holds the rules of its atoms. @see compound-class.ts
-   *
-   * A name is a hash of its atoms, so an entry never goes stale: one no output names is not used,
-   * and gets no rules.
-   */
-  compoundAtoms: Map<string, readonly string[]>
-  /**
-   * The name each compound goes by in place of its hash, by its hash, where the build read every
-   * module of the inventory first. @see shortCompoundNames
-   */
-  compoundNames?: ReadonlyMap<string, string>
-  /**
-   * Whether the compiler writes compounds this run, so each prune records which it gave rules to
-   * for a later environment to check against. @see compoundLostIn
-   */
-  compoundClasses?: boolean
-  /**
    * Project one prepared environment while Bamboo finalizes that environment's output.
    *
    * The default implementation owns the simple prune-history reset used by isolated CSS-hook
@@ -225,7 +207,6 @@ export interface StaticCompilationSession {
     outputOptions: object,
     bundle: object,
     replacesGeneratedStylesheet: boolean,
-    exportRemoved?: (id: string, binding: string) => boolean,
   ) => StaticOutputProjection
   /**
    * Every environment this run intends to build, when the run says so before building any.
@@ -243,7 +224,7 @@ export interface StaticCompilationSession {
    */
   renderedBy?: 'browser' | 'server'
   /**
-   * The styles of the project's scripts, read as a run of several environments names its compounds.
+   * The styles of the project's scripts, read ahead for multi-environment splits.
    * A sheet written before the run's last environment compiles is split by them: what a chunk's sheet
    * holds is settled then, and what the rest of the run writes can still decide where a rule belongs.
    * Without them such a run is split as one that has not said what it builds. @see planSplit
@@ -371,13 +352,6 @@ export interface StaticCompilationSession {
    */
   joinGroupsOf?: (environment: string, moduleId: string) => readonly string[] | undefined
   /**
-   * The compounds a module registers with the runtime `cx`, which can meet no other.
-   * @see FoldResult.mergeable
-   *
-   * Installed by the compiler, which owns the transform artifacts.
-   */
-  registeredCompoundsOf?: (environment: string, moduleId: string) => readonly string[] | undefined
-  /**
    * What code beyond `environment`'s own output puts on the pages it styles, by the outputs made so
    * far.
    *
@@ -439,7 +413,6 @@ export const createStaticCompilationSession = (): StaticCompilationSession => {
     prunableClasses: new Set(),
     viewTransitionClasses: new Set(),
     usedClasses: new Set(),
-    compoundAtoms: new Map(),
     expectedEnvironments: undefined,
     bundledModules: new Map(),
     participatingEnvironments: new Set(),
@@ -563,8 +536,7 @@ export const browserSheetFor = (session: StaticCompilationSession, source: strin
   if (!found?.lost?.size) return found
   const { dir, fileName, lost } = found
   if (session.deferredSheets.some((held) => held.dir === dir && held.fileName === fileName)) return found
-  const isLost = (className: string) =>
-    lost.has(bare(className)) || (session.compoundAtoms.has(className) && compoundLostIn(lost, className))
+  const isLost = (className: string) => lost.has(bare(className))
   return [...session.usedClasses].some(isLost) ? undefined : found
 }
 

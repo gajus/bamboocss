@@ -173,32 +173,23 @@ describe('the per-chunk split and the cascade', () => {
     const css =
       `@layer utilities{@layer important{` +
       `.${esc('_bordrc:a')}{border-color:red!important}.${esc('_bordrt:b')}{border-top:1px solid blue!important}` +
-      `._cmpnd01{border-left:0!important}}}:root{--made-with-bamboo:x}`
+      `.${esc('_bordrl:c')}{border-left:0!important}}}:root{--made-with-bamboo:x}`
     const owners = [
       ['_bordrc:a', 'a.js'],
       ['_bordrt:b', 'b.js'],
-      ['_cmpnd01', 'c.js'],
+      ['_bordrl:c', 'c.js'],
     ] as const
-    const split = (registered: string[]) => {
+    const split = () => {
       const active = session()
-      active.compoundAtoms.set('_cmpnd01', ['_bordrl:c'])
-      const { chunks } = splitStaticCss(css, active, planOf(owners, { joined: ['_bordrc:a'], registered }))
-      return Object.fromEntries([...chunks].map(([chunk, text]) => [chunk, text.match(/_(?:bordr\w|cmpnd01)/g)]))
+      const { chunks } = splitStaticCss(css, active, planOf(owners, { joined: ['_bordrc:a'] }))
+      return Object.fromEntries([...chunks].map(([chunk, text]) => [chunk, text.match(/_bordr\w/g)]))
     }
 
     test('sends it with every rule its order against can decide something', () => {
-      expect(split(['_cmpnd01'])).toEqual({
-        'a.js': ['_bordrc', '_bordrt', '_cmpnd01'],
-        'b.js': ['_bordrc', '_bordrt', '_cmpnd01'],
-        'c.js': ['_bordrc', '_bordrt', '_cmpnd01'],
-      })
-    })
-
-    test('and not with a compound no module registers, which is never passed to one', () => {
-      expect(split([])).toEqual({
-        'a.js': ['_bordrc', '_bordrt'],
-        'b.js': ['_bordrc', '_bordrt'],
-        'c.js': ['_cmpnd01'],
+      expect(split()).toEqual({
+        'a.js': ['_bordrc', '_bordrt', '_bordrl'],
+        'b.js': ['_bordrc', '_bordrt', '_bordrl'],
+        'c.js': ['_bordrc', '_bordrt', '_bordrl'],
       })
     })
   })
@@ -286,7 +277,7 @@ describe('the per-chunk split and the layers around the utilities', () => {
 })
 
 /**
- * Sheets, compounds, joins and chunks at random, against the oracle.
+ * Sheets, joins and chunks at random, against the oracle.
  *
  * A page loads the entry sheet and those of some chunks, in any order, and holds elements carrying
  * the classes its chunks write: a class string of the compiler's, one a runtime `cx` joined, or
@@ -352,19 +343,11 @@ describe('the per-chunk split, at random', () => {
     /** Some of `from`, no two of one merge key, as the compiler merges a string. */
     const someApart = (from: readonly string[], count: number, taken = new Set<string>()) =>
       shuffled(from).filter((atom) => taken.size < count && !taken.has(keyOf(atom)) && taken.add(keyOf(atom)))
-    const compounds = new Map(Array.from({ length: 4 }, (_, at) => [`_cmpnd${at}`, someApart(own, 2 + upTo(2))]))
-    const strings = Array.from({ length: 6 }, () => {
-      const compound = chance(0.6) ? `_cmpnd${upTo(4)}` : undefined
-      const held = compound ? compounds.get(compound)! : []
-      const keys = new Set(held.map(keyOf))
-      return [...(compound ? [compound] : []), ...someApart(atoms, keys.size + 1 + upTo(3), keys)]
-    })
-    const registered = [...compounds.keys()].filter(() => chance(0.5))
-    const joined = [...own.filter(() => chance(0.08)), ...registered.filter(() => chance(0.3))]
+    const strings = Array.from({ length: 6 }, () => someApart(atoms, 1 + upTo(6)))
+    const joined = own.filter(() => chance(0.12))
 
     const active = createStaticCompilationSession()
-    for (const [name, held] of compounds) active.compoundAtoms.set(name, held)
-    for (const name of [...atoms, ...compounds.keys()]) active.markClassUsed(name)
+    for (const name of atoms) active.markClassUsed(name)
     for (const atom of atoms) active.prunableClasses.add(esc(atom))
     const rules = (layer: string) =>
       shuffled(atoms.filter((atom) => kindOf(atom)[3] === layer)).map((atom) => {
@@ -381,12 +364,12 @@ describe('the per-chunk split, at random', () => {
     )
 
     const owners = new Map(
-      shuffled([...atoms, ...compounds.keys()])
+      shuffled(atoms)
         .filter(() => chance(0.8))
         .map((name) => [name, shuffled(CHUNKS).slice(0, 1 + upTo(3))]),
     )
     const plan = {
-      ...planOf(owners, { together: strings.map((each) => each.join(' ')), joined, registered }),
+      ...planOf(owners, { together: strings.map((each) => each.join(' ')), joined }),
       // As where most of what a browser loads would hold a copy.
       combine: (lists: ReadonlyArray<readonly string[]>) => {
         const chunks = [...new Set(lists.flat())].sort()
@@ -394,23 +377,10 @@ describe('the per-chunk split, at random', () => {
       },
     }
 
-    /** The class lists one element can carry: `cx` writes a compound back whole, or as its atoms. */
-    const written = (tokens: readonly string[]) => [
-      tokens,
-      ...tokens
-        .filter((token) => registered.includes(token))
-        .map((token) => [...tokens.filter((each) => each !== token), ...compounds.get(token)!]),
-    ]
-    const passed = [...atoms, ...registered]
-    const merged = (base: string, over: string) => {
-      const atomsOf = (name: string) => compounds.get(name) ?? [name]
-      const keys = new Set(atomsOf(over).map(keyOf))
-      const kept = atomsOf(base).filter((atom) => !keys.has(keyOf(atom)))
-      return [...(kept.length === atomsOf(base).length ? [base] : kept), over]
-    }
+    const merged = (base: string, over: string) => (keyOf(base) === keyOf(over) ? [over] : [base, over])
     const elements = [
-      ...strings.flatMap(written),
-      ...joined.flatMap((base) => passed.flatMap((over) => [merged(base, over), merged(over, base)])),
+      ...strings,
+      ...joined.flatMap((base) => atoms.flatMap((over) => [merged(base, over), merged(over, base)])),
     ]
     return { active, sheet, plan, owners, elements, next, upTo, shuffled }
   }

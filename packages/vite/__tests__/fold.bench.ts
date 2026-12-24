@@ -206,9 +206,7 @@ export const Component${index} = (props) => {
 
 /**
  * The design system's components, their values sharing styles as a design system's do: two tones
- * one color, two sizes one font size. A production build writes each recipe's table as a compound
- * per value, a style two values share in the compound of each, which no other module here makes the
- * fold work out.
+ * one color, two sizes one font size.
  */
 const SHARED_VALUES_MODULE = `
 import { cva, cx } from 'styled-system/css'
@@ -514,8 +512,7 @@ export const hovered${index} = css({ _hover: { mixin: 'card' } })
  * Components that only style the element they render, in a module of their own, and a page rendering
  * a dozen of each: what a production build writes out where they are used (`FoldInline`). Each
  * element's component is read from the other module, and its class composed with the one the page
- * passes, which is work the dev server does not do; `analyze only` and `compound classes` of the
- * same page are the build without it.
+ * passes. The dev server keeps the components.
  */
 const WRAPPERS_MODULE = `
 import { css, cx } from 'styled-system/css'
@@ -799,13 +796,10 @@ let counter = 0
 /** A fresh path per iteration, so nothing is served from a per-file cache. */
 const nextPath = () => join(ctx.config.cwd, `app/src/bench-${counter++}.tsx`)
 
-const analyze = (code: string, filePath = nextPath(), compoundClasses = false) =>
-  ctx.compileModules([{ filename: filePath, source: code }], { references: true, compoundClasses })[0]!
+const analyze = (code: string, filePath = nextPath()) =>
+  ctx.compileModules([{ filename: filePath, source: code }], { references: true })[0]!
 
 const parseOnly = (code: string) => analyze(code)
-
-/** The analysis a production build asks for: the control for a fold writing compound classes. */
-const analyzeCompound = (code: string) => analyze(code, nextPath(), true)
 
 /**
  * The analysis a production build of an app asks for, writing out components that only style an
@@ -814,14 +808,13 @@ const analyzeCompound = (code: string) => analyze(code, nextPath(), true)
 const analyzeInline = (code: string, filePath = nextPath(), solid?: boolean) =>
   ctx.compileModules([{ filename: filePath, source: code }], {
     references: true,
-    compoundClasses: true,
     inline: true,
     exportBindings: true,
     solid,
   })[0]!
 
 /**
- * The fold of a production build: compound classes, and components written out where they are used,
+ * The fold of a production build, with components written out where they are used,
  * as Solid's are where `solid` is.
  */
 const parseAndFoldInline = (code: string, solid?: boolean) => {
@@ -832,30 +825,21 @@ const parseAndFoldInline = (code: string, solid?: boolean) => {
     analysis: analyzeInline(code, filePath, solid),
     filePath,
     styleCompiler,
+    composeLookups: true,
     reportSurvivors: true,
-    compoundClasses: true,
   })
 }
 
 const parseAndFold = (code: string) => {
   const filePath = nextPath()
-  return foldSource({ ctx, code, analysis: analyze(code, filePath), filePath, styleCompiler, reportSurvivors: true })
-}
-
-/**
- * The fold a production build runs, writing a compound class where only an element reads a string.
- * Read against `analyze + fold` of the same module, which is the dev server's.
- */
-const parseAndFoldCompound = (code: string) => {
-  const filePath = nextPath()
   return foldSource({
     ctx,
     code,
-    analysis: analyze(code, filePath, true),
+    analysis: analyze(code, filePath),
     filePath,
     styleCompiler,
+    composeLookups: true,
     reportSurvivors: true,
-    compoundClasses: true,
   })
 }
 
@@ -942,10 +926,6 @@ describe('per-module transform cost', () => {
     parseAndFoldCold(JSX_MODULE)
   })
 
-  bench('analyze + fold, compound classes (jsx module)', () => {
-    parseAndFoldCompound(JSX_MODULE)
-  })
-
   // The control for the pair below: analysis dominates, so a change to the recipe path shows
   // up as the gap between these two rather than in either alone.
   bench('analyze only (recipe module)', () => {
@@ -979,12 +959,12 @@ describe('per-module transform cost', () => {
   })
 
   // The control for the one below.
-  bench('analyze only, compound classes (design system module, values sharing styles)', () => {
-    analyzeCompound(SHARED_VALUES_MODULE)
+  bench('analyze only, atoms (design system module, values sharing styles)', () => {
+    analyze(SHARED_VALUES_MODULE)
   })
 
-  bench('analyze + fold, compound classes (design system module, values sharing styles)', () => {
-    parseAndFoldCompound(SHARED_VALUES_MODULE)
+  bench('analyze + fold, atoms (design system module, values sharing styles)', () => {
+    parseAndFold(SHARED_VALUES_MODULE)
   })
 
   // The control for the two below.
@@ -997,57 +977,49 @@ describe('per-module transform cost', () => {
   })
 
   // The control for the one below: a production build's analysis also finds the sinks.
-  bench('analyze only, compound classes (cx module)', () => {
-    analyzeCompound(CX_MODULE)
-  })
-
-  bench('analyze + fold, compound classes (cx module)', () => {
-    parseAndFoldCompound(CX_MODULE)
-  })
-
   // Read against the pair above: the same calls, with every binding imported from another module.
   bench('analyze + fold (cx module, imported bindings)', () => {
     parseAndFold(CX_IMPORTED_MODULE)
   })
 
   bench('analyze only (recipe pair)', () => {
-    analyzeCompound(RECIPE_JOIN)
+    analyze(RECIPE_JOIN)
   })
 
   bench('analyze + fold (recipe pair)', () => {
-    parseAndFoldCompound(RECIPE_JOIN)
+    parseAndFold(RECIPE_JOIN)
   })
 
   bench('analyze only (dynamic style key)', () => {
-    analyzeCompound(OBJECT_JOIN)
+    analyze(OBJECT_JOIN)
   })
 
   bench('analyze + fold (dynamic style key)', () => {
-    parseAndFoldCompound(OBJECT_JOIN)
+    parseAndFold(OBJECT_JOIN)
   })
 
   bench('analyze only (six style objects)', () => {
-    analyzeCompound(STYLE_OBJECTS)
+    analyze(STYLE_OBJECTS)
   })
 
   bench('analyze + fold (six style objects)', () => {
-    parseAndFoldCompound(STYLE_OBJECTS)
+    parseAndFold(STYLE_OBJECTS)
   })
 
   bench('analyze only (exported styles)', () => {
-    analyzeCompound(CX_STYLES_MODULE)
+    analyze(CX_STYLES_MODULE)
   })
 
   bench('analyze + fold (exported styles)', () => {
-    parseAndFoldCompound(CX_STYLES_MODULE)
+    parseAndFold(CX_STYLES_MODULE)
   })
 
   bench('analyze only (36 elements reading imported styles)', () => {
-    analyzeCompound(ELEMENT_IMPORTS)
+    analyze(ELEMENT_IMPORTS)
   })
 
   bench('analyze + fold (36 elements reading imported styles)', () => {
-    parseAndFoldCompound(ELEMENT_IMPORTS)
+    parseAndFold(ELEMENT_IMPORTS)
   })
 
   // The control for the one below.
@@ -1117,8 +1089,8 @@ describe('per-module transform cost', () => {
     analyzeInline(PAGE_MODULE)
   })
 
-  bench('analyze + fold, compound classes (page of wrappers)', () => {
-    parseAndFoldCompound(PAGE_MODULE)
+  bench('analyze + fold, atoms (page of wrappers)', () => {
+    parseAndFold(PAGE_MODULE)
   })
 
   bench('analyze + fold, components written out (page of wrappers)', () => {
@@ -1164,8 +1136,8 @@ describe('per-module transform cost', () => {
     analyzeInline(RECIPE_PAGE_MODULE)
   })
 
-  bench('analyze + fold, compound classes (page of recipe wrappers)', () => {
-    parseAndFoldCompound(RECIPE_PAGE_MODULE)
+  bench('analyze + fold, atoms (page of recipe wrappers)', () => {
+    parseAndFold(RECIPE_PAGE_MODULE)
   })
 
   bench('analyze + fold, components written out (page of recipe wrappers)', () => {
@@ -1176,8 +1148,8 @@ describe('per-module transform cost', () => {
     analyzeInline(SPLIT_PAGE_MODULE)
   })
 
-  bench('analyze + fold, compound classes (page of split recipe wrappers)', () => {
-    parseAndFoldCompound(SPLIT_PAGE_MODULE)
+  bench('analyze + fold, atoms (page of split recipe wrappers)', () => {
+    parseAndFold(SPLIT_PAGE_MODULE)
   })
 
   bench('analyze + fold, components written out (page of split recipe wrappers)', () => {
@@ -1188,8 +1160,8 @@ describe('per-module transform cost', () => {
     analyzeInline(TEMPLATE_PAGE_MODULE)
   })
 
-  bench('analyze + fold, compound classes (page of templates)', () => {
-    parseAndFoldCompound(TEMPLATE_PAGE_MODULE)
+  bench('analyze + fold, atoms (page of templates)', () => {
+    parseAndFold(TEMPLATE_PAGE_MODULE)
   })
 
   bench('analyze + fold, components written out (page of templates)', () => {
@@ -1200,8 +1172,8 @@ describe('per-module transform cost', () => {
     analyzeInline(SOLID_PAGE_MODULE, nextPath(), true)
   })
 
-  bench('analyze + fold, compound classes (Solid page)', () => {
-    parseAndFoldCompound(SOLID_PAGE_MODULE)
+  bench('analyze + fold, atoms (Solid page)', () => {
+    parseAndFold(SOLID_PAGE_MODULE)
   })
 
   bench('analyze + fold, components written out (Solid page)', () => {

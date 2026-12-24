@@ -124,91 +124,13 @@ retargets `export { cx } from`, so every read follows, whether the compiler wrot
 against one run with them. `packages/vite/__tests__/compiled-runtime.test.ts` builds and serves a design system whose
 own `styled-system` answers wrong.
 
-**A build writes every compiled class string as one compound class.** The fold names it by a hash of its atoms
-(`compound-class.ts`) and reports it in `FoldResult.compounds`; `pruneStaticCss` adds it beside every selector of its
-atoms before pruning, so it matches the same rules in the same sublayers and order. An atom whose rule styles another
-element — `& > *`, `_icon`, `_hover` with `& ~ p` — is left out and written beside the compound as it is: the selector a
-compound would get for it, `._cmp > *`, names no class of the element it matches, so Chrome checks it against every
-element at each restyle, once for every compound of the atom (2.1 ms of a production page's 14.6 ms). Whether one does
-is read off its conditions' selectors as `runtime-css.ts` names it (`conditionStylesAnotherElement`), keyed by the merge
-code its name holds, and an atom it did not name counts as styling its own. A selector naming an atom only on one
-element — `&&`, `_dark` with `&&` — gets a sibling naming the compound at each place. One naming it on two, `& + &`, is
-written once for each alternative at the element it matches and lists them all at the other, `:is(.atom,.compound…)`,
-joining a list an earlier pass wrote rather than nesting one; past `MAX_SPREAD` alternatives, whose square that grows
-with, it lists them at both. Under `:not()` or `:nth-child(of)` a sibling would match an element for the compound it
-lacks, so the atom is listed there unless the selector also requires it. Where no element carries the atom, it is left
-out of every list, and a selector naming it in several places is dropped, since the prune keeps a selector naming
-several classes whole. No `:is()` of several classes stands at the element a selector matches, short of that bound:
-Chrome checks a selector it cannot file under a class of that element against every element on each style recalculation,
-which made a production page's restyle 4x slower. Last, in each run of rules of a layer inside the utilities, a
-compound's rules are merged into one at the first of them (`mergeCompoundRules`), so an element matches a rule per layer
-and condition rather than per declaration. A rule naming an atom keeps the atom, and compounds leave it only where that
-writes fewer bytes than it frees, their selectors there against its declarations copied into their own rule: always
-leaving grew a documentation site's sheet 3.5% gzipped, and leaving by bytes took a production app's 2.3 MB sheet down
-15% gzipped and 7% under brotli. A rule holding `!important` stays. A merged rule goes where the first rule it merges
-was, so a rule merges only where none of the rules it would pass sets a value it sets as specifically, under another
-condition, through another property or through another merge key (`lastCompeting`, reading overlap off
-`propertyFootprint`): an element carrying `border-color` and `border-top` takes the later, and so does one carrying
-`srOnly` and `position`, two keys setting `position` that `cx` keeps both of. Core gives such pairs layers of their own
-now (`tieBlocks`), so a layer holds one only where two conditions share it. Checking one property under two conditions
-alone, as the pass did, changed the winner of 3,055 pairs of a production app's declarations an element could carry
-together, `border-top` moved past `border-color`, `gap` past `grid-gap`; keeping every rule such a rule shared a run
-with cost that sheet 2,101 selectors for the same winners; and reading two keys as one changed 189 more, `_before` and
-`&::before` both styling `::before`. The key behind a declaration is read off the atom a rule names, and in a rule
-naming compounds alone off what their atoms set, read before the prune takes any out and kept for the session
-(`mergeKeysOf`, `atomSettings`). A rule kept for one it would pass may merge once either changes, as when that one
-leaves, so a run that kept one is merged again while that changes it. Conditions are read per class off the selectors
-with each atom or compound written `&`: `.dark &` and `[data-theme=dark] &` written by one atom are one condition,
-`.light &` another. The prune keeps `.dark ._atom` whole, so a rule with a class beside its atom names an atom. A rule
-that stays is untouched, and a second pass writes no selector for a compound the sheet names already (`given`), which
-may have left its atoms' rules, so a sheet pruned twice in one build comes out as once; another process, which never
-read the atoms, keeps more apart. The cascade oracle in `compound-classes.test.ts` checks a tied sublayer, and elements
-carrying the atoms too. A rule then holding more than 4,096 simple selectors is written as several in a row, each naming
-the atoms the one did (`splitLongRule`, in `mergeCompoundRules`): Chromium skips every selector of a rule from its
-8,192nd simple selector on, without a word, and WebKit splits only a rule at a sheet's top level, where no utility is. A
-sheet holding more than the 262,144 selectors Chromium files is warned of. The runtime `cx` merges by reading atoms, so
-a compound it may meet is registered with it: the module writing it calls `cxCompound` (served from
-`virtual:bamboo/compiled`, written by `generateCxRuntime`) before anything else runs, `cx` merges it as its atoms and
-writes it back whole where none was overridden, and its atoms keep rules of their own (`FoldResult.mergeable`). The
-native analysis tracks styles read only by intrinsic elements and unread local constants (`FoldAnalysis.sinks`,
-`packages/native-extractor/src/fold/sink.rs`). It also identifies local component bodies whose callers would all
-disappear (`FoldAnalysis.inlinedRoots`). The fold ignores those bodies' joins only after applying every proposed inline.
-A surviving join elsewhere can still require the same compound. A table's strings, one per combination — a recipe's
-lookup, a `cx()` or `css()` written out — are written as the compounds the combinations share (`compoundLeaves`): the
-atoms the same combinations hold are one compound, and a group whose combinations take in smaller groups' goes into
-theirs, the largest first and none overlapping, keeping only the combinations none of them is held in, so a string holds
-about a compound per variant. A compound per combination named a value's atoms once for every combination holding it, 5%
-of a production app's sheet. The dev server, and a build with `pruneCss: false`, write atoms.
-`packages/vite/__tests__/compound-classes.test.ts` checks each compounded string against its atoms with the cascade
-oracle, and the runtime merge against merging the atoms.
+**The compiler emits atomic utilities in every build.** The fold reports the class strings an element can receive,
+including the alternatives in recipe tables. The stylesheet only needs the corresponding utility rules. Runtime `cx()`
+reads a merge key from each token, so joining a class that overrides one declaration preserves the other tokens. Recipe
+`compoundVariants` still select style fragments before utilities are emitted.
 
-**A class string one element of a page carries at most is written as its atoms, in a build.** Before its first compile,
-a build with compounds reads every module of the inventory into a render graph
-(`packages/native-extractor/src/render.rs`, `renderGraph`): how many times a page runs each function. An element or call
-runs what it names once for each run of its code, a list's callback many times, and sites a condition chooses between as
-often as the most of them. A function handed over as a value, a namespace used whole, every export of a module a bare
-`import()` or an `eager` `import.meta.glob` loads (the one its `import` names, where it names one), a library's exports
-and what a file the graph cannot read (Vue, Svelte, Astro, MDX) imports run an unknown number of times. A page is what
-nothing in the inventory runs: a module's top level, a function a framework renders, what `lazy()`, `loadable()`,
-`dynamic()` or a glob that is not `eager` loads. The root's other files count too, those whose text names the inventory,
-or another such file, by a relative path, an alias, a `#` import or a glob (`reaching`, listed by `filesBeyond` in
-`plugin.ts`): css-in-js-bench's harness, outside `include`, globs its cases and renders each a thousand times, and read
-as pages, they were written as atoms on every button, 50% more HTML. A package's name is not followed there: a server's
-bundle names a workspace package it leaves external, and each build of an app reads the others' bundles, leaving out
-only the folders its config writes to, so following it would have the client and the server count apart. Listing and
-reading the 4,052 files of a production app's root outside its inventory took 0.18 s. A loader's function is read for
-the export it hands over (`returned`, `stands_for`): through `await`, `.then()`, `{ default: … }`, the names its body
-binds before its `return` and loadable's `resolveComponent`; one choosing between returns or importing through a helper
-leaves its `import()` bare. A page writing more than 3% of the project's element classes (`WIDE_PAGE_SHARE`) is taken to
-be one most visits render, a layout or one of a site's few pages, and counts as rendering many: its classes are in every
-view's HTML, where atoms cost more than the compound costs the sheet. Without that bound a documentation site's pages
-gained 6% under brotli to save 1% of its sheet. The fold follows each written string (`class_count`) through conditions,
-joins and local `const`s to the `className` it reaches, and writes it as its atoms where that is at most once a page
-(`FoldCall.once`, `FoldImportedStyle.once`, an element written out); a string reaching anything else (another prop, a
-`return`, an export) keeps the compound. A module whose text is not what the graph read keeps its compounds, as do the
-dev server and `pruneCss: false`. Only bytes ride on a count: the atoms and the compound have rules in the same
-sublayers. `packages/vite/__tests__/fold-renders.test.ts` checks both sides of each rule, and
-`fold-renders-beyond.test.ts` builds a harness outside `include`.
+`pruneStaticCss` limits the simple selectors per rule and warns if the stylesheet exceeds Chromium's selector limit. The
+Vite plugin can report costly selectors with `reportSelectors`.
 
 **A build puts a rule in the sheet of each chunk using it, not in the one every page loads** (`splitCss`). `planSplit`
 (`packages/vite/src/split-plan.ts`) says which chunks' sheets hold the rules of each class, and `splitStaticCss`
@@ -226,8 +148,8 @@ class passed in. A class most loads would hold a copy of stays in the entry shee
 A server can also put on a page what none of its chunks hold, a shell around it or a component of its own. Those classes
 keep their rules in the entry sheet (`writtenBeyond`): what the files only the server's output holds write, and what
 those files reach in the render graph (`RenderGraph::reached`). The client's sheets are written before the server
-compiles, so the classes are read ahead by the pass naming compounds (`session.projectStyles`), and the entry sheet
-takes a rule back as it is finalized (`stillMoved`), since a chunk's sheet cannot change once written.
+compiles, so the classes are read ahead by `readProjectStyles` (`session.projectStyles`), and the entry sheet takes a
+rule back as it is finalized (`stillMoved`), since a chunk's sheet cannot change once written.
 
 Two rules of one layer, as specific as each other, setting one value to different things are ranked by order alone, and
 a page's sheets have none a build can count on. So `uniteTies` groups the rules that can both apply to one element, and
@@ -254,84 +176,40 @@ compiled was linked by a name no file had, and what only the client compiles had
 compiled (`RenderGraph::imported`, which follows modules rather than what runs, as a bundler compiles all of an index),
 the scripts of each `.astro` file, and each Vue or Svelte component, whose compiler leaves event handlers out of a
 server's code. A framework's compiler can part a join, as Vue's reads `cx(base, css({ … }))` as `cx(unref(base), …)`, so
-each `cx()` is read as its parts, whose atoms hold those of whatever it comes to. The client then writes a compound only
-where the first sheet linked by a page importing the file has it, and its atoms elsewhere (`classesHeldFor`, the fold's
-`holdsCompound`): a button one page's server renders can be part of an app only the browser runs on another page, whose
-sheet was written before any server had compiled the button. Its `buildEnd` fails over a class that sheet lacks, which
-is how a script an integration injects is found. Astro declares environments it never builds, so `remainingEnvironments`
-counts none once the client completes; until it did, no check at the end of a run ever ran there. With `cssCodeSplit`
-off Vite emits the sheet from `vite:css-post`'s own hook and Astro notes it in the next, so `bamboocssCssSettled` is
-spliced between the two. `sandbox/runtime-perf/__tests__/linked-server-sheets.test.ts` builds a stand-in for Astro under
-both bundlers, and CI's Astro job a real site, whose `check-styled.mjs` asks each page's own sheets for its rules.
+each `cx()` is read as its parts. The client's `buildEnd` fails over a class that sheet lacks, which is how a script an
+integration injects is found. Astro declares environments it never builds, so `remainingEnvironments` counts none once
+the client completes; until it did, no check at the end of a run ever ran there. With `cssCodeSplit` off Vite emits the
+sheet from `vite:css-post`'s own hook and Astro notes it in the next, so `bamboocssCssSettled` is spliced between the
+two. `sandbox/runtime-perf/__tests__/linked-server-sheets.test.ts` builds a stand-in for Astro under both bundlers, and
+CI's Astro job a real site, whose `check-styled.mjs` asks each page's own sheets for its rules.
 
-**An application's build names each compound as briefly as the project allows.** At its first compile, a build with
-compounds folds every script of the inventory as it is on disk, 500 to a native call (`nameCompounds` in `plugin.ts`),
-and names each compound `_` and the fewest characters of its hash no other's starts with (`shortCompoundNames`), three
-for most of a production app's 13,173. A library build keeps hashes, since its classes meet other builds' on a page, and
-a name is shorter than a hash, so it meets neither a library's nor that of a compound the pass did not see, which keeps
-its own. Nothing else keeps a name from another build's: two applications built apart and loaded into one document need
-distinct `prefix`es, as they do already unless their configs agree, since tokens are variables on `:root`. Two
-characters of the project's name in front of every name, to keep such apps apart without one, cost a production app's
-sheet 2% under brotli and failed for two apps of one name. The names hang on the whole set, so they are kept for the
-run, rebuilds included, and the pass reads only what every process building the app reads alike — the files, fixed
-options — so a server built apart by `vite build --ssr` names each compound as the client does. The merge pass weighs a
-compound by the bytes it frees going by its hash, at each place a selector names it (`hashedLength` in `mergeRun`):
-weighed by its name, it left more selectors in a production app's sheet to save nothing compressed. The output scan
-judges a short name only where the session holds it (`writtenClasses`' `shortNames`), and only where it stands whole, as
-the run of name characters from an underscore: names this short start other classes and words. Each module's first
-compile takes the analysis the pass made of the same text (`takePrepared`): a batch reads what its modules import once,
-5.3 s for a production app's 10,028 modules against 12.3 s one at a time, and the pass and the compiles together took
-10.2 s where the compiles alone took 15.7 s. The analyses are dropped at the first `buildEnd` and once an overlay moves:
-a rebuild compiles a module whose text stood still while an import of it changed, which the watch test in
-`sandbox/runtime-perf`'s `vite-plugin.test.ts` fails on.
+**Multi-environment builds can read styles ahead of time.** `readProjectStyles` batches the project scripts when
+splitting sheets before all renderers have compiled. `takePrepared` reuses each analysis only for the same source and
+overlay revision. A watch rebuild must read imports again even if the importer did not change.
 
 **A local style object can be read one property at a time.** For `const styles = { card: css(…), row: stack(…) }`, the
 native fold follows `styles.card` and `styles['row']` like separate bindings in a production build, naming a numeric key
-as JavaScript does (`1e21` is `'1e+21'`). Each property keeps its own registration if a runtime join or component can
-read it. An export, alias, write, dynamic lookup other than a direct `cx()` argument or possible receiver call
-invalidates the proof for the whole object.
+as JavaScript does (`1e21` is `'1e+21'`). An export, alias, write, dynamic lookup other than a direct `cx()` argument or
+possible receiver call invalidates the proof for the whole object.
 
 **Small dynamic joins can select a precompiled class.** For a direct `cx(base, styles[key])` argument, every property
 must be a style call. The original property read selects a style, with an empty choice for a missing key. Two recipe
-calls can also select a combined class, each walking its own decision table in argument order. In production with
-compound classes, `packages/vite/src/compose-lookups.ts` precomputes at most `MAX_CX_COMBINATIONS` results, respecting
-`maxRecipeStates`. A lookup no product covers — beside an opaque or conditional argument, past the budget, or in the
-class of an element written out beside a second selector, whose product would coerce the component's selectors first —
-is an argument the fold cannot read, and `compileCx` composes the others around it as it did before lookups composed.
-Larger joins of recipes keep runtime composition. An entry only composed lookups read reaches no element, and its class
-is reported nowhere, so the sheet gives it no rule (`FoldSink`, kind 2). `cx.bind`, `cx.call` and `cx.apply` are no
-joins: their first argument is `this`, and they run as written.
+calls can also select a combined class, each walking its own decision table in argument order. In production,
+`packages/vite/src/compose-lookups.ts` precomputes at most `MAX_CX_COMBINATIONS` results, respecting `maxRecipeStates`.
+A lookup no product covers — beside an opaque or conditional argument, past the budget, or in the class of an element
+written out beside a second selector, whose product would coerce the component's selectors first — is an argument the
+fold cannot read, and `compileCx` composes the others around it as it did before lookups composed. Larger joins of
+recipes keep runtime composition. An entry only composed lookups read reaches no element, and its class is reported
+nowhere, so the sheet gives it no rule (`FoldSink`, kind 2). `cx.bind`, `cx.call` and `cx.apply` are no joins: their
+first argument is `this`, and they run as written.
 
-**A style bound at module scope carries its registration in its initializer.** The native analysis reports every
-module-scope `const` bound to a style call, in a module with no direct `eval` (`FoldAnalysis.styleBindings`). Where no
-other expression in the module writes the same compound, `fold.ts` registers it there,
-`(/* @__PURE__ */ cxCompound([entry]) || name)`, instead of where the module starts: nothing can join the class before
-the initializer runs, and the bundler drops the two together. So an unused export goes with its registration, and so
-does a component's own style once every caller wrote the component out, which as a statement outlived the component it
-was for. A style written inline, `cx(css({…}), className)` in a component, still registers where the module starts.
-Registering it in its literal, `(v || (v = (cxCompound([entry]), "…")))` under a hoisted `var`, dropped it with the
-component too, but cost about 6 B gzipped for every such literal in a component the build keeps (955 B across 160 in a
-Vite 7 library build), which is most of them. A named import read directly by an intrinsic JSX element can become its
-exact class literal, with the same dependencies a composed `cx()` records. Intrinsic is a tag every JSX runtime writes
-as an element: Vue's resolves a lowercase one it does not know, `<ds-button>`, to a component, so only the HTML and SVG
-tags it knows count (`ELEMENT_TAGS` in `sink.rs`), for a local style's registration too. Such a read compiles nothing in
-the module making it (`FoldedCall.imported`), which may lie outside `include`. It is not made where a module the style
-was read through has no side effects to the bundler (`sideEffects` in its package, `packages/vite/src/side-effects.ts`,
-which takes a glob in a list to name nothing rather than load Vite's matcher on the transform path): all that is left of
-the import is a bare one, which the bundler drops with everything that module imports, a stylesheet among them. Each
-import an edit took the last value read of — a composed style, an element's read, a component written out — is given
-that bare import, since a TS transform elides the import otherwise. Other consumers still read the binding. In a
-single-output build the stylesheet also drops what the bundler removed. A direct export nothing else references
-(`FoldAnalysis.styleExports`) loses its module's contribution when the bundler confirms removal. Any other class counts
-only where the emitted chunks still write it (`packages/vite/src/written-classes.ts`), so a component written out
-everywhere, a registration gone with its initializer and a dropped branch take their rules along. The scan judges only
-compiler-shaped classes (`_` and six more characters past the prefix, nothing a string or attribute would escape), takes
-any occurrence as written, and reads chunks' `code` alone, not maps or HTML. A surviving registration keeps its atoms:
-the registry is global, and another build's `cx` on the page may read it. All of it happens only in a run that announced
-one environment through `buildApp`, as `vite build` does, and writes no SSR manifest: two `build()` calls sharing a
-plugin, as a framework building a client and then a server makes, and a server built apart can render what the first
-removed. Watches, shared sheets and cached transforms keep it. `sandbox/runtime-perf/__tests__/exported-styles.test.ts`
-exercises both bundlers.
+**Unused styles follow the emitted code.** If an edit removes the last value read of an import, preserve the module's
+side effects with a bare import. The single-output pass (`packages/vite/src/written-classes.ts`) looks for complete
+compiler-generated utility names in the emitted chunks, skipping names that could be escaped. A rule can go when no
+chunk writes the class. This check runs only when the build announced one environment through `buildApp`, as
+`vite build` does, and writes no SSR manifest: two `build()` calls sharing a plugin, as a framework building a client
+and then a server makes, and a server built apart can render what the first removed. Watches, shared sheets and cached
+transforms keep it. `sandbox/runtime-perf/__tests__/exported-styles.test.ts` exercises both bundlers.
 
 **A build writes out a component that only styles an element where it is used** (`inlineComponents`). The native
 analysis reads each JSX element's component, in the module or across imports, re-exports and default exports
@@ -350,37 +228,35 @@ component splitting its props with `recipe.splitVariantProps(props)` before its 
 the recipe's variants and spreading the rest (`Shape::Split`). A recipe of the config splits by the keys
 `recipeVariants` converts once per context, and their hash is part of the component cache's key, since a config can
 change while a module's bytes do not. What an element passes is copied only where reading it runs nothing (the `Effects`
-visitor), and its class goes unregistered only where the tag written is intrinsic (`FoldInline.sink`), the one way a
-compound reaches an element other than through `sink.rs`. An element is written out only where it reaches the page
-itself (`Inliner::unexamined`): a child of an intrinsic element or of one written out to one, or what a component
-returns, through conditions, arrays, fragments and the callbacks of `.map()` and `Array.from()`. Anything else — a child
-or prop of another component, a variable, a helper's return — hands it to code that can read `child.type` or clone it.
-Solid's elements are DOM, which nothing reads that of: where its plugin compiles every module's JSX
-(`NativeFoldOptions.solid`, `Jsx::Solid`, which `plugin.ts` sets from the names of the build's plugins), an element is
-written out wherever it is, unless one written out before it removed the span holding it. A prop that calls anything is
-a getter there, run at each read, so it is copied wherever the component reads it (`Site::getter`), but for a Bamboo
-call, which the fold compiles where it is written and not in a copy. A component destructuring its props reads each
-once, untracked, so one the element passes anything Solid reads reactively is kept (`reactive`, in `expand`); that holds
-under `Jsx::Mixed` too, where Solid's plugin shares the build with React's and React's rules hold otherwise.
-`sandbox/solid-ts/__tests__/inline-components.test.ts` builds a page through Solid's compiler with components written
-out and kept, and compares what it renders on the server and how it updates in the browser as a signal changes. A
-component reached through a `node_modules` link is read where the link leads (`own_module`), so a workspace design
-system is the project's own and one installed there keeps its components. The module rendering one depends on every
-module it was read from (`FoldInline.dependencies`). A function of the component's module that it hands an element,
-`onKeyDown={handleKeyDown}`, is named as it is where the element is in that module. In another module it is named only
-in an app's production build (`exportBindings`, off for `build.lib`, whose exports are an API). There the element's
-module imports it straight from the declaring file (`FoldInline.imports`), which exports it as `__bambooFn_<name>`
-(`FoldAnalysis.bindingExports`). An import the declaring module does not export fails the build, so what it exports is
-read off its own text alone (`attribute_functions`): every such function an attribute names in a top-level statement its
-exports reach through the names each statement reads. That is more than any importer names, whatever it makes of the
-components' styles, so a watch rebuilding one of the two modules and not the other cannot part them, and React's
-compiler memoizing a component ahead of this plugin changes none of it. The function must be a function declaration with
-a body that nothing reassigns, in a script naming an entrypoint, with no `'use client'` or `'use server'`, and not a
-story or fixture, whose exports Storybook and Cosmos enumerate. Both sides decide this with `exports_functions`, which
-spells `node_modules` as the plugin's skip does, and a build whose fold of the declaring module throws still writes the
-export (`owe`, in `compileWith`). The dev server keeps every component, so a mistake here reaches builds only:
-`packages/vite/__tests__/fold-inline.test.ts` checks the classes written against what the runtime `cx` composes from the
-components' styles.
+visitor). An element is written out only where it reaches the page itself (`Inliner::unexamined`): a child of an
+intrinsic element or of one written out to one, or what a component returns, through conditions, arrays, fragments and
+the callbacks of `.map()` and `Array.from()`. Anything else — a child or prop of another component, a variable, a
+helper's return — hands it to code that can read `child.type` or clone it. Solid's elements are DOM, which nothing reads
+that of: where its plugin compiles every module's JSX (`NativeFoldOptions.solid`, `Jsx::Solid`, which `plugin.ts` sets
+from the names of the build's plugins), an element is written out wherever it is, unless one written out before it
+removed the span holding it. A prop that calls anything is a getter there, run at each read, so it is copied wherever
+the component reads it (`Site::getter`), but for a Bamboo call, which the fold compiles where it is written and not in a
+copy. A component destructuring its props reads each once, untracked, so one the element passes anything Solid reads
+reactively is kept (`reactive`, in `expand`); that holds under `Jsx::Mixed` too, where Solid's plugin shares the build
+with React's and React's rules hold otherwise. `sandbox/solid-ts/__tests__/inline-components.test.ts` builds a page
+through Solid's compiler with components written out and kept, and compares what it renders on the server and how it
+updates in the browser as a signal changes. A component reached through a `node_modules` link is read where the link
+leads (`own_module`), so a workspace design system is the project's own and one installed there keeps its components.
+The module rendering one depends on every module it was read from (`FoldInline.dependencies`). A function of the
+component's module that it hands an element, `onKeyDown={handleKeyDown}`, is named as it is where the element is in that
+module. In another module it is named only in an app's production build (`exportBindings`, off for `build.lib`, whose
+exports are an API). There the element's module imports it straight from the declaring file (`FoldInline.imports`),
+which exports it as `__bambooFn_<name>` (`FoldAnalysis.bindingExports`). An import the declaring module does not export
+fails the build, so what it exports is read off its own text alone (`attribute_functions`): every such function an
+attribute names in a top-level statement its exports reach through the names each statement reads. That is more than any
+importer names, whatever it makes of the components' styles, so a watch rebuilding one of the two modules and not the
+other cannot part them, and React's compiler memoizing a component ahead of this plugin changes none of it. The function
+must be a function declaration with a body that nothing reassigns, in a script naming an entrypoint, with no
+`'use client'` or `'use server'`, and not a story or fixture, whose exports Storybook and Cosmos enumerate. Both sides
+decide this with `exports_functions`, which spells `node_modules` as the plugin's skip does, and a build whose fold of
+the declaring module throws still writes the export (`owe`, in `compileWith`). The dev server keeps every component, so
+a mistake here reaches builds only: `packages/vite/__tests__/fold-inline.test.ts` checks the classes written against
+what the runtime `cx` composes from the components' styles.
 
 **Cross-file answers are cached across native calls.** Each transform builds a fresh `ProjectEvaluator`, so without it a
 module importing from a large barrel re-parsed the barrel's members every time. `evaluate_export`, the imported-recipe

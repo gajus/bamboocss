@@ -11,7 +11,7 @@ import { createStaticCompilationSession, type StaticCompilationSession } from '.
  *
  * A sheet of 3,000 atoms a third of which nothing reaches, as an environment writing it prunes it
  * and as a server environment, whose copy Vite discards, does. Compare pruning against parsing
- * the sheet alone, then naming and splitting against pruning alone.
+ * the sheet alone, then splitting against pruning alone.
  *
  * Each session is an application's, whose build reads the layers inside the utilities and writes them
  * back as a tree (`layer-tree.ts`): in the cases without any, all that costs is looking for them.
@@ -36,35 +36,7 @@ for (const atom of atoms) session.prunableClasses.add(esc(atom))
 for (const atom of atoms.slice(0, 2000)) session.markClassUsed(atom)
 const requiredClasses = new Set([...session.usedClasses])
 
-/**
- * The same sheet in a production build that wrote compounds: the 2,000 used atoms reached through
- * 400 compound classes of five, each added beside its atoms' selectors before the prune. Read against
- * the control, the difference is what giving compounds their rules costs.
- */
-const compounded = applicationSession()
-for (const atom of atoms) compounded.prunableClasses.add(esc(atom))
-for (let index = 0; index < 400; index++) {
-  const name = `_cmp${String(index).padStart(4, '0')}`
-  compounded.compoundAtoms.set(name, atoms.slice(index * 5, index * 5 + 5))
-  compounded.usedClasses.add(name)
-}
-const compoundedRequired = new Set(compounded.usedClasses)
-
-/**
- * The same, with elements carrying each of those atoms by itself too: every rule names an atom, and
- * whether each compound leaves its atoms' rules is decided by the bytes that writes.
- */
-const carried = applicationSession()
-for (const atom of atoms) carried.prunableClasses.add(esc(atom))
-for (const [name, compoundAtoms] of compounded.compoundAtoms) carried.compoundAtoms.set(name, compoundAtoms)
-for (const name of compounded.usedClasses) carried.usedClasses.add(name)
-for (const atom of atoms.slice(0, 2000)) carried.markClassUsed(atom)
-const carriedRequired = new Set(carried.usedClasses)
-
-/**
- * The same sheet with every selector naming its atom twice, as `&&` writes one to raise its
- * specificity: giving a compound such a selector parses it, where one naming the atom once is spliced.
- */
+/** Each selector names its atom twice, as `&&` writes it to raise specificity. */
 const DOUBLED =
   `@layer reset, base, tokens, utilities;` +
   `@layer utilities{${atoms.map((atom, index) => `.${esc(atom)}.${esc(atom)}{width:${index}.5px}`).join('')}}` +
@@ -75,60 +47,6 @@ const ADJACENT =
   `@layer reset, base, tokens, utilities;` +
   `@layer utilities{${atoms.map((atom, index) => `:is(.${esc(atom)}) + :is(.${esc(atom)}){width:${index}.5px}`).join('')}}` +
   `:root{--made-with-bamboo:🌱}`
-
-/**
- * The same sheet with its utilities in sublayers, as every build writes them, 100 atoms to each, so
- * each compound's five share one: there the prune merges a compound's rules into one. The sheet
- * above has no sublayer, and merges nothing.
- */
-const LAYERED =
-  `@layer reset, base, tokens, utilities;` +
-  `@layer utilities{${Array.from(
-    { length: ATOMS / 100 },
-    (_, layer) =>
-      `@layer u${layer}{${atoms
-        .slice(layer * 100, layer * 100 + 100)
-        .map((atom) => `.${esc(atom)}{width:${widthOf(atom)}px}`)
-        .join('')}}`,
-  ).join('')}}` +
-  `:root{--made-with-bamboo:🌱}`
-// A merge that stopped happening would leave the case timing a prune under another name.
-if (
-  !/\._cmp\d{4}\{(?:[^{};]+;){4}[^{};]+\}/.test(
-    pruneStaticCss(LAYERED, compounded, { requiredClasses: compoundedRequired }),
-  )
-) {
-  throw new Error('Expected a compound of five atoms in one sublayer to have one rule.')
-}
-
-/**
- * The same with a rule of another class between each compound's third rule and its fourth, setting
- * `inline-size`, which an element in a horizontal writing mode takes as its `width`: a rule merged
- * past it would change which an element carrying both takes, so each compound's last two stay where
- * they are, and its first three merge.
- */
-const RIVALLED =
-  `@layer reset, base, tokens, utilities;` +
-  `@layer utilities{${Array.from(
-    { length: ATOMS / 100 },
-    (_, layer) =>
-      `@layer u${layer}{${atoms
-        .slice(layer * 100, layer * 100 + 100)
-        .map(
-          (atom, index) =>
-            `.${esc(atom)}{width:${widthOf(atom)}px}` +
-            (index % 5 === 2 ? `.rival-${layer}-${index}{inline-size:${index}px}` : ''),
-        )
-        .join('')}}`,
-  ).join('')}}` +
-  `:root{--made-with-bamboo:🌱}`
-if (
-  !/\._cmp\d{4}\{(?:[^{};]+;){2}[^{};]+\}/.test(
-    pruneStaticCss(RIVALLED, compounded, { requiredClasses: compoundedRequired }),
-  )
-) {
-  throw new Error('Expected the first three rules of a compound to be merged before the rule between.')
-}
 
 const generate = bamboocssCssEarly({ session, pruneCss: true }).generateBundle as {
   handler: (this: unknown, outputOptions: object, bundle: object, isWrite: boolean) => Promise<void>
@@ -313,6 +231,18 @@ describe('early output pass, 3,000 atoms', () => {
     benchOptions,
   )
 
+  // An editor, with tag lists on the elements it styles and ordinary styles around them.
+  const descendants = SHEET.replace(/(\.[^{}]+?)\{width:/g, (text, atom: string) =>
+    atom.endsWith('0') ? atom + ' > :is(td,th){width:' : text,
+  )
+  bench(
+    'prune utilities with terminal tag lists',
+    () => {
+      pruneStaticCss(descendants, session, { requiredClasses })
+    },
+    benchOptions,
+  )
+
   bench(
     'prune only',
     () => {
@@ -322,17 +252,9 @@ describe('early output pass, 3,000 atoms', () => {
   )
 
   bench(
-    'prune, the used atoms reached through 400 compounds',
-    () => {
-      pruneStaticCss(SHEET, compounded, { requiredClasses: compoundedRequired })
-    },
-    benchOptions,
-  )
-
-  bench(
     'prune, the same with every selector naming its atom twice',
     () => {
-      pruneStaticCss(DOUBLED, compounded, { requiredClasses: compoundedRequired })
+      pruneStaticCss(DOUBLED, session, { requiredClasses })
     },
     benchOptions,
   )
@@ -340,31 +262,7 @@ describe('early output pass, 3,000 atoms', () => {
   bench(
     'prune, the same with every selector naming its atom on two elements',
     () => {
-      pruneStaticCss(ADJACENT, compounded, { requiredClasses: compoundedRequired })
-    },
-    benchOptions,
-  )
-
-  bench(
-    'prune, the same in sublayers, where they merge',
-    () => {
-      pruneStaticCss(LAYERED, compounded, { requiredClasses: compoundedRequired })
-    },
-    benchOptions,
-  )
-
-  bench(
-    'prune, the same with elements carrying each atom too',
-    () => {
-      pruneStaticCss(LAYERED, carried, { requiredClasses: carriedRequired })
-    },
-    benchOptions,
-  )
-
-  bench(
-    "prune, the same in sublayers with a rule between each compound's rules setting a value of theirs",
-    () => {
-      pruneStaticCss(RIVALLED, compounded, { requiredClasses: compoundedRequired })
+      pruneStaticCss(ADJACENT, session, { requiredClasses })
     },
     benchOptions,
   )

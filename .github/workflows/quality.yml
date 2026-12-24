@@ -198,8 +198,7 @@ jobs:
           pnpm run prepare
           pnpm run build
 
-      # A green build is not enough: an element has to carry classes whose rules set what its
-      # `css()` call wrote, whether the build wrote them as atoms or as one compound class.
+      # Check the rules for the utility classes on each rendered element.
       - name: Check the page is styled
         working-directory: sandbox/astro
         run: node check-styled.mjs

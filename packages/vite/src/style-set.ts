@@ -53,11 +53,6 @@ export interface StaticStyleSetCompiler {
   mergeKeys(styles: Dict): string[]
   /** Allocate the ordinary globally shared utility atoms for a style set. */
   className(...styles: Dict[]): string
-  /**
-   * Whether an atom `className` allocated styles an element other than the one carrying it, as one
-   * written under `& > *` does. @see RuntimeCss.stylesAnotherElement
-   */
-  stylesAnotherElement(atom: string): boolean
   /** Allocate a compact class for a non-atomic compiler surface such as `viewTransition()`. */
   allocateClassString(className: string): string
 }
@@ -282,7 +277,6 @@ export const createStaticStyleSetCompiler = (
     normalize: (styles) => normalizeStyleObject(prepare([styles])[0]!, cssContext),
     mergeKeys: (styles) => declarationsOf(prepare([styles])[0]!).map((declaration) => declaration.key),
     className: (...styles) => runtimeCss(...prepare(styles)),
-    stylesAnotherElement: runtimeCss.stylesAnotherElement,
     allocateClassString,
   }
 }

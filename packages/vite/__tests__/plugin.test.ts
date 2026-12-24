@@ -506,6 +506,23 @@ describe('compiler', () => {
     return typeof result === 'object' && result !== null ? result.code : null
   }
 
+  test('keeps utility classes of a compiled join together for CSS splitting', async () => {
+    const plugin = plugins({ cwd, reportSummary: false }).fold
+    const id = join(cwd, 'src/__joined-utilities.tsx')
+    const context = { addWatchFile() {}, environment: { name: 'client' }, getModuleInfo: () => null }
+    await hookOf(plugin.buildStart)!.call(context as never, {} as never)
+    const source = `import { css, cx } from 'styled-system/css'
+      export const cls = cx(css({ display: 'flex' }), css({ color: 'red.300' }))`
+    const result = await hookOf(plugin.transform)!.call(context as never, source, id, {} as never)
+    expect(result).toMatchObject({
+      meta: {
+        'bamboocss:transform': {
+          classNames: [expect.stringMatching(/^_[\w-]{6}:d_flex _[\w-]{6}:c_red\.300$/)],
+        },
+      },
+    })
+  })
+
   test('commits fresh transform artifacts without the cached-metadata replay checks', async () => {
     const plugin = plugins({ cwd, reportSummary: false }).fold
     const buildStart = hookOf(plugin.buildStart)!
@@ -526,7 +543,7 @@ describe('compiler', () => {
       expect(result).toMatchObject({
         meta: {
           'bamboocss:transform': {
-            version: 10,
+            version: 11,
             moduleId: id,
             file: id,
             classNames: [expect.stringMatching(/^_[\w-]{6}:c_red\.300$/)],
@@ -1280,9 +1297,8 @@ describe('compiler', () => {
     `
 
     const code = await fold({}, source, 'src/static-composition.tsx')
-    // Exported, so a compound registered with `cx`: its atoms are what the two merge to.
-    const registered = /"_[\w-]{7}((?: [^"]+)+)"/.exec(withoutMergeCodes(code))?.[1]
-    expect(registered?.trim().split(' ').sort()).toEqual(['c_blue.500', 'd_flex'])
+    const written = /const cls = "([^"]+)"/.exec(withoutMergeCodes(code))?.[1]
+    expect(written?.split(' ').sort()).toEqual(['c_blue.500', 'd_flex'])
     expect(code).not.toContain('cx(badge()')
   })
 

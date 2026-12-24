@@ -164,7 +164,6 @@ describe('vite plugin, real build', () => {
       expect(defaultClass).toBe(compactClass)
       expect(expandedClass).not.toBe(compactClass)
       expect(built.dynamicClassName(null)).toBe(missingClass)
-      // A selector of its own, or one in a list: a compound is named beside its atoms.
       const selects = (token: string) => new RegExp(`\\.${esc(token).replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\s*[,{]`)
       for (const className of [defaultClass, expandedClass, missingClass]) {
         for (const token of className.split(' ')) expect(css).toMatch(selects(token))
@@ -235,11 +234,9 @@ export const Page = () => <main><GhostButton>Save</GhostButton></main>
       const rule = (declaration: string) =>
         [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, , body]) => body!.includes(declaration))?.[1] ?? ''
       for (const declaration of ['13.13px', '14.14px']) {
-        expect(
-          rule(declaration)
-            .split(',')
-            .map((selector) => selector.trim()),
-        ).toContain(`.${esc(className!)}`)
+        const atom = className!.split(' ').find((name) => name.includes(declaration))
+        expect(atom, className).toBeDefined()
+        expect(rule(declaration).trim()).toBe(`.${esc(atom!)}`)
       }
     }, 120_000)
 
@@ -1058,7 +1055,7 @@ describe.sequential('vite plugin, real rebuild', () => {
       expect(transformCalls, 'the Bamboo-compiled entry took Rollup’s cached transform path').toBe(1)
       expect(error?.message).toContain('cached transform metadata')
       expect(error?.message).toContain(JSON.stringify(slash(staleEntry)))
-      expect(error?.message).toContain('version 1; expected schema version 10')
+      expect(error?.message).toContain('version 1; expected schema version 11')
       expect(error?.message).toContain('cached JavaScript may still name CSS classes whose rules would be dropped')
       expect(error?.message).toContain('Restart Vite to invalidate its in-memory transform cache')
     } finally {
@@ -1089,7 +1086,7 @@ describe.sequential('vite plugin, real rebuild', () => {
           throw new Error('test fixture could not observe Bamboo transform metadata')
         }
         expect(artifact).toMatchObject({
-          version: 10,
+          version: 11,
           classNames: [expect.stringMatching(new RegExp(`^_[\\w-]{6}:w_\\[${width.replace('.', '\\.')}\\]$`))],
           integrity: expect.any(String),
         })
@@ -1173,7 +1170,7 @@ describe.sequential('vite plugin, real rebuild', () => {
       expect(transformCalls, 'the altered Bamboo entry took Rollup’s cached transform path').toBe(1)
       expect(error?.message).toContain('cached transform metadata')
       expect(error?.message).toContain(JSON.stringify(slash(integrityEntry)))
-      expect(error?.message).toContain('schema version 10 integrity check')
+      expect(error?.message).toContain('schema version 11 integrity check')
       expect(error?.message).toContain('cached JavaScript may still name CSS classes whose rules would be dropped')
       expect(error?.message).toContain('Restart Vite to invalidate its in-memory transform cache')
     } finally {
@@ -1214,7 +1211,7 @@ describe.sequential('vite plugin, real rebuild', () => {
           throw new Error('test fixture could not observe Bamboo transform metadata')
         }
         expect(artifact).toMatchObject({
-          version: 10,
+          version: 11,
           classNames: [expect.stringMatching(new RegExp(`^_[\\w-]{6}:w_\\[${width.replace('.', '\\.')}\\]$`))],
           integrity: expect.any(String),
         })
@@ -5731,8 +5728,6 @@ describe('an SSR bundle', () => {
     }
   }, 120_000)
 
-  // The first compile of each module takes what the analysis naming the build's compounds read it to,
-  // and a rebuild reads it anew: a module whose text stood still reads its imports as they are now.
   test('a watch rebuild reads what a module imports as it is then, not as the first build read it', async () => {
     const later = join(cwd, 'src/__ssr-watch-reads.tsx')
     const shared = join(cwd, 'src/__ssr-watch-shared.ts')
@@ -5785,9 +5780,7 @@ describe('an SSR bundle', () => {
     }
   }, 120_000)
 
-  // A server bundle built apart, by `vite build --ssr`, renders the classes the client's sheet styles:
-  // each build reads every module of the project and names each compound alike.
-  test("names a compound as the client's build does, shorter than its hash", async () => {
+  test('writes identical utility classes in separate client and server builds', async () => {
     writeFileSync(
       entry,
       `import 'virtual:bamboo.css'\nimport { css } from '../styled-system/css'\n` +
@@ -5812,10 +5805,12 @@ describe('an SSR bundle', () => {
     const named = async (ssr: boolean) => {
       const outputs = outputsOf(await run(ssr))
       const js = outputs.map((output) => ('code' in output ? output.code : '')).join('\n')
-      return /className:\s*"(_[\w-]+)"/.exec(js)?.[1]
+      return /className:\s*"([^"]+)"/.exec(js)?.[1]
     }
     const client = await named(false)
-    expect(client).toMatch(/^_[\w-]{1,6}$/)
+    expect(client && withoutMergeCodes(client).split(' ').sort()).toEqual(
+      ['h_[912.7px]', 'w_[912.6px]'].map((atom) => expect.stringContaining(atom)),
+    )
     expect(await named(true)).toBe(client)
   }, 120_000)
 
@@ -6113,21 +6108,6 @@ describe.sequential('per-route stylesheets', () => {
 
   const assertSplit = (built: Awaited<ReturnType<typeof buildSplit>>) => {
     const { sheets, source, entrySheet, routeSheet, chunkOf, manifest, builtHtml } = built
-    /**
-     * A selector naming the atom `atom` matches, or a compound standing for it: the chunks register
-     * each compound a runtime \`cx\` may meet as its name and its atoms, and a compound is named in the
-     * rule of each of them, after it.
-     */
-    const code = built.output.map((item) => ('code' in item ? item.code : '')).join('\n')
-    const standsFor = (atom: RegExp) => {
-      // Quoted any way a minifier writes a string.
-      // A compound goes by its hash, or by a shorter name where the build read every module first.
-      const names = [...code.matchAll(/["'`](_[\w-]+)((?: [^"'` ]+)+)["'`]/g)]
-        .filter((match) => match[2]!.split(' ').some((token) => atom.test(esc(token))))
-        .map((match) => match[1]!)
-      return (selector: string) =>
-        atom.test(selector) || names.some((name) => new RegExp(`\\.${name}(?![\\w\\\\-])`).test(selector))
-    }
     expect(entrySheet, 'the entry sheet').toBeDefined()
     const entryCss = source(entrySheet!)
     expect(entryCss, 'an atom the entry uses').toContain('red600')
@@ -6157,7 +6137,7 @@ describe.sequential('per-route stylesheets', () => {
     // the document parses first, `lg` has to come out on top.
     for (const sheets of [entryCss + cssB, cssB + entryCss]) {
       expect(
-        standsFor(/lg\\:h_/)(cascadeOrder(sheets).height?.at(-1) ?? ''),
+        /lg\\:h_/.test(cascadeOrder(sheets).height?.at(-1) ?? ''),
         'the higher breakpoint wins across sheets',
       ).toBe(true)
     }
@@ -6166,7 +6146,7 @@ describe.sequential('per-route stylesheets', () => {
     expect(entryCss).not.toContain('815.5px')
     for (const sheets of [entryCss + cssA, cssA + entryCss]) {
       expect(
-        standsFor(/815\\\.5px/)(cascadeOrder(sheets).margin?.at(-1) ?? ''),
+        /815\\\.5px/.test(cascadeOrder(sheets).margin?.at(-1) ?? ''),
         'a utility beats the global styles across sheets',
       ).toBe(true)
     }
@@ -6457,9 +6437,7 @@ describe.sequential('per-route stylesheets', () => {
    *
    * What one page alone imports loads with that page, so its atoms go in a sheet of its chunk's own,
    * which that page's document links after the sheet both link, and the other's does not. Counting
-   * what any entry imports as loaded up front kept them in the sheet both pages link. So did noting
-   * a compound class beside its own atoms, for one page a alone writes that stands for an atom both
-   * pages use.
+   * what any entry imports as loaded up front kept them in the sheet both pages link.
    */
   const buildPages = async (run: typeof build) => {
     const shell = join(cwd, 'src/__split-shell.tsx')
@@ -6521,10 +6499,6 @@ describe.sequential('per-route stylesheets', () => {
     expect(entryCss, 'an atom both pages use').toContain('red600')
     expect(sheets, 'the shared sheet and one per page').toHaveLength(3)
 
-    const code = output.map((item) => ('code' in item ? item.code : '')).join('\n')
-    /** The compound class a chunk registers for the atoms of one style, by a value only it sets. */
-    const compoundSetting = (value: string) =>
-      [...code.matchAll(/["'`](_[\w-]+)((?: [^"'` ]+)+)["'`]/g)].find((match) => match[2]!.includes(value))?.[1]
     const sheetOf = (value: string) => sheets.find((asset) => asset !== entrySheet && source(asset).includes(value))
     const manifest = JSON.parse(
       String(
@@ -6548,10 +6522,8 @@ describe.sequential('per-route stylesheets', () => {
       const pageSheet = sheetOf(own)
       expect(pageSheet, `page ${page} has a sheet`).toBeDefined()
       expect(entryCss, `an atom only page ${page} uses`).not.toContain(own)
-      const compound = compoundSetting(mixed)
-      expect(compound, `the compound page ${page} writes`).toBeDefined()
-      expect(entryCss, 'which stands for an atom the shared sheet keeps').not.toContain(`.${compound}`)
-      expect(source(pageSheet!)).toContain(`.${compound}`)
+      expect(entryCss).not.toContain(mixed)
+      expect(source(pageSheet!)).toContain(mixed)
 
       const document = String(
         (
@@ -6699,7 +6671,7 @@ describe.sequential('composed mixins', () => {
       logLevel: 'silent',
       css: { postcss: { plugins: [] } },
       // Atoms, read by name: this is about which declarations win, not how a string is named.
-      plugins: [bamboocss({ cwd, configPath, reportSummary: false, compoundClasses: false })],
+      plugins: [bamboocss({ cwd, configPath, reportSummary: false })],
       build: { write: false, minify: false, rollupOptions: { input: html } },
     })) as Rollup.RollupOutput
     // Read without merge codes: this is about which declarations win, in names as written.

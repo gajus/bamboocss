@@ -45,7 +45,7 @@ for (const [version, create, run] of [
   [7, createBuilder, build],
   [8, createBuilder8 as unknown as typeof createBuilder, build8 as unknown as typeof build],
 ] as const) {
-  test(`Vite ${version} keeps only live export registrations and the rules their joins need`, async () => {
+  test(`Vite ${version} keeps only live exported styles and the rules their joins need`, async () => {
     const root = temporaryRoot()
     const write = (file: string, source: string) => writeFileSync(join(root, file), source)
     write('bamboo.config.mjs', `export default { include: ['./*.ts', './*.tsx'], preflight: false, hash: false }`)
@@ -113,8 +113,7 @@ for (const [version, create, run] of [
     })
     const sheet = output.map((part) => (part.type === 'asset' ? part.source : '')).join('')
     const js = output.map((part) => (part.type === 'chunk' ? part.code : '')).join('')
-    const registered = new Map<string, string[]>()
-    vi.stubGlobal('__bambooCompounds', registered)
+    expect(js).not.toMatch(/__bambooCompounds|cxCompound/)
     vi.stubGlobal('loadedStyles', false)
     const entry = (await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`)) as {
       byKey(key: string): string
@@ -127,12 +126,14 @@ for (const [version, create, run] of [
       override: string
     }
     expect(Reflect.get(globalThis, 'loadedStyles')).toBe(true)
-    expect(registered.size).toBe(1)
-    for (const name of [entry.element(), entry.local(), entry.composed()]) {
-      expect(registered.has(name)).toBe(false)
-      expect(sheet).toContain(`.${name}`)
+    for (const value of [entry.element(), entry.local(), entry.composed(), entry.alsoMerged()]) {
+      expect(value.split(' ')).toHaveLength(2)
     }
     for (const value of [
+      entry.element(),
+      entry.local(),
+      entry.composed(),
+      entry.alsoMerged(),
       entry.byKey('quiet'),
       entry.byKey('loud'),
       entry.byKey('missing'),
@@ -141,7 +142,6 @@ for (const [version, create, run] of [
       entry.byRecipe(false, false),
     ]) {
       for (const name of value.split(' ')) {
-        expect(registered.has(name)).toBe(false)
         expect(sheet).toContain(`.${name.replaceAll(/[^\w-]/g, (c) => '\\' + c)}`)
       }
     }
@@ -153,8 +153,7 @@ for (const [version, create, run] of [
     expect(sheet).not.toContain('123.93px')
     expect(sheet).not.toContain('123.97px')
     expect(sheet).toContain('456.93px')
-    const [live] = registered.keys()
-    expect(entry.alsoMerged()).toBe(live)
+    const live = entry.alsoMerged()
     expect(entry.merge('')).toBe(live)
     const merged = entry.merge(entry.override).split(' ')
     expect(merged).toHaveLength(2)
@@ -162,10 +161,7 @@ for (const [version, create, run] of [
     for (const atom of merged) expect(sheet).toContain(`.${atom.replaceAll(/[^\w-]/g, (c) => '\\' + c)}`)
   }, 60_000)
 
-  // A component's own style, which a runtime join reads: once every caller writes the component out,
-  // or nothing imports it, the bundler drops the function, and the registration has to go with the
-  // binding. Made in the initializer, it does; made where the module starts, it outlived both.
-  test(`Vite ${version} drops a local style's registration with the last function reading it`, async () => {
+  test(`Vite ${version} drops a local style with the last function reading it`, async () => {
     const root = temporaryRoot()
     const write = (file: string, source: string) => writeFileSync(join(root, file), source)
     write('bamboo.config.mjs', `export default { include: ['./*.ts'], preflight: false, hash: false }`)
@@ -192,18 +188,14 @@ for (const [version, create, run] of [
     })
     const js = output.map((part) => (part.type === 'chunk' ? part.code : '')).join('')
     expect(js).not.toContain('unused')
-    const registered = new Map<string, string[]>()
-    vi.stubGlobal('__bambooCompounds', registered)
     const entry = (await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`)) as {
       used(extra: string): string
     }
     const kept = entry.used('')
-    expect([...registered.keys()]).toEqual([kept])
-    // Merged as its atoms: an override of one keeps the other.
-    const [overridden, other] = registered.get(kept)!
+    expect(kept.split(' ')).toHaveLength(2)
+    const [overridden, other] = kept.split(' ')
     const override = overridden!.replace(/:.*/, ':v_override')
     expect(entry.used(override).split(' ').sort()).toEqual([other, override].sort())
-    // And the dropped style's rules went with the code writing it, its atoms with the registration.
     const sheet = output.map((part) => (part.type === 'asset' ? String(part.source) : '')).join('')
     expect(sheet).toContain('123.72px')
     expect(sheet).toContain('456.72px')
@@ -211,11 +203,6 @@ for (const [version, create, run] of [
     expect(sheet).not.toContain('456.71px')
   }, 60_000)
 
-  // The classes a transform wrote are counted before the bundler removes anything. A component every
-  // caller writes out goes, and what was left of its style is the compound on each element written in
-  // its place: the atoms a runtime `cx` would have written back are on no element, now that the
-  // registration naming them went with its initializer. A class only a lazily loaded chunk writes is
-  // as written as any. A class is looked for as the compiler writes it, past the config's prefix.
   test.each(['', 'ui'])(
     `Vite ${version} keeps a rule only for a class the emitted chunks still write, prefix %j`,
     async (prefix) => {
@@ -259,17 +246,18 @@ for (const [version, create, run] of [
       const chunks = output.filter((part): part is Rollup.OutputChunk => part.type === 'chunk')
       expect(chunks).toHaveLength(2)
       const js = chunks.find((chunk) => chunk.isEntry)!.code
-      // Written out, the component is gone, and the registration with it.
       expect(js).not.toMatch(/\bBox\b|cxCompound\(/)
-      const [, compound] = /\(\s*"div",\s*\{\s*className:\s*"([^"]+)"/.exec(js) ?? []
-      expect(compound, js).toMatch(new RegExp(`^${prefix ? `${prefix}-` : ''}_[\\w-]{7}$`))
+      const [, className] = /\(\s*"div",\s*\{\s*className:\s*"([^"]+)"/.exec(js) ?? []
+      const atoms = className!.split(' ')
+      expect(atoms).toHaveLength(2)
+      for (const atom of atoms) expect(atom.startsWith(prefix ? prefix + '-_' : '_')).toBe(true)
       const sheet = output.map((part) => (part.type === 'asset' ? String(part.source) : '')).join('')
       const selectorsSetting = (value: string) =>
         [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
           .filter(([, , body]) => body!.includes(value))
           .flatMap(([, selector]) => selector!.split(',').map((part) => part.trim()))
-      expect(selectorsSetting('123.61px')).toEqual([`.${compound}`])
-      expect(selectorsSetting('456.61px')).toEqual([`.${compound}`])
+      const selectors = [...selectorsSetting('123.61px'), ...selectorsSetting('456.61px')]
+      expect(selectors.sort()).toEqual(atoms.map((name) => '.' + name.replaceAll(/[^\w-]/g, (c) => '\\' + c)).sort())
       expect(selectorsSetting('123.51px')).toHaveLength(1)
     },
     60_000,

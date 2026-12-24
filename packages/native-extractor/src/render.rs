@@ -1,9 +1,4 @@
-//! How many times a page runs each function of a project, for the compiler to write a class string
-//! that one element of a page carries as its atoms rather than as one compound class.
-//!
-//! A compound class saves each element carrying it the names of its atoms, and costs the stylesheet
-//! a selector beside each of them, in a sheet every page loads. Where one element of a page carries
-//! the class string, the sheet pays for what one element saves.
+//! Render reachability for server stylesheets and estimates of how often a page runs each function.
 //!
 //! What runs a function is read off the project's modules. A JSX element naming it renders it and a
 //! call calls it, each once for every run of the code they are in, and many times in a loop or in a
@@ -28,10 +23,6 @@
 //! there: a server's bundle names a workspace package it leaves external, and the builds of an app,
 //! each leaving out the folders it writes to, read each other's bundles, so following it would have
 //! them count apart.
-//!
-//! A count only decides how a class string is written, never which styles an element gets: the
-//! atoms and the compound standing for them have rules in the same sublayers. A count that is wrong
-//! costs bytes, in the sheet or in the page.
 //!
 //! The same edges say what code only one environment holds puts on a page (`RenderGraph::reached`): a
 //! server's shell renders components whose rules no chunk of that page's brings. There a wrong
@@ -2741,14 +2732,7 @@ fn roots(base: &[usize], total: usize, in_edges: &[Vec<(u32, Weight)>]) -> Vec<u
     roots
 }
 
-/// The share of a project's element classes past which a page is taken to be one most visitors
-/// render on most views: a layout, or one of a site's few pages. Its elements' classes are written
-/// into the page on each view, which then costs more than the sheet, loaded once, saves, so they
-/// keep their compounds. A page of an app with many pages writes a small share of them. Measured on
-/// a documentation site whose four largest pages write 19% to 29% of its classes each, and an app
-/// with 884 pages, of which 56 write more than 3%: past 3%, that app's sheet loses 11.7% under
-/// brotli and its pages gain 0.68%; with no bound, the site's pages gained 6% to save 1% of its
-/// sheet.
+/// Treat functions on pages responsible for a large share of element classes as repeated.
 const WIDE_PAGE_SHARE: f64 = 0.03;
 
 /// Which functions a page renders that writes more than `WIDE_PAGE_SHARE` of the project's element

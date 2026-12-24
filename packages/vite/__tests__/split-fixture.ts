@@ -6,22 +6,17 @@ import { createStaticCompilationSession } from '../src/static-session'
 /**
  * A plan sending the rules of each class to the chunks named, and what `planSplit` reads off the
  * modules besides: the class strings elements carry, the classes a `cx()` joins with one passed in at
- * runtime, and the compounds registered with it. Rules that have to stand together go to every chunk
+ * runtime. Rules that have to stand together go to every chunk
  * any of them does.
  */
 export const planOf = (
   owners: Iterable<readonly [className: string, chunks: string | readonly string[]]>,
-  {
-    together = [],
-    joined = [],
-    registered = [],
-  }: { together?: Iterable<string>; joined?: Iterable<string>; registered?: Iterable<string> } = {},
+  { together = [], joined = [] }: { together?: Iterable<string>; joined?: Iterable<string> } = {},
 ): SplitPlan => ({
   destinations: new Map([...owners].map(([className, chunks]) => [className, [chunks].flat()])),
   combine: (lists) => [...new Set(lists.flat())].sort(),
   together,
   joined: new Set(joined),
-  registered: new Set(registered),
 })
 
 /** A session holding `classNames` as classes of ours, for the ones no colon says it of. */

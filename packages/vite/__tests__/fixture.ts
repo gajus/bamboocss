@@ -1,5 +1,4 @@
 import { createContext } from '@bamboocss/fixture'
-import type { NativeRenderGraph } from '@bamboocss/native-extractor'
 import { generateCxRuntime } from '@bamboocss/node'
 import { esc } from '@bamboocss/shared'
 import type { Config } from '@bamboocss/types'
@@ -32,7 +31,6 @@ export interface CompiledRuntime {
   cxJoin: (table: [string[], ...Array<string | readonly string[]>], selection: number) => string
   splitProps: (props: object, ...keys: unknown[]) => Array<Record<string, unknown>>
   cx: (...args: unknown[]) => string
-  cxCompound: (entries: string[]) => void
 }
 
 /**
@@ -71,23 +69,17 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
     filePath: string,
     reportSurvivors: boolean,
     maxRecipeStates?: number,
-    compoundClasses?: boolean,
     inline?: boolean,
     solid?: boolean,
-    keepsSideEffects?: (file: string) => boolean,
     exportBindings?: boolean,
-    renders?: NativeRenderGraph,
-    compoundNames?: ReadonlyMap<string, string>,
   ) => {
     const path = pathOf(filePath)
     extract(path, code)
     const [analysis] = ctx.compileModules([{ filename: path, source: code }], {
       references: reportSurvivors,
-      compoundClasses,
       inline,
       exportBindings,
       solid,
-      renders,
     })
     return foldSource({
       ctx,
@@ -96,10 +88,8 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
       filePath: path,
       styleCompiler,
       maxRecipeStates,
+      composeLookups: inline,
       reportSurvivors,
-      compoundClasses,
-      keepsSideEffects,
-      compoundNames,
     })
   }
 
@@ -110,72 +100,23 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
   const foldStrict = (code: string, filePath = FILE_PATH): FoldResult => fold(code, filePath, true)
 
   /**
-   * Fold as a production build does, writing a compound class where only an element reads a string.
-   * `keepsSideEffects` is what the plugin reads off each module's package, `renders` how many times a
-   * page runs each function, which it reads off the project, and `compoundNames` the name each
-   * compound goes by, which it reads off every module of it. @see FoldOptions.keepsSideEffects
-   */
-  const foldCompound = (
-    code: string,
-    filePath = FILE_PATH,
-    {
-      keepsSideEffects,
-      renders,
-      compoundNames,
-    }: {
-      keepsSideEffects?: (file: string) => boolean
-      renders?: NativeRenderGraph
-      compoundNames?: ReadonlyMap<string, string>
-    } = {},
-  ): FoldResult =>
-    compile(
-      code,
-      filePath,
-      false,
-      undefined,
-      true,
-      undefined,
-      undefined,
-      keepsSideEffects,
-      undefined,
-      renders,
-      compoundNames,
-    )
-
-  /**
    * Fold as a production build does, writing out the components that only style an element where
-   * they are used, with compound classes unless `compoundClasses` is `false`. `solid` is what the
+   * they are used. `solid` is what the
    * plugin passes where Solid compiles the JSX: `true` for every module, `false` for some.
    */
   const foldInline = (
     code: string,
     filePath = FILE_PATH,
     {
-      compoundClasses = true,
       reportSurvivors = false,
       solid,
       exportBindings = true,
-      renders,
     }: {
-      compoundClasses?: boolean
       reportSurvivors?: boolean
       solid?: boolean
       exportBindings?: boolean
-      renders?: NativeRenderGraph
     } = {},
-  ) =>
-    compile(
-      code,
-      filePath,
-      reportSurvivors,
-      undefined,
-      compoundClasses,
-      true,
-      solid,
-      undefined,
-      exportBindings,
-      renders,
-    )
+  ) => compile(code, filePath, reportSurvivors, undefined, true, solid, exportBindings)
 
   /** Fold recipes to globally shared utility atoms, as the strict production compiler does. */
   const foldStyleSets = (code: string, filePath = FILE_PATH, maxRecipeStates?: number): FoldResult =>
@@ -214,7 +155,6 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
     ctx,
     fold,
     foldStrict,
-    foldCompound,
     foldInline,
     foldStyleSets,
     foldWithCache,

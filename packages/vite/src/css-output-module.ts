@@ -9,6 +9,7 @@ import postcss from 'postcss'
 import type { Rollup } from 'vite'
 import { bare } from './class-name'
 import { pruneStaticCss, reachableRules } from './prune-static-css'
+import { reportEntrySelectors } from './selector-report'
 import type { SplitPlan } from './split-plan'
 import { splitStaticCss, withoutMoved } from './split-static-css'
 import {
@@ -246,7 +247,7 @@ export const optimizeStaticCssAssets = (
     // entry sheet's name describes its bytes with the moved rules gone.
     let optimized = pruned
     let moved: OptimizedSheet['moved'] = new Map()
-    if (split?.plan.destinations.size) {
+    if (split && (split.plan.destinations.size || split.plan.broadDestinations?.size)) {
       const whole = split.toCome && reachableRules(source, session, split.toCome)
       const divided = splitStaticCss(pruned, session, split.plan, whole)
       optimized = divided.css
@@ -555,9 +556,13 @@ export const finalizeDeferredSheets = (
     finalized.push({ ...sheet, moved, renamed: nextName, final, before: sheet.provisional.length, after: final.length })
   }
 
+  if (session.selectorReport) {
+    for (const sheet of finalized) reportEntrySelectors(sheet.final, session, sheet.renamed ?? sheet.fileName)
+  }
   return finalized
 }
 
+export { reportEntrySelectors }
 export { pruneStaticCss } from './prune-static-css'
 export { splitStaticCss } from './split-static-css'
 

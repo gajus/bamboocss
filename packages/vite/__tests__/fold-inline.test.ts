@@ -3,8 +3,6 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { logger } from '@bamboocss/logger'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
-import { parseCompoundEntry } from '../src/compound-class'
-import type { FoldResult } from '../src/fold'
 import { bamboocss } from '../src/plugin'
 import { compiledRuntime, createFoldFixture } from './fixture'
 
@@ -16,21 +14,7 @@ import { compiledRuntime, createFoldFixture } from './fixture'
 
 const head = `import { css, cx } from 'styled-system/css'\n`
 
-const compoundsOf = (result: FoldResult) =>
-  new Map(
-    (result.compounds ?? []).map((entry) => {
-      const { name, atoms } = parseCompoundEntry(entry)
-      return [name, atoms] as const
-    }),
-  )
-
-/** The atoms a class string stands for, compounds expanded, sorted. */
-const atomsOf = (className: string, compounds: ReadonlyMap<string, readonly string[]>) =>
-  className
-    .split(' ')
-    .filter(Boolean)
-    .flatMap((name) => compounds.get(name) ?? [name])
-    .sort()
+const atomsOf = (className: string) => className.split(' ').filter(Boolean).sort()
 
 /** Each `className={…}` or `class={…}` expression the module writes, in order. */
 const classExpressions = (code: string) => {
@@ -79,11 +63,10 @@ const Wrap = ({ className, children }) => <Base className={cx(css({ color: 'red'
 export const Page = () => <main><Wrap>a</Wrap><Wrap>b</Wrap></main>
 `
 
-  test('omits registrations for every level of a fully written out local chain', () => {
-    const { code, mergeable } = createFoldFixture().foldInline(chain)
-    expect(code).toMatch(/<main><button className=\{"_[\w-]{7}"\}>a<\/button>/)
+  test('writes the atoms of every level of a fully inlined chain', () => {
+    const { code } = createFoldFixture().foldInline(chain)
+    expect(code).toMatch(/<main><button className=\{"(?:_[\w-]{6}:[^ "]+ ?){4}"\}>a<\/button>/)
     expect(code).not.toContain('cxCompound')
-    expect(mergeable).toBeUndefined()
   })
 
   test.each([
@@ -94,39 +77,37 @@ export const Page = () => <main><Wrap>a</Wrap><Wrap>b</Wrap></main>
     'export const Other = () => <Slot><Wrap /></Slot>',
     'export const Other = () => eval("Wrap")',
   ])('preserves the joins of the entire chain with a remaining use: %s', (extra) => {
-    const { mergeable } = createFoldFixture().foldInline(chain + extra)
-    expect(mergeable).toHaveLength(2)
+    const { code } = createFoldFixture().foldInline(chain + extra)
+    expect(code).toContain('className)')
+    expect(code).not.toContain('cxCompound')
   })
 
-  test('keeps the same compound registered for a surviving join outside the chain', () => {
-    const { code, mergeable } = createFoldFixture().foldInline(
+  test('keeps the same atoms for a surviving join outside the chain', () => {
+    const { code } = createFoldFixture().foldInline(
       chain +
         `
 export const Other = (props) => <button className={cx(css({ color: 'red', p: '3' }), props.className)} />
 `,
     )
-    expect(mergeable).toHaveLength(1)
-    expect(code).toContain(`cx("${mergeable![0]}", props.className)`)
+    expect(code).toMatch(/cx\("_[^"]+:c_red _[^"]+:p_3", props.className\)/)
   })
 
-  test('an exported base keeps its registration even when the wrapper is fully inlined', () => {
-    const { code, mergeable } = createFoldFixture().foldInline(chain + 'export { Base }')
-    expect(mergeable).toHaveLength(1)
-    // In the initializer, so it goes with `base` if the bundler drops `Base`.
-    expect(code).toContain(`const base = (/* @__PURE__ */ __bambooCompound(["${mergeable![0]} `)
+  test('an exported base keeps its atoms even when the wrapper is fully inlined', () => {
+    const { code } = createFoldFixture().foldInline(chain + 'export { Base }')
+    expect(code).toMatch(/const base = "_[\w-]+:d_flex _[\w-]+:gap_2"/)
     expect(code).not.toMatch(/^__bambooCompound\(/m)
   })
 
-  test('retains the registration when the fold cannot compose a proposed inline', () => {
-    const { code, mergeable } = createFoldFixture().foldInline(`${head}
+  test('retains the runtime join when a proposed inline cannot be composed', () => {
+    const { code } = createFoldFixture().foldInline(`${head}
 const Button = ({ className }) => <button className={cx(css({ p: '1', color: 'red' }), className, css({ m: '2' }))} />
 export const Page = ({ extra }) => <main><Button /><Button className={extra} /></main>
 `)
     expect(code).toContain('<Button className={extra} />')
-    expect(mergeable).toHaveLength(1)
+    expect(code).toContain('className,')
   })
 
-  test('a chain of them in one module, to the element the last renders, its class one compound', () => {
+  test('composes all the atoms in a chain of components in one module', () => {
     const fixture = createFoldFixture()
     const result = fixture.foldInline(`${head}
 const L0 = ({ className, children }) => <button className={cx(css({ color: 'red', padding: '1' }), className)}>{children}</button>
@@ -134,19 +115,14 @@ const L1 = ({ className, children }) => <L0 className={cx(css({ margin: '1' }), 
 const L2 = ({ className, children }) => <L1 className={cx(css({ gap: '2', color: 'blue' }), className)}>{children}</L1>
 export default (i) => <L2>{i}</L2>
 `)
-    const compounds = compoundsOf(result)
     const written = /export default \(i\) => <button className=\{"([^"]+)"\}>\{i\}<\/button>/.exec(result.code)
     expect(written).not.toBeNull()
     // The class each component gives the one it renders comes after its own, and wins: blue.
-    expect(atomsOf(written![1]!, compounds)).toEqual(
-      atomsOf(
-        compiledRuntime.cx('_Btm_AK:c_red _DJEIKl:p_1', '_0OoTQY:m_1', '_uetrIO:gap_2 _Btm_AK:c_blue'),
-        compounds,
-      ),
+    expect(atomsOf(written![1]!)).toEqual(
+      atomsOf(compiledRuntime.cx('_Btm_AK:c_red _DJEIKl:p_1', '_0OoTQY:m_1', '_uetrIO:gap_2 _Btm_AK:c_blue')),
     )
-    // Only the element reads it, so nothing registers it with `cx`.
-    expect(result.mergeable ?? []).not.toContain(written![1])
-    expect(result.folded.some((entry) => entry.name === 'L2' && entry.classNames.includes(written![1]!))).toBe(true)
+    const output = result.folded.find((entry) => entry.name === 'L2')
+    expect(atomsOf(output!.classNames.join(' '))).toEqual(atomsOf(written![1]!))
   })
 
   test('Solid: `class`, and props read off the props object', () => {
@@ -157,7 +133,6 @@ const L1 = (props) => <L0 class={cx(css({ margin: '1' }), props.class)} type="bu
 export const A = (i) => <div><L1>{i()}</L1></div>
 `)
     // In the order the element the last renders writes them.
-    expect(result.mergeable).toBeUndefined()
     expect(result.code).toMatch(/<div><button class=\{"[^"]+"\} type="button">\{i\(\)\}<\/button><\/div>/)
   })
 
@@ -185,8 +160,7 @@ export const A = ({ items }) => <ul>{items.map((i) => <li key={i}><Ghost>{i}</Gh
     expect(result.code).toContain(
       `<li key={i}><button className={${first}}>{i}</button><button className={${first}}>{i}</button></li>`,
     )
-    const compounds = compoundsOf(result)
-    expect(atomsOf(JSON.parse(first!), compounds)).toEqual(
+    expect(atomsOf(JSON.parse(first!))).toEqual(
       ['_Btm_AK:c_red', '_DJEIKl:p_2', '_WSEF0_:bd-w_1px', '_w1ddk4:bg_transparent'].sort(),
     )
     const dependencies = result.dependencies.map((path) => path.replaceAll('\\', '/').replace(/^.*\/app\/src\//, ''))
@@ -242,7 +216,7 @@ export const A = () => <div><Ghost>a</Ghost><Ghost>b</Ghost><Button>c</Button></
     const after = fixture.foldInline(app, 'app/src/inline-change/app.tsx')
     expect(before.code).toContain('<main><div className=')
     expect(after.code).toContain('<main><section className=')
-    expect(atomsOf(JSON.parse(classExpressions(after.code)[0]!), compoundsOf(after))).toContain('_Btm_AK:c_blue')
+    expect(atomsOf(JSON.parse(classExpressions(after.code)[0]!))).toContain('_Btm_AK:c_blue')
   })
 
   test('a change to a value a style imports, once another module has read that style', () => {
@@ -266,8 +240,8 @@ export const Card = ({ className }) => <div className={cx(tone, className)} />
     const before = fixture.foldInline(app, 'app/src/inline-nested-hit/app.tsx')
     fixture.addFiles({ 'app/src/inline-nested-hit/palette.ts': `export const tint = 'blue'\n` })
     const after = fixture.foldInline(app, 'app/src/inline-nested-hit/app.tsx')
-    expect(atomsOf(JSON.parse(classExpressions(before.code)[0]!), compoundsOf(before))).toContain('_Btm_AK:c_red')
-    expect(atomsOf(JSON.parse(classExpressions(after.code)[0]!), compoundsOf(after))).toContain('_Btm_AK:c_blue')
+    expect(atomsOf(JSON.parse(classExpressions(before.code)[0]!))).toContain('_Btm_AK:c_red')
+    expect(atomsOf(JSON.parse(classExpressions(after.code)[0]!))).toContain('_Btm_AK:c_blue')
     expect(after.dependencies.some((path) => path.replaceAll('\\', '/').endsWith('inline-nested-hit/palette.ts'))).toBe(
       true,
     )
@@ -294,21 +268,18 @@ const Card = ({ children }) => <div className={css({ color: 'red', padding: '1' 
 export const A = () => <main><Card>x</Card></main>
 `
     expect(fixture.fold(source).code).toContain('<main><Card>x</Card></main>')
-    expect(fixture.foldCompound(source).code).toContain('<main><Card>x</Card></main>')
+    expect(fixture.fold(source).code).toContain('<main><Card>x</Card></main>')
     expect(fixture.foldInline(source).code).toMatch(/<main><div className=\{"[^"]+"\}>x<\/div><\/main>/)
   })
 
-  test('without compound classes, the atoms', () => {
+  test('writes both atoms on the inlined element', () => {
     const fixture = createFoldFixture()
-    const { code, compounds } = fixture.foldInline(
+    const { code } = fixture.foldInline(
       `${head}
 const Card = ({ children }) => <div className={css({ color: 'red', padding: '1' })}>{children}</div>
 export const A = () => <main><Card>x</Card></main>
 `,
-      undefined,
-      { compoundClasses: false },
     )
-    expect(compounds).toBeUndefined()
     expect(code).toContain('<main><div className={"_Btm_AK:c_red _DJEIKl:p_1"}>x</div></main>')
   })
 })
@@ -328,7 +299,6 @@ const Button = ({ $active, $fullWidth, $variant, children }) => (
 export const A = ({ i, variant }) => <div><Button $active={i % 4 !== 0} $fullWidth={i % 3 === 0} $variant={variant}>{i}</Button></div>
 export const B = () => <div><Button $active $variant="ghost">x</Button></div>
 `)
-    const compounds = compoundsOf(result)
     const [, asked, decided] = classExpressions(result.code)
     // `Button` keeps its own class, which is the first expression; `A`'s and `B`'s follow.
     expect(result.code).toMatch(/export const A = \(\{ i, variant \}\) => <div><button className=\{/)
@@ -351,12 +321,10 @@ export const B = () => <div><Button $active $variant="ghost">x</Button></div>
     const written = evaluateClass(asked!, ['i', 'variant'])
     for (const i of [0, 1, 3, 4, 6, 12]) {
       for (const variant of ['secondary', 'ghost', 'primary', undefined]) {
-        expect(atomsOf(written(i, variant), compounds)).toEqual(
-          atomsOf(reference(i % 4 !== 0, i % 3 === 0, variant), compounds),
-        )
+        expect(atomsOf(written(i, variant))).toEqual(atomsOf(reference(i % 4 !== 0, i % 3 === 0, variant)))
       }
     }
-    expect(atomsOf(JSON.parse(decided!), compounds)).toEqual(atomsOf(reference(true, false, 'ghost'), compounds))
+    expect(atomsOf(JSON.parse(decided!))).toEqual(atomsOf(reference(true, false, 'ghost')))
   })
 
   test('memo() and forwardRef() of React, the ref given to the element the component forwards it to', () => {
@@ -377,12 +345,11 @@ export const A = ({ inputRef }) => <form>
 `)
     // Each component's own element is what it is written out to, and stays in its declaration.
     expect(result.code.slice(result.code.indexOf('export const A'))).not.toMatch(/<(Plain|Named|Field|Ghost)[ >/]/)
-    const compounds = compoundsOf(result)
     // The component's class after the tag, the element's own attributes where it wrote them.
     expect(result.code).toMatch(/<input className=\{"[^"]+"\} ref=\{inputRef\} type="text" \/>/)
     expect(result.code).toMatch(/<input className=\{"[^"]+"\} type="email" \/>/)
     const ghost = /<input className=\{"([^"]+)"\} ref=\{inputRef\} \/>/.exec(result.code)
-    expect(atomsOf(ghost![1]!, compounds)).toEqual(['_DJEIKl:p_2', '_w1ddk4:bg_transparent'])
+    expect(atomsOf(ghost![1]!)).toEqual(['_DJEIKl:p_2', '_w1ddk4:bg_transparent'])
   })
 
   test('a default, given where the element passes nothing, or undefined', () => {
@@ -412,20 +379,14 @@ export const A = ({ on, className }) => <p>
   <Pure className={className}>c</Pure>
 </p>
 `)
-    const compounds = compoundsOf(result)
     const [, composed, conditional, joined] = classExpressions(result.code)
-    expect(atomsOf(JSON.parse(composed!), compounds)).toEqual(['_Btm_AK:c_blue', '_DJEIKl:p_1'])
+    expect(atomsOf(JSON.parse(composed!))).toEqual(['_Btm_AK:c_blue', '_DJEIKl:p_1'])
     const answer = evaluateClass(conditional!, ['on'])
-    expect(atomsOf(answer(true), compounds)).toEqual(['_0OoTQY:m_2', '_Btm_AK:c_green', '_DJEIKl:p_1'])
-    expect(atomsOf(answer(false), compounds)).toEqual(['_0OoTQY:m_2', '_Btm_AK:c_red', '_DJEIKl:p_1'])
-    // Joined with a class the build cannot see, so registered with `cx`, which merges it as its atoms.
+    expect(atomsOf(answer(true))).toEqual(['_0OoTQY:m_2', '_Btm_AK:c_green', '_DJEIKl:p_1'])
+    expect(atomsOf(answer(false))).toEqual(['_0OoTQY:m_2', '_Btm_AK:c_red', '_DJEIKl:p_1'])
+    // A class passed in at runtime can still override an atom.
     expect(joined).toMatch(/^__bambooInlineCx\("([^"]+)", \(className\)\)$/)
-    const [, compound] = /^__bambooInlineCx\("([^"]+)"/.exec(joined!)!
-    expect(result.mergeable).toContain(compound)
     expect(result.code).toContain(`cx as __bambooInlineCx`)
-    compiledRuntime.cxCompound(
-      (result.compounds ?? []).filter((entry) => result.mergeable?.includes(entry.split(' ')[0]!)),
-    )
     expect(evaluateClass(joined!, ['className'])('_Btm_AK:c_blue').split(' ').sort()).toEqual(
       ['_Btm_AK:c_blue', '_DJEIKl:p_1'].sort(),
     )
@@ -499,7 +460,6 @@ const Tab = ({ isActive, disabled, children }) => (
 export const A = ({ i, active }) => <ul><Tab key={i} isActive={active === i} disabled={i > 2}>{i}</Tab></ul>
 export const B = () => <ul><Tab isActive>Fixed</Tab></ul>
 `)
-    const compounds = compoundsOf(result)
     const asked =
       /export const A = \(\{ i, active \}\) => <ul><li role="presentation" className=\{"([^"]+)"\} key=\{i\}><button type="button" disabled=\{i > 2\} aria-selected=\{active === i\} tabIndex=\{(.+?)\} className=\{(.+?)\}>\{i\}<\/button><\/li><\/ul>/.exec(
         result.code,
@@ -512,7 +472,7 @@ export const B = () => <ul><Tab isActive>Fixed</Tab></ul>
       on: `{ color: 'red' }`,
       off: `{ color: 'blue' }`,
     })
-    expect(atomsOf(itemClass!, compounds)).toEqual(atomsOf(atoms.item!, compounds))
+    expect(atomsOf(itemClass!)).toEqual(atomsOf(atoms.item!))
     const index = new Function('active', 'i', `return (${tabIndex})`) as (active: unknown, i: unknown) => unknown
     expect([index(1, 1), index(1, 2)]).toEqual([0, -1])
     const written = evaluateClass(buttonClass!, ['active', 'i'])
@@ -520,8 +480,8 @@ export const B = () => <ul><Tab isActive>Fixed</Tab></ul>
       [1, 1],
       [1, 2],
     ]) {
-      expect(atomsOf(written(active, i), compounds)).toEqual(
-        atomsOf(compiledRuntime.cx(atoms.base, active === i ? atoms.on : atoms.off), compounds),
+      expect(atomsOf(written(active, i))).toEqual(
+        atomsOf(compiledRuntime.cx(atoms.base, active === i ? atoms.on : atoms.off)),
       )
     }
     // Decided where the element passes literals, and nothing written for what it does not pass.
@@ -835,14 +795,12 @@ export const Tabs = ({ children }) => <div onKeyDown={handleKeyDown} className={
         'app/src/inline-fn-bare/styles.ts': `${head}export const tabs = css({ display: 'flex', gap: '2' })\n`,
         'app/src/inline-fn-bare/parts.tsx': declaring,
       })
-      const options = { compoundClasses: false }
       const { code } = fixture.foldInline(
         `import { Tabs } from './parts'\nexport const A = () => <main><Tabs>a</Tabs></main>\n`,
         'app/src/inline-fn-bare/app.tsx',
-        options,
       )
       expect(code).toContain('onKeyDown={__bambooFn0}')
-      const declared = fixture.foldInline(declaring, 'app/src/inline-fn-bare/parts.tsx', options)
+      const declared = fixture.foldInline(declaring, 'app/src/inline-fn-bare/parts.tsx')
       expect(declared.code).toBe(`${declaring}\nexport { handleKeyDown as __bambooFn_handleKeyDown };\n`)
     })
 
@@ -935,10 +893,9 @@ export const A = ({ size }) => <p>
       other: `buttonStyle({ size: 'xl' })`,
       green: `css({ color: 'green' })`,
     })
-    const compounds = compoundsOf(result)
     const [, literal, nothing, looked] = classExpressions(result.code)
-    expect(atomsOf(JSON.parse(literal!), compounds)).toEqual(atomsOf(oracle.smOutline!, compounds))
-    expect(atomsOf(JSON.parse(nothing!), compounds)).toEqual(atomsOf(oracle.md!, compounds))
+    expect(atomsOf(JSON.parse(literal!))).toEqual(atomsOf(oracle.smOutline!))
+    expect(atomsOf(JSON.parse(nothing!))).toEqual(atomsOf(oracle.md!))
     // The element's class comes after the recipe's, and wins: green.
     expect(looked).toMatch(/^cvaMap\(\[\(size\)\], __bambooLookup\d+\)$/)
     const answer = evaluateClass(
@@ -951,7 +908,7 @@ export const A = ({ size }) => <p>
       [undefined, oracle.md],
       ['xl', oracle.other],
     ] as const) {
-      expect(atomsOf(answer(size), compounds)).toEqual(atomsOf(compiledRuntime.cx(expected!, oracle.green!), compounds))
+      expect(atomsOf(answer(size))).toEqual(atomsOf(compiledRuntime.cx(expected!, oracle.green!)))
     }
   })
 
@@ -992,19 +949,18 @@ export const A = ({ tone }) => <div>
         buttonDanger: `button({ tone: 'danger' })`,
       },
     )
-    const compounds = compoundsOf(result)
     const [danger, badgeLookup, plain, buttonLookup] = classExpressions(result.code)
-    expect(atomsOf(JSON.parse(danger!), compounds)).toEqual(atomsOf(oracle.badgeDanger!, compounds))
-    expect(atomsOf(JSON.parse(plain!), compounds)).toEqual(atomsOf(oracle.buttonPrimary!, compounds))
+    expect(atomsOf(JSON.parse(danger!))).toEqual(atomsOf(oracle.badgeDanger!))
+    expect(atomsOf(JSON.parse(plain!))).toEqual(atomsOf(oracle.buttonPrimary!))
     const read = (expression: string) =>
       evaluateClass(
         expression.replace(/__bambooLookup\d+/, (name) => lookupTable(result.code, name)),
         ['tone'],
       )
-    expect(atomsOf(read(badgeLookup!)('danger'), compounds)).toEqual(atomsOf(oracle.badgeDanger!, compounds))
-    expect(atomsOf(read(badgeLookup!)(undefined), compounds)).toEqual(atomsOf(oracle.badgeNeutral!, compounds))
-    expect(atomsOf(read(buttonLookup!)('danger'), compounds)).toEqual(atomsOf(oracle.buttonDanger!, compounds))
-    expect(atomsOf(read(buttonLookup!)(undefined), compounds)).toEqual(atomsOf(oracle.buttonPrimary!, compounds))
+    expect(atomsOf(read(badgeLookup!)('danger'))).toEqual(atomsOf(oracle.badgeDanger!))
+    expect(atomsOf(read(badgeLookup!)(undefined))).toEqual(atomsOf(oracle.badgeNeutral!))
+    expect(atomsOf(read(buttonLookup!)('danger'))).toEqual(atomsOf(oracle.buttonDanger!))
+    expect(atomsOf(read(buttonLookup!)(undefined))).toEqual(atomsOf(oracle.buttonPrimary!))
     const dependencies = result.dependencies.map((path) => path.replaceAll('\\', '/').replace(/^.*\/app\/src\//, ''))
     expect(dependencies.sort()).toEqual(
       ['inline-recipes/badge.tsx', 'inline-recipes/button.tsx', 'inline-recipes/recipes.ts'].sort(),
@@ -1044,11 +1000,10 @@ export const A = ({ go, tone }) => <p>
       b: `button({ tone: 'b' })`,
       margin: `css({ margin: '1' })`,
     })
-    const compounds = compoundsOf(result)
     const [small, looked, plain, submit] = classExpressions(page)
-    expect(atomsOf(JSON.parse(small!), compounds)).toEqual(atomsOf(oracle.sm!, compounds))
-    expect(atomsOf(JSON.parse(plain!), compounds)).toEqual(atomsOf(oracle.md!, compounds))
-    expect(atomsOf(JSON.parse(submit!), compounds)).toEqual(atomsOf(oracle.sm!, compounds))
+    expect(atomsOf(JSON.parse(small!))).toEqual(atomsOf(oracle.sm!))
+    expect(atomsOf(JSON.parse(plain!))).toEqual(atomsOf(oracle.md!))
+    expect(atomsOf(JSON.parse(submit!))).toEqual(atomsOf(oracle.sm!))
     const answer = evaluateClass(
       looked!.replace(/__bambooLookup\d+/, (name) => lookupTable(result.code, name)),
       ['tone'],
@@ -1058,9 +1013,7 @@ export const A = ({ go, tone }) => <p>
       ['b', oracle.b],
       [undefined, oracle.md],
     ] as const) {
-      expect(atomsOf(answer(tone), compounds)).toEqual(
-        atomsOf(compiledRuntime.cx(expected!, oracle.margin!), compounds),
-      )
+      expect(atomsOf(answer(tone))).toEqual(atomsOf(compiledRuntime.cx(expected!, oracle.margin!)))
     }
   })
 
@@ -1087,9 +1040,8 @@ export const A = ({ size, go }) => <p>
       sm: `buttonStyle({ size: 'sm' })`,
       md: `buttonStyle({ size: 'md' })`,
     })
-    const compounds = compoundsOf(result)
     const [literal, looked] = classExpressions(page)
-    expect(atomsOf(JSON.parse(literal!), compounds)).toEqual(atomsOf(oracle.smOutline!, compounds))
+    expect(atomsOf(JSON.parse(literal!))).toEqual(atomsOf(oracle.smOutline!))
     const answer = evaluateClass(
       looked!.replace(/__bambooLookup\d+/, (name) => lookupTable(result.code, name)),
       ['size'],
@@ -1099,7 +1051,7 @@ export const A = ({ size, go }) => <p>
       ['md', oracle.md],
       [undefined, oracle.md],
     ] as const) {
-      expect(atomsOf(answer(size), compounds)).toEqual(atomsOf(expected!, compounds))
+      expect(atomsOf(answer(size))).toEqual(atomsOf(expected!))
     }
   })
 
@@ -1284,7 +1236,7 @@ export const G = () => <Tabs>{(<Pure>g</Pure>) ? 1 : 2}</Tabs>
 
   test('a component a package renders is named where the module importing it can name it', () => {
     const fixture = createFoldFixture()
-    const { code, mergeable } = fixture.foldInline(`${head}
+    const { code } = fixture.foldInline(`${head}
 import { Link } from 'some-router'
 const NavLink = ({ className, children, to }) => <Link to={to} className={cx(css({ color: 'blue', p: '1' }), className)} replace={undefined}>{children}</Link>
 export const A = () => <nav><NavLink to="/a">home</NavLink></nav>
@@ -1292,7 +1244,10 @@ export const A = () => <nav><NavLink to="/a">home</NavLink></nav>
     const [, written] = classExpressions(code)
     expect(code).toContain(`<nav><Link className={${written}} replace={void 0} to="/a">home</Link></nav>`)
     // `Link` may join it with `cx`.
-    expect(mergeable).toContain(JSON.parse(written!))
+    expect(compiledRuntime.cx(JSON.parse(written!), '_Btm_AK:c_red').split(' ').sort()).toEqual([
+      '_Btm_AK:c_red',
+      '_DJEIKl:p_1',
+    ])
   })
 
   test('a component reached through node_modules, which its package renders', () => {
@@ -1399,11 +1354,10 @@ export const Group = (props) => <ul>{Array.from({ length: props.group().count },
       on: `{ color: 'blue.500' }`,
       off: `{ color: 'gray.600' }`,
     })
-    const compounds = compoundsOf(result)
     const classOf = evaluateClass(buttonClass!, ['t', 'props'])
     for (const t of [1, 2]) {
-      expect(atomsOf(classOf(t, props), compounds)).toEqual(
-        atomsOf(compiledRuntime.cx(atoms.base, t === 1 ? atoms.on : atoms.off), compounds),
+      expect(atomsOf(classOf(t, props))).toEqual(
+        atomsOf(compiledRuntime.cx(atoms.base, t === 1 ? atoms.on : atoms.off)),
       )
     }
     // Read three times, as the component read the getter; `onPick`, read nowhere, runs nowhere.
@@ -1485,7 +1439,7 @@ export const A = () => <div><Card header={() => <Badge>x</Badge>} /></div>
     expect(skipped.filter(({ reason }) => reason === 'overlapping')).toEqual([])
   })
 
-  test('a component named in a copied getter still renders there, and its joins stay registered', () => {
+  test('a component named in a copied getter still renders there, and its joins stay visible', () => {
     // `title` is kept where `Card` reads it first, with `<L>` written out in it, and copied as
     // written where it reads it again, where `<L>` is still `<L>`.
     const source = `${solidHead}
@@ -1497,7 +1451,6 @@ export const Page = (p) => <main><Card title={wrap(() => <L on class={p.c} />)} 
     const result = createFoldFixture().foldInline(source, path, { solid: true })
     expect(result.code).toContain('{(wrap(() => <L on class={p.c} />))}')
     const exported = createFoldFixture().foldInline(`${source}export { L }\n`, path, { solid: true })
-    expect(result.mergeable).toHaveLength(3)
-    expect(result.mergeable).toEqual(exported.mergeable)
+    expect(result.joinedClassNames).toEqual(exported.joinedClassNames)
   })
 })

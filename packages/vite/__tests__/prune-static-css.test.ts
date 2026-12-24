@@ -1,6 +1,7 @@
 import { esc } from '@bamboocss/shared'
-import { describe, expect, test } from 'vitest'
-import { pruneStaticCss } from '../src/prune-static-css'
+import { logger } from '@bamboocss/logger'
+import { describe, expect, test, vi } from 'vitest'
+import { pruneStaticCss, reachableRules } from '../src/prune-static-css'
 import { createStaticCompilationSession } from '../src/static-session'
 
 const stylesheet = (body: string) =>
@@ -265,4 +266,107 @@ describe('a sheet as a minifier left it, or as none did', () => {
       `@layer reset,base,tokens;@layer utilities{@layer s010-c0-p3000{.kept{color:blue}}}:root{--made-with-bamboo:🌱}`,
     )
   })
+})
+
+describe('making the styled child directly matchable', () => {
+  const prune = (body: string) => pruneStaticCss(stylesheet(body + '{color:red}'), createStaticCompilationSession())
+
+  test('writes a selector for each equally specific tag or class, preserving every ancestor and sibling requirement', () => {
+    const before = '.grid>:is(td, th),.editor :is(.lead,.trail),.a+:is(b,i),.x~:is(div,p),.other'
+    const after = '.grid>td,.grid>th,.editor .lead,.editor .trail,.a+b,.a+i,.x~div,.x~p,.other'
+    expect(prune(before)).toBe(stylesheet(after + '{color:red}'))
+    expect(prune(after)).toBe(prune(before))
+  })
+
+  test('targets known children while keeping positional, interactive and pseudo-element conditions', () => {
+    const before =
+      '.grid > *:is(.item,.row):first-child,.form :is(input,textarea)::placeholder,.a :is(button,input):hover'
+    const after =
+      '.grid > .item:first-child,.grid > .row:first-child,.form input::placeholder,.form textarea::placeholder,.a button:hover,.a input:hover'
+    expect(prune(before)).toBe(stylesheet(after + '{color:red}'))
+  })
+
+  test.each([
+    '.a :is(button,.primary)',
+    '.a :is(.primary,#main)',
+    '.a :is(button,*)',
+    '.a :where(button,input)',
+    '.a:not(.b :is(div,span))',
+    '.a :is(svg|a,svg|g)',
+    '.a :is(td, :unknown())',
+    '.a :is(button,input):not(.hidden)',
+    '.a svg|*:is(button,input)',
+    '.a :is(\u00a0td,th)',
+    '.a :is(.foo,.bar:hover)',
+    '.a :is(button, 3invalid)',
+    '.a :is(button,)',
+    '.a :is(.foo,._key\\:val)',
+    '.a :is(td,th) span',
+    '.a:is(.b,.c)',
+    '[title="a :is(td,th)"]',
+    '.a :is(' + Array.from({ length: 33 }, (_, i) => 'tag' + i).join(',') + ')',
+  ])('keeps %s intact', (text) => {
+    expect(prune(text)).toBe(stylesheet(text + '{color:red}'))
+  })
+
+  test('leaves compiler lists, base styles, and unpruned output alone', () => {
+    const session = createStaticCompilationSession()
+    session.prunableClasses.add('_c')
+    const css = '@layer base{.x :is(h1,h2){color:blue}}' + stylesheet('.x>:is(._c,.other){color:red}')
+    expect(pruneStaticCss(css, session)).toBe(css)
+    const unpruned = stylesheet('.x>:is(a,b){color:red}')
+    expect(pruneStaticCss(unpruned, session, { prune: false })).toBe(unpruned)
+  })
+
+  test('expands only surviving selectors under custom layers and nested conditions', () => {
+    const session = createStaticCompilationSession()
+    session.utilityLayer = 'atoms'
+    session.prunableClasses.add('gone')
+    const css = stylesheet('@layer u0{@media print{.gone>:is(a,b),.item > :is(span, strong){color:red}}}').replaceAll(
+      'utilities',
+      'atoms',
+    )
+    expect(pruneStaticCss(css, session)).toBe(
+      css.replace('.gone>:is(a,b),.item > :is(span, strong)', '.item > span,.item > strong'),
+    )
+  })
+
+  test('the deferred split sees the same child targets for rules that a later environment can restore', () => {
+    const session = createStaticCompilationSession()
+    session.prunableClasses.add('late')
+    const css = stylesheet('.late > :is(a,button){color:red}')
+    const whole = reachableRules(css, session, ['late'])
+    expect(whole.toString()).toBe(stylesheet('.late > a,.late > button{color:red}'))
+    expect(pruneStaticCss(css, session, { toCome: ['late'] })).toBe(whole.toString())
+    expect(session.prunedClasses.size).toBe(0)
+  })
+
+  test('counts the rest of the sheet before expanding a rule near the start', () => {
+    const css = stylesheet('.a :is(td,th){color:red}') + 'p,'.repeat(262142) + 'p{color:blue}'
+    expect(pruneStaticCss(css, createStaticCompilationSession())).toBe(css)
+  })
+
+  test('does not create an oversized rule', () => {
+    const text = '.x'.repeat(130) + '>:is(' + Array.from({ length: 32 }, (_, i) => 'tag' + i).join(',') + ')'
+    expect(prune(text)).toBe(stylesheet(text + '{color:red}'))
+  })
+})
+
+test('warns when a stylesheet exceeds the Chromium selector limit', () => {
+  const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+  try {
+    // With the marker's `:root`, one more than each list.
+    const sheet = (count: number) =>
+      `@layer base{${Array.from({ length: count }, (_, index) => `.g${index}`).join(',')}{color:red}}:root{--made-with-bamboo:🌱}`
+    pruneStaticCss(sheet(262_144), createStaticCompilationSession(), { environment: 'client' })
+    expect(warn).toHaveBeenCalledOnce()
+    expect(warn.mock.calls[0]![1]).toMatch(
+      /^The stylesheet for the "client" environment holds 262,145 selectors\. Chromium files 262,144 /,
+    )
+    warn.mockClear()
+    pruneStaticCss(sheet(262_143), createStaticCompilationSession())
+    expect(warn).not.toHaveBeenCalled()
+  } finally {
+    warn.mockRestore()
+  }
 })

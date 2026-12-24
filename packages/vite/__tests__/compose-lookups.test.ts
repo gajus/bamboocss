@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'vitest'
-import { parseCompoundEntry } from '../src/compound-class'
 import { compiledRuntimeFor, createFoldFixture } from './fixture'
 
 const head = `import { css, cva, cx } from 'styled-system/css'\n`
@@ -21,31 +20,19 @@ const tones = {
 const compile = (source: string, prefix = '') => {
   const fixture = createFoldFixture({ prefix })
   const runtime = compiledRuntimeFor(prefix)
-  const result = fixture.foldCompound(head + source)
-  const atoms = new Map(
-    result.compounds?.map((entry) => {
-      const parsed = parseCompoundEntry(entry)
-      return [parsed.name, parsed.atoms]
-    }),
-  )
-  const expand = (value: string) =>
-    value
-      .split(' ')
-      .filter(Boolean)
-      .flatMap((name) => atoms.get(name) ?? [name])
-      .sort()
+  const result = fixture.foldInline(head + source)
+  const sorted = (value: string) => value.split(' ').filter(Boolean).sort()
   const pick = new Function(
     'cvaMap',
     'cx',
-    '__bambooCompound',
     result.code.replace(/^import .*$/gm, '').replaceAll('export const ', 'const ') + '\nreturn pick',
-  )(runtime.cvaMap, runtime.cx, runtime.cxCompound) as (...args: unknown[]) => string
-  return { ...result, pick, expand, runtime, css: fixture.runtimeCss }
+  )(runtime.cvaMap, runtime.cx) as (...args: unknown[]) => string
+  return { ...result, pick, sorted, runtime, css: fixture.runtimeCss }
 }
 
 describe('cx over finite lookups', () => {
   test('two recipes keep defaults, misses and later overrides', () => {
-    const { code, pick, expand, runtime, css } = compile(
+    const { code, pick, sorted, runtime, css } = compile(
       recipes + `export const pick = (tone, size) => cx(badge({ tone }), chip({ size }))`,
       'demo',
     )
@@ -55,12 +42,12 @@ describe('cx over finite lookups', () => {
         const color = tone === 'loud' ? 'red.500' : tone === undefined || tone === 'quiet' ? 'gray.500' : 'gray.700'
         const a = css({ display: 'flex', color })
         const b = size === 'sm' ? css({ padding: '2' }) : size === 'md' ? css({ padding: '4', color: 'blue.500' }) : ''
-        expect(expand(pick(tone, size))).toEqual(expand(runtime.cx(a, b)))
+        expect(sorted(pick(tone, size))).toEqual(sorted(runtime.cx(a, b)))
       }
     }
   })
   test('computed style access reads the key once, with a missing-key fallback', () => {
-    const { code, pick, expand, runtime, css } = compile(
+    const { code, pick, sorted, runtime, css } = compile(
       dictionary + `export const pick = (key) => cx(base, tones[key])`,
     )
     expect(code).not.toContain('cx(')
@@ -68,7 +55,7 @@ describe('cx over finite lookups', () => {
     const base = css({ display: 'flex', color: 'gray.700' })
     const loud = css({ color: 'red.500', gap: '4' })
     expect(
-      expand(
+      sorted(
         pick({
           toString() {
             reads++
@@ -76,10 +63,10 @@ describe('cx over finite lookups', () => {
           },
         }),
       ),
-    ).toEqual(expand(runtime.cx(base, loud)))
+    ).toEqual(sorted(runtime.cx(base, loud)))
     expect(reads).toBe(1)
     for (const key of ['missing', undefined, null, 'constructor', 'toString', '__proto__', Symbol()])
-      expect(expand(pick(key))).toEqual(expand(base))
+      expect(sorted(pick(key))).toEqual(sorted(base))
   })
   test('evaluates each recipe and coerces its selector before evaluating the next one', () => {
     const { pick, code } = compile(
@@ -103,7 +90,7 @@ describe('cx over finite lookups', () => {
   })
 
   test('combines a recipe, a computed property and a static override in order', () => {
-    const { pick, code, expand, runtime, css } = compile(
+    const { pick, code, sorted, runtime, css } = compile(
       recipes +
         dictionary +
         `
@@ -111,8 +98,8 @@ describe('cx over finite lookups', () => {
     `,
     )
     expect(code).not.toContain('cx(')
-    expect(expand(pick('quiet', 'md'))).toEqual(
-      expand(
+    expect(sorted(pick('quiet', 'md'))).toEqual(
+      sorted(
         runtime.cx(
           css({ padding: '4', color: 'blue.500' }),
           css({ color: 'gray.500', gap: '2' }),
@@ -120,22 +107,22 @@ describe('cx over finite lookups', () => {
         ),
       ),
     )
-    expect(expand(pick('unknown', 'md'))).toEqual(expand(css({ padding: '1', color: 'blue.500' })))
+    expect(sorted(pick('unknown', 'md'))).toEqual(sorted(css({ padding: '1', color: 'blue.500' })))
   })
 
   test('computed keys retain JavaScript property semantics and later keys override earlier ones', () => {
-    const { pick, code, expand, css } = compile(`
+    const { pick, code, sorted, css } = compile(`
       const choices = { undefined: css({ color: 'red.500' }), null: css({ color: 'gray.500' }), 1: css({ color: 'blue.500' }) }
       export const pick = (a, b) => cx(choices[a], choices[b])
     `)
     expect(code).not.toContain('cx(')
-    expect(expand(pick(null, undefined))).toEqual(expand(css({ color: 'red.500' })))
-    expect(expand(pick(1, 'unknown'))).toEqual(expand(css({ color: 'blue.500' })))
+    expect(sorted(pick(null, undefined))).toEqual(sorted(css({ color: 'red.500' })))
+    expect(sorted(pick(1, 'unknown'))).toEqual(sorted(css({ color: 'blue.500' })))
     expect(pick('missing', 'missing')).toBe('')
   })
 
-  test('element-only selections do not register the inputs or outputs', () => {
-    const { code, mergeable, skipped } = createFoldFixture().foldCompound(
+  test('precomputes element-only selections without a runtime join', () => {
+    const { code, skipped } = createFoldFixture().foldInline(
       head +
         recipes +
         dictionary +
@@ -147,11 +134,11 @@ describe('cx over finite lookups', () => {
     )
     expect(skipped).toEqual([])
     expect(code).not.toContain('cx(')
-    expect(mergeable).toBeUndefined()
+    expect(code).not.toContain('cxCompound')
   })
 
   test('keeps a runtime join above the combination limit, including the rules for its inputs', () => {
-    const result = createFoldFixture().foldCompound(
+    const result = createFoldFixture().foldInline(
       head +
         recipes +
         `
@@ -160,13 +147,13 @@ describe('cx over finite lookups', () => {
     )
     expect(result.code).toContain('cx(cvaMap(')
     expect(result.joinGroups?.length).toBeGreaterThan(0)
-    expect(result.mergeable?.length).toBeGreaterThan(0)
+    expect(result.folded.flatMap((entry) => entry.classNames)).toContainEqual(expect.stringContaining(':'))
   })
 
   test.each(['tones.quiet = other', 'use(tones)', 'const alias = tones', 'use(tones[key])'])(
     'declines a dictionary with an unproven use: %s',
     (extra) => {
-      const result = createFoldFixture().foldCompound(
+      const result = createFoldFixture().foldInline(
         head +
           dictionary +
           extra +
@@ -174,21 +161,20 @@ describe('cx over finite lookups', () => {
         export const A = key => <div className={cx(base, tones[key])} />`,
       )
       expect(result.code).toContain('cx(base, tones[key])')
-      expect(result.mergeable).toHaveLength(3)
+      expect(result.code).not.toContain('cxCompound')
     },
   )
 
   test('a forwarded class keeps every possible selection mergeable', () => {
-    const { pick, expand, code, css, mergeable } = compile(
+    const { pick, sorted, code, css } = compile(
       dictionary +
         `
       export const pick = (key, extra) => cx(base, tones[key], extra)
     `,
     )
     expect(code).toContain('cx(base, tones[key], extra)')
-    expect(mergeable).toHaveLength(3)
-    expect(expand(pick('loud', css({ color: 'blue.500' })))).toEqual(
-      expand(css({ display: 'flex', gap: '4', color: 'blue.500' })),
+    expect(sorted(pick('loud', css({ color: 'blue.500' })))).toEqual(
+      sorted(css({ display: 'flex', gap: '4', color: 'blue.500' })),
     )
   })
 
@@ -222,7 +208,7 @@ describe('cx over finite lookups', () => {
 
   test('large dictionaries keep runtime composition', () => {
     const keys = Array.from({ length: 32 }, (_, i) => `v${i}: css({ padding: '1', color: 'red.500' })`)
-    const { code, mergeable } = createFoldFixture().foldCompound(
+    const { code } = createFoldFixture().foldInline(
       head +
         `
       const tones = { ${keys.join(',')} }
@@ -230,13 +216,12 @@ describe('cx over finite lookups', () => {
     `,
     )
     expect(code).toContain('cx(')
-    expect(mergeable).toHaveLength(1)
   })
 })
 
 describe('a lookup no product composes', () => {
   test('is composed around, as an argument the fold cannot read', () => {
-    const { code, pick, expand, runtime, css } = compile(
+    const { code, pick, sorted, runtime, css } = compile(
       dictionary +
         `
       const other = css({ color: 'blue.500' })
@@ -259,13 +244,13 @@ describe('a lookup no product composes', () => {
           open && css({ color: 'blue.500' }),
           tone,
         )
-        expect(expand(pick(open, key))).toEqual(expand(expected))
+        expect(sorted(pick(open, key))).toEqual(sorted(expected))
       }
     }
   })
 
   test('reports an entry it cannot write once, at the entry', () => {
-    const result = createFoldFixture().foldCompound(
+    const result = createFoldFixture().foldInline(
       head +
         `
       const base = css({ display: 'flex' })
@@ -276,7 +261,7 @@ describe('a lookup no product composes', () => {
   })
 
   test('reports an entry written in a retired form at the entry, with its fix', () => {
-    const result = createFoldFixture().foldCompound(
+    const result = createFoldFixture().foldInline(
       head +
         `
       const base = css({ display: 'flex' })
@@ -289,7 +274,7 @@ describe('a lookup no product composes', () => {
 
   test.each(['bind', 'call', 'apply'])('leaves cx.%s to the runtime', (method) => {
     const args = method === 'apply' ? `null, [base, tones[key]]` : `null, base, tones[key]`
-    const { code } = createFoldFixture().foldCompound(
+    const { code } = createFoldFixture().foldInline(
       head +
         dictionary +
         `
@@ -301,35 +286,25 @@ describe('a lookup no product composes', () => {
   })
 
   test('reads a numeric key as JavaScript names it', () => {
-    const { pick, expand, runtime, css } = compile(`
+    const { pick, sorted, runtime, css } = compile(`
       const tones = { 1e21: css({ color: 'red.500' }), 2: css({ color: 'blue.500' }) }
       export const pick = (key) => cx(css({ padding: '4' }), tones[key], tones['1e+21'])
     `)
     const red = css({ color: 'red.500' })
-    expect(expand(pick('2'))).toEqual(expand(runtime.cx(css({ padding: '4' }), css({ color: 'blue.500' }), red)))
-    expect(expand(pick('1e+21'))).toEqual(expand(runtime.cx(css({ padding: '4' }), red, red)))
+    expect(sorted(pick('2'))).toEqual(sorted(runtime.cx(css({ padding: '4' }), css({ color: 'blue.500' }), red)))
+    expect(sorted(pick('1e+21'))).toEqual(sorted(runtime.cx(css({ padding: '4' }), red, red)))
   })
 
-  test('gives an entry only a composed lookup reads no class of its own', () => {
-    const { code, compounds, classNames } = (() => {
-      const result = createFoldFixture().foldCompound(
-        head +
-          dictionary +
-          `
-        export const A = key => <div className={cx(base, tones[key])} />`,
-      )
-      return { ...result, classNames: result.folded.flatMap((entry) => entry.classNames) }
-    })()
-    const entries = [...code.matchAll(/(?:base = |quiet: |loud: )"([^"]+)"/g)].map(([, name]) => name!)
-    expect(entries).toHaveLength(3)
-    // Its class is reported only where a combination writes it, as a tone's compound, which the
-    // strings holding that tone share; the base's is written by none.
-    const strings = [...code.matchAll(/const __bambooLookup\d+ = (\[.*\]);/g)].map(([, table]) => JSON.parse(table!))
-    const written = new Set(strings.at(-1)!.flatMap((leaf: string) => leaf.split(' ')))
-    expect(written.has(entries[0]!)).toBe(false)
-    for (const name of entries) {
-      expect(classNames.includes(name), name).toBe(written.has(name))
-      expect(compounds?.map((entry) => parseCompoundEntry(entry).name).includes(name), name).toBe(written.has(name))
+  test('reports only the atoms a composed lookup can put on an element', () => {
+    const result = createFoldFixture().foldInline(
+      head + dictionary + `export const A = key => <div className={cx(base, tones[key])} />`,
+    )
+    const inputs = result.folded.filter((entry) => entry.name === 'css')
+    expect(inputs).toHaveLength(3)
+    for (const input of inputs) {
+      expect(input.className.split(' ')).toHaveLength(2)
+      expect(input.classNames).toEqual([])
     }
+    expect(result.folded.find((entry) => entry.name === 'cx')?.classNames).toHaveLength(6)
   })
 })

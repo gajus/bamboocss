@@ -1,5 +1,33 @@
 # @bamboocss/vite
 
+## 1.69.0
+
+### Minor Changes
+
+- acef3be: Production builds keep more descendant and sibling rules in the chunks that use them. When a utility targets
+  a list of equally specific tags or classes, Bamboo can emit direct selectors such as `.grid > td, .grid > th` for
+  `.grid > :is(td, th)`. This can reduce style recalculation at the cost of a slightly larger stylesheet.
+
+  Enable `reportSelectors` to see which source files contribute the most universal or positional selectors to the entry
+  stylesheet, with example selectors and call sites.
+
+### Patch Changes
+
+- acef3be: Production builds now write atomic utility classes directly. This removes duplicate selectors and the runtime
+  class registry. HTML and JavaScript class strings can grow. Recipe `compoundVariants` continue to work.
+
+  Remove `compoundClasses` from Vite and compiler options. Regenerate the styled system and rebuild libraries, client
+  assets and server bundles together so that rendered classes match the stylesheet and `cx()` runtime. Native analysis
+  no longer returns `styleBindings` or `styleExports`.
+
+- Updated dependencies [acef3be]
+  - @bamboocss/node@1.69.0
+  - @bamboocss/config@1.69.0
+  - @bamboocss/core@1.69.0
+  - @bamboocss/logger@1.69.0
+  - @bamboocss/shared@1.69.0
+  - @bamboocss/types@1.69.0
+
 ## 1.68.4
 
 ### Patch Changes

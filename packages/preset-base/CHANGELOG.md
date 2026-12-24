@@ -1,5 +1,11 @@
 # @bamboocss/preset-base
 
+## 1.69.0
+
+### Patch Changes
+
+- @bamboocss/types@1.69.0
+
 ## 1.68.4
 
 ### Patch Changes

@@ -1,5 +1,7 @@
 # @bamboocss/native-extractor
 
+## 2.0.0
+
 ## 1.69.0
 
 ### Patch Changes

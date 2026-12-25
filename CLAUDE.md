@@ -127,8 +127,8 @@ own `styled-system` answers wrong.
 **The compiler emits atomic utilities and component recipes.** `css()` and patterns use mergeable atoms in `utilities`.
 Recipe classes in `recipes` group a base, variant value or compound per slot. The class key includes the position so
 equal-specificity rules keep declaration order. Dynamic calls select independent fragments. `cx()` merges utility atoms
-and rejects recipe results. Apply a recipe directly or explicitly join an external class on a component that supports
-one.
+and rejects recipe results. Apply recipe and slot results directly. Express supported styling choices as variants and
+keep layout between components on the parent. Avoid manual joins as a substitute for `cx()`.
 
 `pruneStaticCss` limits the simple selectors per rule and warns if the stylesheet exceeds Chromium's selector limit. The
 Vite plugin can report costly selectors with `reportSelectors`.

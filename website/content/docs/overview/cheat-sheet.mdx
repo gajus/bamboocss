@@ -1,6 +1,6 @@
 ---
 title: Cheat Sheet
-description: Every Bamboo API on one page.
+description: A quick reference for utilities, recipes, patterns and tokens.
 ---
 
 Everything below is a function call. There is no JSX factory and no template literal syntax — one way to write a style,
@@ -25,50 +25,63 @@ cx('external', cond && 'another') // merged at runtime; a class that isn't Bambo
 
 ## Composing styles
 
-The compiler semantically composes statically analyzable Bamboo classes passed to `cx`. A class it cannot see, such as a
-forwarded `className`, is merged at runtime: the last Bamboo class per property and conditions wins, and any other class
-is kept as written. Merge the **objects** when the inputs are available as styles, where the last write wins per
-property:
+Use `css()` to merge style objects. Use `cx()` to merge atomic utilities from `css()` and patterns. The last utility for
+the same property and conditions wins. External classes pass through unchanged.
 
 ```jsx
-css({ padding: '4' }, { padding: '8' }) // → padding 8
-const base = { padding: '4' } // a style object to merge later, in this module or another
-css(base, { padding: '8' }) // → padding 8: both objects are known at build time
+const base = { padding: '4' }
+css(base, { padding: '8' }) // padding 8
+cx(css({ padding: '4', md: { padding: '6' } }), css({ padding: '8' })) // 8 at base, 6 at md
 ```
 
 See [Merging styles](/docs/concepts/merging-styles).
 
 ## Recipes
 
-```jsx
-import { cva, sva } from '../styled-system/css'
+Use [`cva()`](/docs/concepts/recipes) for a component with supported variants. Put the result directly on the element.
+To offer a new appearance, add a variant. Keep recipe results out of `cx()` and manual class joins.
+
+```tsx
+import { cva } from '../styled-system/css'
 
 const button = cva({
-  className: 'button', // optional extraction metadata; independent of fragment names
   base: { borderRadius: 'md' },
-  variants: { size: { sm: { padding: '2' }, lg: { padding: '4' } } },
-  defaultVariants: { size: 'sm' },
+  variants: {
+    size: { sm: { padding: '2' }, lg: { padding: '4' } },
+    tone: { neutral: { bg: 'gray.100' }, brand: { bg: 'blue.700', color: 'white' } },
+  },
+  defaultVariants: { size: 'sm', tone: 'neutral' },
   compoundVariants: [{ size: 'lg', tone: 'brand', css: { fontWeight: 'bold' } }],
 })
 
-button({ size: 'lg' }) // shared atoms for this complete selection
-const [variantProps, rest] = button.splitVariantProps(props)
+export const Save = () => <button className={button({ size: 'lg', tone: 'brand' })}>Save</button>
 ```
 
-Apply the selection directly to `className`. Both inline and configured recipes emit component classes in `recipes`.
-Only atomic utilities support merging through `cx()`. See
-[inline vs config recipes](/docs/concepts/recipes#should-i-use-an-inline-or-config-recipe).
+Use [`sva()`](/docs/concepts/slot-recipes) when multiple parts share a selection. Apply each slot’s class string to its
+own element.
 
-`sva` is the same for multi-part components; each selected slot gets its complete atom string:
+```tsx
+import { sva } from '../styled-system/css'
 
-```jsx
-const checkbox = sva({ slots: ['root', 'control'] /* … */ })
-const classes = checkbox({ size: 'md' })
-classes.root // shared atoms for the selected root styles
-classes.control // shared atoms for the selected control styles
+const field = sva({
+  slots: ['root', 'label'],
+  base: { root: { display: 'grid' }, label: { fontWeight: 'medium' } },
+  variants: { size: { sm: { root: { gap: '1' }, label: { fontSize: 'sm' } } } },
+})
+
+export function NameField() {
+  const classes = field({ size: 'sm' })
+  return (
+    <label className={classes.root}>
+      <span className={classes.label}>Name</span>
+      <input />
+    </label>
+  )
+}
 ```
 
-`scopeRoots` is still accepted as recipe metadata, but compiled slot selections do not emit `@scope`.
+[Inline and configured recipes](/docs/concepts/recipes#should-i-use-an-inline-or-config-recipe) both emit component
+classes in the `recipes` layer.
 
 ## Patterns
 

@@ -1,28 +1,41 @@
 ---
 title: Get started with Bamboo
-description: Bamboo is build-time, type-safe, zero-runtime CSS-in-JS
+description: Write type-safe styles and compile them to CSS with Vite.
 ---
 
 ## Why Bamboo?
 
-Because it's [very fast](https://jantimon.github.io/css-in-js-bench/).
-
-Bamboo's Vite integration [compiles](/docs/guides/source-transformation) style calls into atomic utilities and component
-classes.
+Bamboo compiles styles into CSS at build time. Use `css()` and patterns for layout and one-off styles. Use `cva()` for a
+reusable component and `sva()` for one with several parts. Variants define the choices your design system supports.
 
 ```tsx
-// you write
-<div className={css({ fontSize: 'lg', fontWeight: 'bold' })}>Title</div>
-const title = cva({ variants: { weight: { bold: { fontWeight: 'bold' }, normal: { fontWeight: 'normal' } } } })
-<div className={title({ weight: active ? 'bold' : 'normal' })}>Title</div>
+import { css, cva } from '../styled-system/css'
 
-// the bundle gets
-<div className="_Ocpc8R:fs_lg _0vvNua:fw_bold">Title</div>
-<div className={cvaMap(/* finite precompiled class leaves */)}>Title</div>
+const button = cva({
+  base: { borderRadius: 'md', px: '4', py: '2' },
+  variants: {
+    tone: {
+      neutral: { bg: 'gray.100' },
+      primary: { bg: 'blue.700', color: 'white' },
+    },
+  },
+  defaultVariants: { tone: 'neutral' },
+})
+
+export function Actions() {
+  return (
+    <div className={css({ display: 'flex', gap: '2' })}>
+      <button className={button()}>Cancel</button>
+      <button className={button({ tone: 'primary' })}>Save</button>
+    </div>
+  )
+}
 ```
 
-Bamboo compiles `css()` to shared utility atoms. Recipes use one component class for each nonempty base, selected
-variant and matching compound. The compiler erases recipe definitions and turns runtime choices into small tables.
+The parent sets the spacing between buttons. The recipe controls their appearance. Apply each recipe or slot directly to
+`className`. Use variants for customization and reserve `cx()` for merging atomic utilities.
+
+See [Recipes](/docs/concepts/recipes) and [Merging styles](/docs/concepts/merging-styles).
 
 Bamboo [fails](/docs/concepts/build-diagnostics) the build when a call names a pattern or token that does not exist:
 
@@ -41,23 +54,26 @@ covered by more than 3,000 tests.
 
 ## How it works
 
-Bamboo's Rust/Oxc extractor scans your configured source graph; Vite compiles its style calls, globally pools recipe and
-utility atoms, and prunes the stylesheet against the module graph. The CLI generates the typed `styled-system` authoring
-surface and can inspect or preassemble CSS; it is not a styling integration. PostCSS does not emit Bamboo CSS.
+Bamboo's [Vite integration](/docs/guides/source-transformation) uses Rust and Oxc to find style calls. It shares
+individual declarations across utilities. Recipes group declarations into a class for each nonempty base, variant value
+and compound, per slot. Vite prunes unused CSS against the module graph.
+
+Static calls become class strings or slot objects. Dynamic selections can use small JavaScript helpers to choose
+precompiled classes. No CSS is generated in the browser. The CLI generates the typed `styled-system` imports. Vite
+delivers the CSS.
 
 You author styles as plain objects. Tokens, recipes and variants are generated from your config as types, so the editor
 autocompletes them and the compiler checks them.
 
 ## Features
 
-- 📦 [Per-route CSS](/docs/installation/vite#per-route-stylesheets) – a page loads the utilities its own chunks use, not
-  what other pages do
+- 📦 [Per-route CSS](/docs/installation/vite#per-route-stylesheets) – load utility and recipe rules with the chunks that
+  use them
 - 🔎 [Development source maps](/docs/installation/vite#source-maps-in-development) – trace a rule to its first style
   call
 - ✨ Modern CSS output – cascade layers (`@layer`) and custom properties
-- 🎯 [Predictable composition](/docs/concepts/cascade-layers) – analyzable style sets merge before class allocation;
-  cascade layers still define precedence between Bamboo and authored CSS
-- 🚀 [Recipes and variants](/docs/concepts/recipes) – composable style variants, an API inspired by Stitches
+- 🎯 [Predictable composition](/docs/concepts/cascade-layers) – merge utilities by property and condition
+- 🚀 [Recipes and variants](/docs/concepts/recipes) – give design-system components a typed styling API
 - 💪 Type-safe styles and autocomplete, generated from your config
 - 🎨 Design tokens with simultaneous themes
 - 🛟 [Fallback values](/docs/concepts/writing-styles#fallback-values) – `fallback(100dvh, 100vh)` for progressive

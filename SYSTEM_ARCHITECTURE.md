@@ -2,15 +2,14 @@
 
 ## Overview
 
-Bamboo CSS is a universal, build-time, type-safe, zero-runtime CSS-in-JS solution that extracts styles at compile time
-and generates optimized CSS and TypeScript utilities. The system follows a modular architecture built as a pnpm monorepo
-with distinct packages handling different aspects of the styling pipeline.
+Bamboo is a type-safe CSS-in-JS compiler. The CLI generates TypeScript authoring APIs. Vite compiles styles to atomic
+utilities and component classes, extracts the CSS and rewrites calls in application code.
 
 ## Core Philosophy
 
 - **Build-time extraction**: Styles are analyzed and extracted during the build process, not at runtime
 - **Type safety**: Full TypeScript support with auto-generated types based on configuration
-- **Zero runtime**: CSS is generated at build time, minimal JavaScript shipped to the browser
+- **Build-time CSS** — Dynamic selections and utility merges can use small JavaScript helpers
 - **Framework agnostic**: Works with React, Vue, Svelte, Solid, Preact, Qwik, and more
 - **Modern CSS**: Leverages CSS custom properties, cascade layers (`@layer`), and modern CSS features
 
@@ -196,8 +195,8 @@ which pre-generates rules with no call site.
 
 #### `@bamboocss/vite` (packages/vite)
 
-- **Purpose**: Vite plugin — emits the stylesheet and compiles `css()`, pattern and recipe calls into globally shared
-  atomic classes at build time
+- **Purpose**: Vite plugin — emits the stylesheet and compiles `css()` and patterns into atomic utilities and recipes
+  into grouped component classes
 - **Key responsibilities**: strict whole-program compilation, finite recipe decision tables, graph pruning and the
   virtual `virtual:bamboo.css` module
 
@@ -323,7 +322,7 @@ ParserResult (packages/node/src/parser-result.ts) setters call the encoder
     ↓
 parser:after hook - receives { filePath, result }
     ↓
-StyleEncoder - Encode to atomic classes
+StyleEncoder - Record extracted styles for CSS generation
     ├─→ Store in StyleDecoder
     └─→ Return extracted styles
 ```
@@ -357,9 +356,10 @@ ctx.compileModules([{ filename, source }], { references })
             imported recipes, dependencies — with UTF-16 offsets
     ↓
 packages/vite/src/fold.ts - policy
-    ├─→ Class allocation from the global atom pool
-    ├─→ Recipe decision tables
-    ├─→ cx composition
+    ├─→ Atomic utility allocation for css() and patterns
+    ├─→ Component classes per recipe base, variant value and compound, per slot
+    ├─→ Static selections, direct conditionals or finite lookups for dynamic choices
+    ├─→ cx utility composition (rejects recipes and individual slots)
     ├─→ token() / token.value() → variable reference / value
     └─→ MagicString rewrite of the module
 ```
@@ -419,9 +419,9 @@ generateArtifacts() dispatches to:
 
 ### 4. Encoder/Decoder Pattern
 
-- **StyleEncoder**: Converts style objects to atomic class names
+- **StyleEncoder**: Records styles from source extraction
 - **StyleDecoder**: Collects all encoded styles for CSS generation
-- Enables atomic CSS with automatic deduplication
+- Vite separately allocates the utility and recipe classes that replace source calls
 
 ### 5. Static Evaluation (native-extractor)
 
@@ -524,7 +524,7 @@ This dual-mode system exists because:
 
 ### CSS Optimization
 
-- **Atomic CSS**: Each unique style gets one class
+- **Class reuse** — Utilities share declarations. Recipes share identical blocks at the same cascade position
 - **Layer ordering**: Uses `@layer` for predictable cascade
 - **PostCSS pipeline** (the default; `packages/core/src/optimize.ts` dispatches, the plugin order lives in
   `packages/core/src/plugins/optimize-postcss.ts`):
@@ -539,9 +539,9 @@ This dual-mode system exists because:
 
 ### Code Splitting
 
-- Separate artifacts for different concerns
-- Lazy-loadable pattern and recipe functions
-- Tree-shakeable exports
+- Vite can split utility and recipe CSS by chunk. Shared rules can appear in more than one stylesheet.
+- Rules that depend on source order must retain their relative priority across route loads.
+- Different values of the same variant axis are mutually exclusive within one selection.
 
 ## Type System
 
@@ -586,9 +586,14 @@ import { css } from './styled-system/css'
 ;<div className={css({ color: 'red.500' })} />
 ```
 
-That is what makes whole-program compilation possible: the call is visible to `@bamboocss/vite`, which resolves its
-declarations into the global atom pool and replaces it with the resulting compact class value. See `packages/vite` and
-the source-compilation guide.
+The Vite compiler allocates shared atoms for `css()` and patterns in `utilities`. In `recipes`, it groups declarations
+by base, variant value and compound, independently for each slot. Matching blocks can share a class at the same cascade
+position. A recipe class can set multiple properties, so `cx()` cannot remove one conflicting declaration without losing
+the others. Apply the recipe directly and expose variants.
+
+Static selections compile to strings or slot records. Dynamic selections can use a conditional, a precomputed
+single-axis lookup or independent lookups for multiple axes. The compiler narrows the reachable values of each axis and
+drops impossible compounds. See `packages/vite` and the source compilation guide.
 
 ### Framework-Specific Parsing
 
@@ -697,7 +702,7 @@ pnpm dev                 # Watch mode for packages
 
 ### Runtime Performance
 
-- **Zero runtime**: All styles generated at build time
+- **Static stylesheets** — All CSS is generated at build time
 - **Minimal JS**: Only necessary utility functions shipped
 - **CSS variables**: Dynamic theming without JS
 - **Tree-shaking**: Unused utilities eliminated
@@ -842,7 +847,7 @@ Look for these log messages:
 Bamboo CSS architecture emphasizes:
 
 - **Modularity**: Clear separation of concerns across packages
-- **Performance**: Build-time optimization and zero runtime overhead
+- **Performance** — Build-time CSS generation and pruning
 - **Type safety**: Full TypeScript integration with generated types
 - **Flexibility**: Framework-agnostic with multiple integration points
 - **Developer experience**: Autocomplete, helpful errors, and visual tools

@@ -3,7 +3,8 @@ title: Slot Recipes
 description: Style multi-part components with slot recipes.
 ---
 
-`cva` or `defineRecipe` might be enough for simple cases; slot recipes are a better fit for more complex ones.
+Use `sva()` or `defineSlotRecipe()` when parts of a component share a variant selection. Make one call and apply each
+slot’s class string directly to its element. For one styled element, use [`cva()`](/docs/concepts/recipes).
 
 A slot recipe consists of these properties:
 
@@ -28,10 +29,10 @@ the same arguments as `cva` but returns a slot recipe instead.
 
 ### Defining the Recipe
 
-```jsx filename="checkbox.recipe.ts"
-import { sva } from '../styled-system/css'
+```ts filename="checkbox.recipe.ts"
+import { sva, type RecipeVariantProps } from '../styled-system/css'
 
-const checkbox = sva({
+export const checkbox = sva({
   slots: ['root', 'control', 'label'],
   base: {
     root: { display: 'flex', alignItems: 'center', gap: '2' },
@@ -54,6 +55,8 @@ const checkbox = sva({
     size: 'sm',
   },
 })
+
+export type CheckboxVariants = RecipeVariantProps<typeof checkbox>
 ```
 
 ### Using the recipe
@@ -69,7 +72,7 @@ const Checkbox = () => {
   return (
     <label className={classes.root}>
       <input type="checkbox" className={css({ srOnly: true })} />
-      <div className={classes.control} />
+      <span className={classes.control} />
       <span className={classes.label}>Checkbox Label</span>
     </label>
   )
@@ -78,38 +81,35 @@ const Checkbox = () => {
 
 Each slot receives its own classes for the base, selected variants and matching compounds that style that slot. A slot
 with no styles gets an empty string. Apply the result directly, for example `className={styles.label}`. The compiler
-rejects a slot passed to `cx()`. Slot classes work independently of DOM ancestry, including in portals.
+rejects a slot passed to `cx()`. Avoid joining overrides onto individual slots. For example, define a `size` variant
+that adjusts the control and label together. Slot classes work independently of DOM ancestry, including in portals.
 
 ### Compound Variants
 
 Compound variants apply style overrides to a slot based on a combination of variants. For example, to change the
 checkbox control's border color based on its `size` and `isChecked` variants:
 
-```jsx filename="checkbox.recipe.ts" {14-22}
-import { sva } from '../styled-system/css'
-const checkbox = sva({
+```ts filename="checkbox.recipe.ts"
+import { sva, type RecipeVariantProps } from '../styled-system/css'
+
+export const checkbox = sva({
   slots: ['root', 'control', 'label'],
-  base: {...},
+  base: {
+    root: { display: 'flex', alignItems: 'center', gap: '2' },
+    control: { borderWidth: '1px', borderRadius: 'sm' },
+  },
   variants: {
     size: {
-      sm: {...},
-      md: {...}
+      sm: { control: { width: '8', height: '8' }, label: { fontSize: 'sm' } },
+      md: { control: { width: '10', height: '10' }, label: { fontSize: 'md' } },
     },
-    isChecked: {
-      true: { control: {}, label: {} }
-    }
+    isChecked: { true: { control: { bg: 'green.100' } } },
   },
-  compoundVariants: [
-    {
-      size: 'sm',
-      isChecked: true,
-      css: {
-        control: { borderColor: 'green.500' }
-      }
-    }
-  ],
-  defaultVariants: {...}
+  compoundVariants: [{ size: 'sm', isChecked: true, css: { control: { borderColor: 'green.500' } } }],
+  defaultVariants: { size: 'sm' },
 })
+
+export type CheckboxVariants = RecipeVariantProps<typeof checkbox>
 ```
 
 ### Targeting slots
@@ -145,28 +145,24 @@ The selector is stable across compact-name modes and does not couple application
 
 ### TypeScript Guide
 
-The `RecipeVariantProps` type utility infers the variant properties of a slot recipe, for type-safe variants in JSX:
-
-```tsx
-import { sva, type RecipeVariantProps } from '../styled-system/css'
-
-const checkbox = sva({...})
-
-export type CheckboxVariants = RecipeVariantProps<typeof checkbox>
-//  => { size?: 'sm' | 'md', isChecked?: boolean }
-```
+Use `RecipeVariantProps<typeof checkbox>` in the recipe module, as shown above. The compound variant example exposes
+`size` and `isChecked`. Callers can select a size and pass a boolean for the checked state.
 
 ### Usage in JSX
 
-A slot recipe returns a record of classes rather than a single class, so each slot picks its own. The component from
-[Using the recipe](#using-the-recipe) takes its variants as props:
+Use the same checked state for the input and the recipe. Each part takes its class string directly.
 
 ```tsx
 import { checkbox, type CheckboxVariants } from './checkbox.recipe'
 
-const Checkbox = (props: CheckboxVariants) => {
-  const classes = checkbox(props)
-  // ...markup unchanged
+export function Checkbox({ size, isChecked }: CheckboxVariants & { isChecked: boolean }) {
+  const classes = checkbox({ size, isChecked })
+  return (
+    <label className={classes.root}>
+      <input type="checkbox" checked={isChecked} readOnly className={classes.control} />
+      <span className={classes.label}>Email notifications</span>
+    </label>
+  )
 }
 ```
 
@@ -176,7 +172,7 @@ A slot recipe call returns a record of class strings, one per slot:
 
 ```ts
 const classes = checkbox({ size: 'md' })
-// { root: '_a _b _c', control: '_d _e', label: '_f' }
+// classes.root, classes.control and classes.label are strings
 ```
 
 That record is the only thing a compound component's parts need. There is no `createStyleContext` — what it delivered
@@ -194,7 +190,7 @@ export const Checkbox = ({ size, children }: CheckboxVariants & { children: Reac
   const classes = checkbox({ size })
   return (
     <label className={classes.root}>
-      <div className={classes.control} />
+      <span className={classes.control} />
       <span className={classes.label}>{children}</span>
     </label>
   )
@@ -228,7 +224,7 @@ export const Checkbox = ({ size, children }: CheckboxVariants & { children: Reac
   )
 }
 
-Checkbox.Control = () => <div data-slot="control" className={useSlots().control} />
+Checkbox.Control = () => <span data-slot="control" className={useSlots().control} />
 Checkbox.Label = ({ children }: { children: ReactNode }) => (
   <span data-slot="label" className={useSlots().label}>
     {children}
@@ -264,7 +260,7 @@ Select slots from the call instead: `checkbox({ size }).control` compiles, while
 ## Config Slot Recipe
 
 Config slot recipes are declared in `theme.slotRecipes`, can be shared through presets, and get a generated typed module
-to import. Under Vite their selected slots use the same component classes and finite decision tables as inline `sva()`.
+to import. Under Vite their selected slots use the same component classes and compiled selections as inline `sva()`.
 
 The config slot recipe takes the following additional properties:
 
@@ -337,8 +333,8 @@ them.
 
 ### Using the recipe
 
-Import the recipe from the `<outdir>/recipes` entrypoint. A build ships CSS only for the variants your code selects; a
-selection made at runtime keeps every value of its variant.
+Import the recipe from the `<outdir>/recipes` entrypoint. A literal choice or a ternary between literals keeps the
+reachable values. An open choice like `checkbox({ size })` keeps every declared size.
 
 ```js
 import { css } from '../styled-system/css'
@@ -349,7 +345,7 @@ const Checkbox = () => {
   return (
     <label className={classes.root}>
       <input type="checkbox" className={css({ srOnly: true })} />
-      <div className={classes.control} />
+      <span className={classes.control} />
       <span className={classes.label}>Checkbox Label</span>
     </label>
   )
@@ -376,9 +372,9 @@ type CheckboxProps = CheckboxVariantProps & {
 
 ## One class that reaches its parts
 
-A slot recipe hands you one class per slot, which you bind to each element. Sometimes you want the opposite: a single
-class on the root that styles its children by selector, so there is nothing to bind. This pairs well with
-[ZagJs](https://zagjs.com/) and [Ark-UI](https://ark-ui.com/), which already mark their parts with `data-part`.
+A slot recipe gives each part its own class string. When a third-party component only accepts a class on the root, apply
+a regular recipe there and use selectors to reach its children. This pairs well with [ZagJs](https://zagjs.com/) and
+[Ark-UI](https://ark-ui.com/), which already mark their parts with `data-part`.
 
 That needs no separate API — it is a regular recipe whose keys are selectors:
 
@@ -389,7 +385,9 @@ export const checkboxRecipe = defineRecipe({
   className: 'checkbox',
   description: 'A checkbox style',
   base: {
-    '& [data-part="root"]': { display: 'flex', alignItems: 'center', gap: '2' },
+    display: 'flex',
+    alignItems: 'center',
+    gap: '2',
     '& [data-part="control"]': { borderWidth: '1px', borderRadius: 'sm' },
     '& [data-part="label"]': { marginStart: '2' },
   },

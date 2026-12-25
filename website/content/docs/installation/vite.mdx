@@ -334,9 +334,8 @@ original stylesheet and runtime. Atomic output can increase the size of HTML and
 Update the Bamboo packages together, run `bamboo codegen`, then rebuild shared libraries, the client and the server.
 Bamboo 2 compiles inline and configured recipes to component classes by default. No plugin option is required.
 
-Remove recipe results and slot classes from `cx()`. For example, change `cx(button(props), className)` to
-`[button(props), className].filter(Boolean).join(' ')`. Review any call that used argument order to make a recipe win.
-Move those overrides into the recipe as variants. See
+Remove recipe results and slot classes from `cx()`. Start with `className={button(props)}`. Move supported overrides
+into variants and layout concerns into the parent. Replacing `cx()` with a string join can change which style wins. See
 [recipe classes and overrides](/docs/concepts/merging-styles#recipe-classes-and-overrides).
 
 ### Components written out where they are used

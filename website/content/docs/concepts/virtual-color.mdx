@@ -22,62 +22,36 @@ customize.
 
 ## Using with recipes
 
-```js
-import { css, cva, cx } from '../styled-system/css'
+Expose the palettes your component supports as variants. Each tone sets `colorPalette` once, and the base styles use it
+for both color modes.
+
+```tsx
+import { cva } from '../styled-system/css'
 
 const button = cva({
   base: {
-    padding: 4,
-    // you can also specify a default colorPalette in the `base` recipe key
-    // colorPalette: 'blue',
-    // ^^^^^^^^^^^^^^^^^^^^
+    px: '4',
+    py: '2',
+    bg: { base: 'colorPalette.600', _dark: 'colorPalette.200' },
+    color: { base: 'white', _dark: 'gray.900' },
   },
   variants: {
-    variant: {
-      primary: { color: 'colorPalette.500' },
+    tone: {
+      info: { colorPalette: 'blue' },
+      success: { colorPalette: 'green' },
+      danger: { colorPalette: 'red' },
     },
   },
-  defaultVariants: { variant: 'primary' },
+  defaultVariants: { tone: 'info' },
 })
+
+export const Save = () => <button className={button({ tone: 'success' })}>Save</button>
 ```
 
 ## Using with different color modes
 
-Virtual colors also work under conditions, such as color modes.
-
-```js
-import { css, cva, cx } from '../styled-system/css'
-
-const someButton = cva({
-  base: { padding: 4 },
-  variants: {
-    variant: {
-      primary: {
-        bg: { base: 'colorPalette.500', _dark: 'colorPalette.200' },
-        color: { base: 'white', _dark: 'gray.900' },
-      },
-    },
-  },
-  defaultVariants: { variant: 'primary' },
-})
-
-export const App = () => {
-  return (
-    <>
-      <div className="light">
-        <button className={[css({ colorPalette: 'blue' }), someButton()].join(' ')}>Click me</button>
-        <button className={[css({ colorPalette: 'green' }), someButton()].join(' ')}>Click me</button>
-        <button className={[css({ colorPalette: 'red' }), someButton()].join(' ')}>Click me</button>
-      </div>
-      <div className="dark">
-        <button className={[css({ colorPalette: 'blue' }), someButton()].join(' ')}>Click me</button>
-        <button className={[css({ colorPalette: 'green' }), someButton()].join(' ')}>Click me</button>
-        <button className={[css({ colorPalette: 'red' }), someButton()].join(' ')}>Click me</button>
-      </div>
-    </>
-  )
-}
-```
+In the example above, `success` selects green. The background uses `green.600` by default and `green.200` when the
+`_dark` condition matches. Switching modes requires no change to the recipe call.
 
 ## Semantic Virtual Colors
 

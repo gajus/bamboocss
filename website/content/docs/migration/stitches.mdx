@@ -94,7 +94,8 @@ const Button = styled('button', {
 ```
 
 Bamboo has no `styled` factory. Base styles go under the `base` key of a recipe, which you define in one of two places.
-With Vite, both compile to the same shared atoms, so the choice is about organization and generated API, not CSS.
+Both forms compile to component classes in the `recipes` layer. Apply the result directly and expose variants for
+customization.
 
 - **Colocated** with the component, using the `cva` function.
 
@@ -108,10 +109,10 @@ const button = cva({
     borderRadius: '9999px',
   },
 })
-// => <button class="_ZeI045:bg-c_gainsboro _Cr_m0U:bdr_9999px">Button</button>
+export const Button = () => <button className={button()}>Button</button>
 ```
 
-`className` is optional extraction metadata: it does not name the atoms Vite emits.
+`className` is optional metadata. Bamboo generates the CSS class names.
 
 - **In the config**, by defining the recipe in `bamboo.config.ts`. Codegen exposes it as a named import, with its
   variant types.
@@ -126,7 +127,7 @@ const buttonStyle = defineRecipe({
     borderRadius: '9999px',
   },
   variants: {
-    // variant styles
+    variant: { primary: { backgroundColor: 'blue.700', color: 'white' } },
   },
 })
 
@@ -146,8 +147,6 @@ export default defineConfig({
 ```tsx
 import { buttonStyle } from '../styled-system/recipes'
 ;<button className={buttonStyle({ variant: 'primary' })}>Button</button>
-
-// => <button className="_ZeI045:bg-c_gainsboro _Cr_m0U:bdr_9999px …">Button</button>
 ```
 
 ## Responsive Styles

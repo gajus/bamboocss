@@ -107,15 +107,15 @@ css({ mixin: { base: 'body', md: ['lead', 'muted'] } })
 As in CSS, a declaration does not override an important one unless it is important too: where `card` writes
 `color: 'gray.700!'`, `css({ mixin: 'card', color: 'red.500' })` stays gray, and `red.500!` overrides it.
 
-Across styles, a later one overrides an earlier one, its mixin included: a recipe variant's mixin overrides the base, a
-compound variant's overrides the variants it matches, `css(a, b)` lets the mixin in `b` override `a`, and `cx()` keeps
-what an earlier mixin sets that a later one does not. A spread's properties are the style's own, so to apply a mixin
-over a shared style, pass the two separately: `css(shared, { mixin: 'card' })`, not `css({ ...shared, mixin: 'card' })`.
-`global.css` and a recipe's own classes apply a mixin the same way.
+Mixins expand where you use them. In a recipe, the declarations belong to the base, variant or compound that includes
+the mixin. Apply the recipe directly.
 
-Wherever it is applied, alone too, a mixin compiles to the same classes as its declarations written out, so they rank
-against every other class on the element as those declarations would: under a selector by its specificity, under a
-condition as the condition ranks, and a longhand among them outranks a shorthand another class sets:
+For utilities, `css(a, b)` lets the mixin in `b` override `a`. To apply a mixin over a shared style, pass the two
+separately as `css(shared, { mixin: 'card' })`. Spreading `shared` inside the same object gives its explicit properties
+priority over the mixin.
+
+Utilities created with mixins follow the same cascade rules as other utilities. `cx()` keeps the last utility for each
+property and condition. At the same condition, a longhand outranks a shorthand.
 
 ```jsx
 // small: { value: { fontSize: '14px' } }

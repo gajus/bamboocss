@@ -1,19 +1,14 @@
-# Require a `className` on a recipe, so its class names do not depend on what the build could read (`@bamboocss/require-recipe-class-name`)
+# Require explicit `className` metadata on recipes (`@bamboocss/require-recipe-class-name`)
 
 ⚠️ This rule _warns_ in the following configs: 🌐 `all`, ✅ `recommended`.
 
 <!-- end auto-generated rule header -->
 
-Reports a `cva` or `sva` whose config does not set `className` to a non-empty string literal. Without one, the build
-identifies the recipe by a hash of its config:
+This rule asks for a non-empty string literal in the `className` field of `cva()` and `sva()` configurations. The
+recommended preset checks configurations that use expressions such as object spreads.
 
-```jsx
-const button = cva({ base: { padding: '4' } })
-// identified as 'cva_a1b2c3'
-```
-
-The name is metadata. The compiler names each component class by its declaration block and position in the recipe.
-Naming a recipe leaves those classes unchanged. See
+The name identifies the recipe during extraction. Bamboo generates component classes from the declaration block and its
+position. Naming a recipe leaves those classes unchanged. See
 [Naming the recipe](https://bamboocss.com/docs/concepts/recipes#naming-the-recipe).
 
 ## How to fix it
@@ -44,10 +39,6 @@ const button = cva({
 
 ## When not to use it
 
-A declaration the build cannot read in a recipe's config is lost on its own, and the build warns about it, as
-[`no-unresolved-styles`](./no-unresolved-styles.md) does in the editor. Neither reports it for a recipe with a
-`className`, so naming a recipe the build cannot fully read hides the loss rather than avoiding it. Turn the rule off if
-you would rather keep those warnings.
-
-A name has to be unique across the project: two recipes declaring one with different styles fail the build, and so does
-one named after a config recipe.
+Turn off this rule if your project does not require explicit recipe names. Giving a recipe a name cannot make a dynamic
+style value compilable. Use [`no-unresolved-styles`](./no-unresolved-styles.md) to check for values the extractor cannot
+read.

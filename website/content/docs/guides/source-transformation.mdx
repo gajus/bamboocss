@@ -115,7 +115,7 @@ export const badge = cva({ ... })
 
 badge({ tone }) // compiles — a call, rewritten to a lookup
 export const alias = badge //   runtime-binding — the value itself is read
-badge.raw({ tone: 'loud' }) //  runtime-binding — returns a style object, not a class
+badge.raw({ tone: 'loud' }) // unsupported member on an inline recipe
 ```
 
 Exporting is fine, and so is calling the recipe from another module — that call compiles like any other. The diagnostic

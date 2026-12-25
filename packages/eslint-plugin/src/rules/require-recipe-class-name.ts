@@ -8,15 +8,9 @@ export const RULE_NAME = 'require-recipe-class-name'
 
 const RECIPE_CALLS = new Set(['cva', 'sva'])
 
-/**
- * A property whose value the build reads as written, so the config it hashes is the config
- * the browser holds.
- *
- * Deliberately narrow. A spread, a computed key, a call — anything the extractor might not
- * resolve — makes the config's *content* uncertain, and the content is what the name is
- * derived from. A keyframes name is the one call it reads: the build evaluates `keyframes()` and
- * writes the name in its place, whether called there or bound to a name in this file.
- */
+// In dynamic-only mode, allow plain literals and recognized keyframes references.
+// A spread, computed property or other expression requires an explicit recipe name.
+
 const isStatic = (node: TSESTree.Node, context: RuleContext<any, any>): boolean => {
   switch (node.type) {
     case 'Literal':
@@ -84,14 +78,11 @@ const rule = createRule({
   defaultOptions: [{ mode: 'always' }],
   meta: {
     docs: {
-      description: 'Require a `className` on a recipe, so its class names do not depend on what the build could read.',
+      description: 'Require explicit `className` metadata on recipes.',
     },
     messages: {
-      requireRecipeClassName: [
-        'This recipe has no `className`, so its classes are named by hashing its config.',
-        'The build hashes the config it could read and the browser hashes the one it holds, so anything the build cannot resolve — a spread of a call, a value it cannot evaluate — gives the two different names and the element renders with no styles at all.',
-        "Add `className: 'name'` to fix the name, and get readable classes with it.",
-      ].join(' '),
+      requireRecipeClassName:
+        "Give this recipe a name with a non-empty string literal such as `className: 'button'`. This identifies the recipe during extraction and leaves generated CSS class names unchanged.",
     },
     schema: [
       {
@@ -99,7 +90,7 @@ const rule = createRule({
         properties: {
           mode: {
             description:
-              '`always` requires a name on every recipe. `dynamic-only` requires one only where the config is not a plain static literal, which is where the failure is possible.',
+              '`always` requires a name on every recipe. `dynamic-only` requires one only where the config is not a plain static literal.',
             enum: ['always', 'dynamic-only'],
             type: 'string',
           },

@@ -125,16 +125,15 @@ pnpm bamboo codegen
 
 ## `cx` merges at runtime
 
-Panda's `cx` joins class strings; Bamboo's merges them. Each utility class carries the property and conditions it sets,
-and `cx` keeps the last class for each, so a `className` passed in overrides the component's own for the same property
-under the same conditions. A class Bamboo did not generate is kept as written. When the compiler can see the arguments,
-it composes their declarations in argument order before allocating atoms, so overridden declarations do not ship. See
-[Merging styles](/docs/concepts/merging-styles).
+Bamboo's `cx` merges utilities from `css()` and patterns. Recipe and slot results are rejected. Each utility class
+carries the property and conditions it sets, and `cx` keeps the last class for each, so a `className` passed in
+overrides the component's own for the same property under the same conditions. A class Bamboo did not generate is kept
+as written. When the compiler can see the arguments, it composes their declarations in argument order before allocating
+atoms, so overridden declarations do not ship. See [Merging styles](/docs/concepts/merging-styles).
 
 ## Vite compiles slot selections directly
 
-Panda's slot recipe output carries recipe- and variant-specific classes. Bamboo resolves the selection first and returns
-one shared atom string per slot:
+A Bamboo slot recipe returns one class string per slot. Make one selection and apply each string directly.
 
 ```tsx
 const classes = checkbox({ size })
@@ -145,15 +144,16 @@ return (
 )
 ```
 
-A static selection becomes a literal object, and a finite runtime selection a lookup of complete slot objects. Recipe
-names, slot names, `scopeRoots` and DOM shape do not enter the selectors, so portals need no CSS scoping. Generated atom
-names are opaque: if application CSS or tests need a slot selector, add a stable `data-slot` attribute.
+Static selections can become literal slot objects. For dynamic selections, Bamboo chooses among precompiled classes.
+Slots work across portals without `@scope`. Use a stable `data-slot` attribute if tests or external CSS need to identify
+a part.
 
 ## Vite compiles recipes to component classes
 
-Bamboo creates one class per nonempty base, selected variant and matching compound for each slot. Apply recipe results
-directly. To support an external class, join the strings explicitly. Normal utility declarations override normal recipe
-declarations through the cascade. `cx()` rejects recipe classes.
+Bamboo groups the declarations for each nonempty base, variant value and compound into a class per slot. Expose size,
+tone and other supported choices as variants. Keep spacing between components on the parent. Avoid replacing a `cx()`
+call with a manual class join. See
+[Recipe classes and overrides](/docs/concepts/merging-styles#recipe-classes-and-overrides).
 
 ## Things that are easy to miss
 
@@ -163,14 +163,12 @@ declarations through the cascade. `cx()` rejects recipe classes.
   recipe component becomes an ordinary component that calls the recipe:
 
   ```tsx
-  // panda
-  const Button = styled('button', buttonRecipe)
-  <Button size="sm" />
+  // Replace Panda's styled('button', buttonRecipe) with a component.
+  type ButtonProps = ButtonRecipeVariantProps & Omit<React.ComponentPropsWithoutRef<'button'>, 'className' | 'style'>
 
-  // bamboo
   const Button = (props: ButtonProps) => {
     const [variantProps, rest] = buttonRecipe.splitVariantProps(props)
-    return <button {...rest} className={[buttonRecipe(variantProps), props.className].filter(Boolean).join(' ')} />
+    return <button {...rest} className={buttonRecipe(variantProps)} />
   }
   ```
 
@@ -223,8 +221,8 @@ declarations through the cascade. `cx()` rejects recipe classes.
 
 None of these are needed to get a migrated project building:
 
-- [Source compilation](/docs/guides/source-transformation) – `@bamboocss/vite` resolves every style API into shared
-  atoms or a finite recipe table, and rejects open runtime styling.
+- [Source compilation](/docs/guides/source-transformation) – `@bamboocss/vite` emits atomic utilities and grouped recipe
+  classes. Open runtime style values fail the build.
 - [`prune.tokens`](/docs/references/config#prunetokens) – drops token CSS variables nothing can reach, usually the
   largest saving in render-blocking CSS. On by default.
 - [`preflight.prune`](/docs/references/config#preflightprune) – drops the parts of the reset that style elements your

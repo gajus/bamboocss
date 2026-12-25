@@ -5,8 +5,8 @@ description: Frequently asked questions and how to resolve common issues
 
 ## How does Bamboo manage style conflicts ?
 
-When a shorthand and a longhand set the same part of a style at equal specificity and condition, the longhand wins. For
-example, this gives `padding-top: 20px` and `10px` on the other sides:
+For atomic utilities, when a shorthand and a longhand set the same part of a style at equal specificity and condition,
+the longhand wins. For example, this gives `padding-top: 20px` and `10px` on the other sides:
 
 ```jsx
 import { css } from '../styled-system/css'
@@ -45,21 +45,15 @@ value for the same property wins.
 
 ## Why didn't my `className` override the component's styles?
 
-`cx(componentStyles, props.className)` keeps the last class per property and conditions, so a Bamboo class passed in
-replaces the component's class for the same property under the same conditions. What it leaves to the
-[cascade and utility sublayers](/docs/concepts/cascade-layers):
+For a recipe component, check its variants first. The component should apply `button({ size })` or a slot like
+`classes.root` directly. Add a supported variant to change its appearance. Keep layout between components on the parent.
+Bamboo rejects recipe classes in `cx()`, and manually joining class strings gives no last-argument guarantee. See
+[Recipe classes and overrides](/docs/concepts/merging-styles#recipe-classes-and-overrides).
 
-- a class for another property that overlaps, such as `paddingTop` against the component's `padding`. A longhand beats
-  its shorthand whatever the order, so override the property the component set.
-- the same property under other conditions: the component's `md` width still applies at `md` over a base width passed
-  in. Pass the override under the same condition.
-- a class Bamboo did not name, such as a hand-written one, which `cx` keeps as written.
-
-Use a declared recipe variant for finite component choices. When both style objects are known at build time,
-`css(base, override)` merges their properties and `cx(css(base), css(override))` composes them, so the losing
-declarations are never allocated. Recipe classes belong in `recipes`. Apply them directly and use
-[utility overrides](/docs/concepts/merging-styles#recipe-classes-and-overrides) for external styles. An arbitrary
-runtime style-object prop cannot be compiled, so changing `className` to an open `css` prop does not solve that case.
+For a component that accepts **utilities**, `cx(css(base), className)` keeps the last utility for the same property and
+conditions. A base width leaves an `md` width intact. A longhand such as `paddingTop` takes priority over `padding`
+under the same conditions. External classes pass through unchanged and follow the
+[CSS cascade](/docs/concepts/cascade-layers).
 
 ---
 
@@ -190,7 +184,8 @@ Use `xxx.splitVariantProps`, which both config and inline recipes have. For a re
 import type { ComponentPropsWithoutRef } from 'react'
 import { button, type ButtonVariantProps } from '../styled-system/recipes'
 
-type ButtonProps = ButtonVariantProps & Omit<ComponentPropsWithoutRef<'button'>, keyof ButtonVariantProps | 'className'>
+type ButtonProps = ButtonVariantProps &
+  Omit<ComponentPropsWithoutRef<'button'>, keyof ButtonVariantProps | 'className' | 'style'>
 
 export function Button(props: ButtonProps) {
   const [variantProps, buttonProps] = button.splitVariantProps(props)

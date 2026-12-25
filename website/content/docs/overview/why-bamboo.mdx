@@ -5,9 +5,8 @@ description: Why choose Bamboo over other CSS-in-JS libraries?
 
 ## Styles that resolve before they ship
 
-Bamboo is a build-time CSS-in-JS engine. You write style objects; the Vite compiler resolves them into globally shared
-atoms and replaces every style-producing call with a literal or finite lookup. Open runtime styling is rejected. Nothing
-generates styles in the browser or injects them into the `<head>`.
+Bamboo compiles style objects into shared atomic utilities and component classes. Vite extracts the CSS at build time.
+Your app selects from those classes without generating styles in the browser.
 
 Three things follow from that.
 
@@ -24,12 +23,10 @@ export const title = css({ fontSize: 'lg', fontWeight: 'bold' })
 export const title = '_Ocpc8R:fs_lg _0vvNua:fw_bold'
 ```
 
-A style that varies uses a declared, finite recipe axis: Bamboo precompiles every reachable state and leaves a small
-decision table behind. An open value such as `css({ color: tone })` is rejected because no finite stylesheet can back
-every value it might produce.
-
-The compiler removes recipe configurations from the production bundle. Utility atoms share individual declarations, and
-recipe classes group declarations that apply together.
+A recipe declares the choices a component supports. Bamboo compiles its base, variants and compounds into classes and
+removes the recipe definition. A dynamic selection can use a conditional or a small lookup to choose those classes. An
+open value such as `css({ color: tone })` with an arbitrary runtime string fails compilation because the compiler cannot
+enumerate its values.
 
 ### A green build means a complete stylesheet
 
@@ -73,8 +70,8 @@ reachable statically or say so.
 
 ### Styling engine
 
-Bamboo integrates through [Vite](/docs/installation/vite). Its compiler turns analyzable style calls into shared atomic
-CSS during the build, and fails when a class-producing call would survive to runtime.
+Bamboo integrates through [Vite](/docs/installation/vite). Patterns and `css()` share atomic utilities. Recipes group
+declarations that apply together in the `recipes` layer.
 
 ```jsx
 import { css } from '../styled-system/css'

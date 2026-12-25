@@ -314,15 +314,8 @@ function nestSelector(part: string, notProseClass?: string): string {
   return /^[>+~]/.test(part) ? `& ${part}${notProse}` : `& :where(${part})${notProse}`
 }
 
-/**
- * The element styles nested under the root, each element under a key of its own.
- *
- * Panda writes elements styled alike under one key, `& h1, & h2, & h3, & h4`. An override of one of
- * them, `cx(prose(), css({ '& h2': { color } }))`, is then no key the recipe has: rather than
- * replacing the recipe's color for `h2`, it was ranked against it by the order the two were first
- * compiled in. Under keys of their own, `cx` merges the override over the recipe's, as it does any
- * key both write. An element in several groups takes each group's styles, in the order written.
- */
+// Keep one key per selector so theme extensions can target a single element.
+// An element in several groups takes each group's styles in declaration order.
 export function assembleStyles(parts: ProseStyleParts, notProseClass?: string): SystemStyleObject {
   const nested: Record<string, SystemStyleObject> = {}
 

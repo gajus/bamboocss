@@ -113,7 +113,7 @@ const panel = css({ width: 'var(--panel-width)', md: { width: '100%' } })
 | Reason               | What to change                                                                                       |
 | -------------------- | ---------------------------------------------------------------------------------------------------- |
 | `dynamic`            | A value, spread, key, choice or helper the compiler will not guess. The line names it and where.     |
-| `recipe-composition` | A recipe or slot passed to `cx()`. Apply it directly or join an external class explicitly.           |
+| `recipe-composition` | A recipe or slot passed to `cx()`. Apply it directly and expose a variant.                           |
 | `recipe-call`        | A recipe selection it cannot enumerate: a spread, a computed key, a responsive object.               |
 | `raw-call`           | A `.raw()` call. Write a style object as a plain object; call a pattern or recipe for its class.     |
 | `runtime-binding`    | A Bamboo import read rather than called, usually an erased recipe aliased, passed on or re-exported. |
@@ -159,17 +159,17 @@ Not failures: `not-imported` (a local function with the same name), `overlapping
 - An array is not a responsive value. `fontSize: ['sm', 'lg']` throws.
 - A nested selector needs `&`: `'& svg'`, `'&:has(svg)'`, `'&[data-state=open]'`. Without it the key is
   `unknown-condition` and the build fails.
-- Style the element you are on. `'& p'` is more specific than a class on the `<p>`, so it wins over that class with
-  nothing to report.
+- Style the element you are on. Within one layer, `'& p'` is more specific than a class on the `<p>`, so it wins over
+  that class with nothing to report.
 
 ## Composition
 
 - `css(a, b)` merges style objects, and the later value wins per property.
 - `cx()` merges utilities by property and condition. The last matching utility wins. A later base padding leaves an
   earlier `md` padding intact. External classes pass through unchanged.
-- Never pass a recipe result or slot to `cx()`. Apply it directly to `className`. If you forward an external class, join
-  it with a space. Normal utilities override normal recipes regardless of string order. Prefer a variant for choices the
-  component controls.
+- Apply recipe results and slots directly to `className`. Never pass them to `cx()`. Avoid manual joins. Expose
+  design-system choices through variants and let the parent control spacing between components.
+
 - At the same condition a longhand beats its shorthand, whatever the order: `css({ paddingTop: '2' }, { padding: '4' })`
   keeps the top at `2`. Override the property that was set.
 - A recipe component splits its variant props off and passes the rest through:
@@ -184,16 +184,16 @@ const button = cva({
   defaultVariants: { size: 'md' },
 })
 
-type ButtonProps = RecipeVariantProps<typeof button> & ComponentProps<'button'>
+type ButtonProps = RecipeVariantProps<typeof button> & Omit<ComponentProps<'button'>, 'className' | 'style'>
 
 export const Button = (props: ButtonProps) => {
   const [variantProps, rest] = button.splitVariantProps(props)
-  return <button {...rest} className={[button(variantProps), props.className].filter(Boolean).join(' ')} />
+  return <button {...rest} className={button(variantProps)} />
 }
 ```
 
-- A slot recipe returns a class per slot: `const classes = card({ size })`, then `classes.root`. `card.root` reads the
-  erased binding and fails. A compound component passes the `classes` record through an ordinary context.
+- A slot recipe returns a class string per slot: `const classes = card({ size })`, then `classes.root`. `card.root`
+  reads the erased binding and fails. A compound component passes the `classes` record through an ordinary context.
 
 ## Don't
 

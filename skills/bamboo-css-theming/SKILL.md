@@ -173,19 +173,14 @@ export default defineConfig({
 
 ## When a style becomes a recipe
 
-Climb one rung at a time, and only when the test passes.
+- Use `css()` or a pattern for one-off styles and parent layout.
+- Use `cva()` for a component with a styling API. Expose supported choices as variants.
+- Use `sva()` when multiple parts share a selection. Apply each slot’s class string directly.
+- To share recipes through configuration or presets, use `defineRecipe` under `theme.extend.recipes` or
+  `defineSlotRecipe` under `theme.extend.slotRecipes`. Codegen exposes them through `<outdir>/recipes`.
 
-1. **`css({ … })` at the call site.** Where everything starts.
-2. **`cva` in the component file**, once the same style object appears in three places or the element has variants.
-3. **A config recipe**, once consumers outside the file need the variants, or the styles belong to the design system:
-   `defineRecipe` from `@bamboocss/dev`, registered under `theme.extend.recipes`, imported from `<outdir>/recipes` with
-   a generated props type (`ButtonVariantProps` for `button`), and shareable through a preset.
-4. **A slot recipe**, once the component renders several parts that each need styles: `sva` in the file, or
-   `defineSlotRecipe` under `theme.extend.slotRecipes`.
-
-Inline and config recipes emit component classes in the `recipes` layer, and both accept a finite selection made at
-runtime. Choose by where the recipe has to live, not by what it emits. A config recipe for a style one file uses is
-indirection with a typing cost.
+Inline and configured recipes emit component classes in the `recipes` layer. Both allow a finite choice at runtime.
+Avoid manual class joins and keep recipe results out of `cx()`.
 
 ### Slot recipes
 
@@ -218,11 +213,11 @@ export const card = sva({
 ## Designing the variant API
 
 - Name axes by intent: `tone`, `size`, `density`. Not `isBlue`.
-- Give every axis a `defaultVariants` entry. A call that passes nothing otherwise gets `base` alone.
+- Use `defaultVariants` when an omitted choice should select a value. An axis without a default can be inactive.
 - Boolean variants are `true` and `false` keys. Keep them for things that are really binary.
 - Each axis selects a class independently. Base styles come first, then axes in declaration order, then matching
   compounds in array order. A slot recipe does this per slot. Keep recipe and slot results out of `cx()`.
-- Compound variants are resolved into each leaf they match. If most cells of the matrix need one, the axes are wrong.
+- A matching compound adds its own class for each styled slot. Use it for interactions between axes.
 - A selection cannot be responsive. Put the condition in the variant's styles:
   `size: { sm: { fontSize: { base: 'sm', md: 'md' } } }`.
 - One recipe for several palettes: `colorPalette: 'blue'` on the element or a variant, with `bg: 'colorPalette.600'` in

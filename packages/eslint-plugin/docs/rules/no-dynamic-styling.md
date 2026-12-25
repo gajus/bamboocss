@@ -16,9 +16,9 @@ its first choice is written: make some of the choices variants of a recipe. A ch
 a spread of a choice is reported, and so is one in a call spreading its arguments. A pattern, a recipe's declaration and
 `css.raw()` compile no choice.
 
-A recipe's call is not reported: it selects variants, and selects them at run time as readily as written out, from a
-table of every combination the compiler writes. A variant named by a computed key is reported, since the build cannot
-compile it.
+Recipe calls can select declared variants at runtime. The compiler can narrow a choice to the values it can reach and
+look up each axis independently. The rule reports a computed variant key because the compiler must know which axis the
+value selects.
 
 ## Examples
 

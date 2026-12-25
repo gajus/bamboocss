@@ -343,13 +343,11 @@ The same rule applies to slots. Use `className={card({ size }).root}`.
 
 ### Classname concatenation
 
-Bamboo provides a `cx` function for combining class names, and the later argument wins wherever two set the same
-property under the same conditions:
+Use `cx()` when combining utility classes from `css()` or patterns. The last utility wins for the same property and
+conditions. Bamboo merges known utilities at build time. If a component accepts an unknown class string, `cx()` can
+finish the merge at runtime. External classes pass through unchanged.
 
-- when every Bamboo argument is analyzable, the compiler merges them at build time;
-- when an arbitrary runtime class is present — usually a `className` a component forwards — the other arguments are
-  still merged at build time, and `cx` merges the runtime class with them at runtime. A `className` passed in overrides
-  what the component set itself, however many components forward it, in development and production alike.
+This example accepts utility classes. For a recipe component, expose variants and apply the recipe directly.
 
 ```jsx
 import { css, cx } from '../styled-system/css'

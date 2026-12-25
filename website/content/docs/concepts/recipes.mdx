@@ -3,8 +3,8 @@ title: Recipes
 description: Create multi-variant styles with a type-safe selection API.
 ---
 
-Recipes create multi-variant styles with a type-safe selection API. With the Vite integration, both the recipe
-definition and its selections are compiled; the recipe object and styling runtime do not ship.
+A recipe gives a component a typed set of styling choices. Vite compiles the styles and removes the recipe definition. A
+dynamic choice can keep a small lookup in JavaScript.
 
 A recipe consists of four properties:
 
@@ -24,24 +24,27 @@ comparison table.
 Inline recipes are colocated with the component rather than declared in your config. Define one with the `cva` function,
 which takes an object as its argument and was inspired by [Class Variance Authority](https://cva.style/).
 
-Bamboo compiles inline and configured recipes to component classes in the `recipes` layer. Use `css()` for atomic
-utilities and `cx()` to merge those utilities. Applying a recipe directly keeps its styling contract explicit.
+Use a recipe as the styling API of a design-system component. Put its shared appearance in `base`, expose supported
+choices as variants, and use compound variants for combinations. The parent can handle layout with a stack or grid.
+
+Apply the result directly to `className`. Avoid joining a second class to change the recipe. Bamboo rejects recipe
+results in `cx()`, and a manual join leaves competing declarations to the browser cascade.
 
 > **Note:** `cva` is not the same as [Class Variance Authority](https://cva.style/). Bamboo's `cva` creates inline
 > recipes connected to your design tokens and utilities.
 
 ### Defining the recipe
 
-```jsx
+```ts filename="button.ts"
 import { cva } from '../styled-system/css'
 
-const button = cva({
+export const button = cva({
   base: {
     display: 'flex',
   },
   variants: {
     visual: {
-      solid: { bg: 'red.200', color: 'white' },
+      solid: { bg: 'red.700', color: 'white' },
       outline: { borderWidth: '1px', borderColor: 'red.200' },
     },
     size: {
@@ -73,7 +76,7 @@ descriptive names to show the generated groups. Bamboo gives them compact names 
     display: flex;
   }
   .solid {
-    background: var(--colors-red-200);
+    background: var(--colors-red-700);
     color: var(--colors-white);
   }
   .lg {
@@ -116,7 +119,7 @@ const button = cva({
   },
   variants: {
     visual: {
-      solid: { bg: 'red.200', color: 'white' },
+      solid: { bg: 'red.700', color: 'white' },
       outline: { borderWidth: '1px', borderColor: 'red.200' },
     },
     size: {
@@ -139,7 +142,7 @@ an array of objects, each a set of conditions that must be met for its styles to
 ```js
 import { cva } from '../styled-system/css'
 
-const button = cva({
+export const button = cva({
   base: {
     padding: '8px 16px',
     borderRadius: '4px',
@@ -257,48 +260,45 @@ export type ButtonVariants = RecipeVariantProps<typeof buttonStyle>
 
 ### Usage in JSX
 
-Bamboo generates no components, so a recipe component is one you write. `splitVariantProps` separates the recipe's own
-variants from everything else, so the rest can pass through to the element.
+A button can expose size and tone while keeping control of its appearance. This React component omits `className` and
+`style` from its public props. That restriction is a design-system choice you make in the component.
 
 ```tsx
+import type { ComponentPropsWithoutRef } from 'react'
 import { cva, type RecipeVariantProps } from '../styled-system/css'
 
 const buttonStyle = cva({
-  base: {
-    color: 'red',
-    textAlign: 'center',
-  },
+  base: { display: 'inline-flex', alignItems: 'center', borderRadius: 'md' },
   variants: {
-    size: {
-      small: {
-        fontSize: '1rem',
-      },
-      large: {
-        fontSize: '2rem',
-      },
+    size: { small: { px: '3', py: '1' }, large: { px: '5', py: '2' } },
+    tone: {
+      primary: { bg: 'blue.600', color: 'white' },
+      quiet: { bg: 'transparent', color: 'blue.700' },
     },
   },
+  defaultVariants: { size: 'small', tone: 'primary' },
 })
 
-type ButtonProps = RecipeVariantProps<typeof buttonStyle> & React.ComponentProps<'button'>
+type ButtonProps = RecipeVariantProps<typeof buttonStyle> &
+  Omit<ComponentPropsWithoutRef<'button'>, 'className' | 'style'>
 
-export const Button = (props: ButtonProps) => {
+export function Button(props: ButtonProps) {
   const [variantProps, rest] = buttonStyle.splitVariantProps(props)
-  return <button {...rest} className={[buttonStyle(variantProps), props.className].filter(Boolean).join(' ')} />
+  return <button type="button" {...rest} className={buttonStyle(variantProps)} />
 }
 ```
 
-Then use the component in JSX:
+`splitVariantProps` keeps `size` and `tone` off the DOM element. Native props such as `disabled` and `onClick` pass
+through. Callers choose a supported appearance by name.
 
 ```jsx
-<Button size="large">Click me</Button>
+<Button size="large" tone="quiet">
+  Cancel
+</Button>
 ```
 
-The example explicitly accepts an external class. The browser cascade determines the result. Normal utilities override
-normal recipe declarations because `utilities` comes after `recipes`. Class-string order has no effect. To keep control
-of a component's appearance, expose variants and apply only `buttonStyle(variantProps)`.
-
-Passing a recipe result to `cx()` is an error. See [merging styles](/docs/concepts/merging-styles).
+If callers need a different appearance, add a variant. For a component that intentionally accepts external styles, see
+[recipe classes and overrides](/docs/concepts/merging-styles#recipe-classes-and-overrides).
 
 ## Config Recipe
 
@@ -439,14 +439,11 @@ type ButtonProps = ButtonVariantProps & {
   children: React.ReactNode
 }
 
-const Button = (props: ButtonProps) => {
-  const { children, size } = props
-  return (
-    <button {...props} className={button({ size })}>
-      {children}
-    </button>
-  )
-}
+const Button = ({ children, size }: ButtonProps) => (
+  <button type="button" className={button({ size })}>
+    {children}
+  </button>
+)
 
 const App = () => {
   return (
@@ -470,7 +467,7 @@ export default defineConfig({
     extend: {
       recipes: {
         button: {
-          className: 'something-else', // 👈 override the className
+          className: 'something-else', // optional metadata, independent of the generated CSS class
           base: {
             color: 'red', // 👈 replace some part of the recipe
             fontSize: '1.5rem', // or add new styles
@@ -543,14 +540,15 @@ export const Demo = {
 
 ## Best Practices
 
-- Use CSS variables in the base styles as much as possible, so the component is easier to theme with JS
-- Don't mix styles by writing complex selectors. Separate concerns and group them in logical variants
-- Use the `compoundVariants` property to create more complex sets of styles
+- Put shared styles in `base` and expose supported choices as variants.
+- Use `compoundVariants` for styles that depend on a combination of choices.
+- Apply the result directly. Avoid merging or concatenating classes to customize the component.
+- Let the parent control layout between components. Use tokens for shared theme values.
 
 ## Static CSS
 
-Bamboo can generate `static CSS` for your recipes: for a recipe your code doesn't use, or for dynamic styling that
-Bamboo can't keep track of. Learn more about [static CSS](/docs/guides/static#generating-recipes).
+Use [static CSS](/docs/guides/static#generating-recipes) to request rules for a configured recipe even when there is no
+matching call in your source. This does not make arbitrary runtime style objects compilable.
 
 ## Should I use an inline or config recipe?
 
@@ -583,7 +581,7 @@ export const badge = cva({ ... })
 
 badge({ tone }) //         compiles — a call, rewritten to the classes it selects
 export const alias = badge //  runtime-binding — the value is read, not called
-badge.raw({ tone: 'loud' }) //  runtime-binding — returns a style object, not a class
+badge.raw({ tone: 'loud' }) // unsupported member on an inline recipe
 ```
 
 The diagnostic names the file and line of the read that has to change. A module that only calls the recipe reports

@@ -6,10 +6,10 @@ const seoConfig = {
   metadataBase: new URL(publicUrl),
   title: {
     template: '%s - Bamboo CSS',
-    default: 'Bamboo CSS - Build-time, type-safe, zero-runtime CSS-in-JS',
+    default: 'Bamboo CSS - Type-safe CSS-in-JS compiled at build time',
   },
   description:
-    'Build-time, type-safe, zero-runtime CSS-in-JS. Prune unused tokens, tree-shake the runtime, and fold static styles into plain class strings.',
+    'Type-safe CSS-in-JS compiled by Vite. Build components with variants, share atomic utilities and load CSS by route.',
   themeColor: '#F6E458',
   openGraph: {
     url: publicUrl,

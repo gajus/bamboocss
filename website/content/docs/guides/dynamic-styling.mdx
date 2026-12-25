@@ -18,8 +18,8 @@ Choose the representation from the shape of the value:
 
 ## Finite choices
 
-Declare the possible values as recipe variants. Bamboo compiles every leaf and replaces the runtime choice with a small
-lookup:
+Declare the possible values as recipe variants. Bamboo compiles the reachable styles ahead of time. Here the component
+chooses between two precompiled tones.
 
 ```tsx
 const badge = cva({
@@ -124,8 +124,10 @@ const text = cva({
 
 ## Composing with an opaque class
 
-For recipes, apply the result directly or join it to an external class with a space. See
+For recipes, pass the result directly to the element. Expose supported overrides through variants. See
 [recipe classes and overrides](/docs/concepts/merging-styles#recipe-classes-and-overrides).
+
+The example below is a utility-based wrapper that deliberately accepts external styles.
 
 A forwarded `className` prop has no declarations the compiler can see. `cx()` is the one call allowed to degrade instead
 of reject:

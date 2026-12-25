@@ -1,27 +1,41 @@
 <p align="center">
-  Bamboo is build-time, Rust/Oxc, type-safe, zero-runtime CSS-in-JS, with per-route CSS
+  Type-safe CSS-in-JS compiled at build time with Rust, Oxc and Vite. Supports per-route CSS.
 </p>
 
 ## Why Bamboo?
 
-Because it's [very fast](https://jantimon.github.io/css-in-js-bench/).
-
-Bamboo [compiles](https://bamboocss.com/docs/guides/source-transformation) styles at build time. `css()` and patterns
-produce atomic utilities. `cva()` and `sva()` group declarations into component classes.
+Bamboo compiles styles into CSS at build time. Use `css()` and patterns for layout and one-off styles. Use `cva()` for a
+reusable component and `sva()` for one with several parts. Variants define the choices your design system supports.
 
 ```tsx
-// you write
-<div className={css({ fontSize: 'lg', fontWeight: 'bold' })}>Title</div>
-const title = cva({ variants: { weight: { bold: { fontWeight: 'bold' }, normal: { fontWeight: 'normal' } } } })
-<div className={title({ weight: active ? 'bold' : 'normal' })}>Title</div>
+import { css, cva } from '../styled-system/css'
 
-// compiled output, with illustrative class names
-<div className="_Ocpc8R:fs_lg _0vvNua:fw_bold">Title</div>
-<div className={active ? '_r-1-1ypdvze0rla' : '_r-1-1isyenv0n59'}>Title</div>
+const button = cva({
+  base: { borderRadius: 'md', px: '4', py: '2' },
+  variants: {
+    tone: {
+      neutral: { bg: 'gray.100' },
+      primary: { bg: 'blue.700', color: 'white' },
+    },
+  },
+  defaultVariants: { tone: 'neutral' },
+})
+
+export function Actions() {
+  return (
+    <div className={css({ display: 'flex', gap: '2' })}>
+      <button className={button()}>Cancel</button>
+      <button className={button({ tone: 'primary' })}>Save</button>
+    </div>
+  )
+}
 ```
 
-The Vite compiler rejects style calls it cannot analyze. Dynamic `cx()` merges utility classes at runtime. The last
-utility for each property and condition wins. Pass recipe results directly to `className`. See
+The parent sets the spacing between buttons. The recipe controls their appearance. Apply each recipe or slot directly to
+`className`. Use variants for customization and reserve `cx()` for merging atomic utilities.
+
+[Vite](https://bamboocss.com/docs/guides/source-transformation) emits shared atomic utilities and grouped component
+classes. The browser can select precompiled classes and merge utilities without generating CSS. See
 [recipe classes and overrides](https://bamboocss.com/docs/concepts/merging-styles#recipe-classes-and-overrides) for the
 Bamboo 2 migration.
 

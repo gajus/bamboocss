@@ -18,7 +18,8 @@ css({ color: 'blue.300' }) // => "_Btm_AK:c_blue.300"
 The [Vite compiler](/docs/guides/source-transformation) resolves that call into a compact shared atom. A call it cannot
 represent statically or as a finite recipe choice is a build error; there is no styling-runtime fallback.
 
-The same applies to `patterns` and `recipes`, which use the `css` function under the hood.
+Patterns share atomic utilities with `css()`. Recipes group related declarations in component classes. Apply a recipe or
+slot directly and use its variants to select the desired appearance.
 
 The folder holds the generated authoring entrypoints:
 

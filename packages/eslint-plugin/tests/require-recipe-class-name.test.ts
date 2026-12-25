@@ -2,19 +2,8 @@ import rule, { RULE_NAME } from '../src/rules/require-recipe-class-name'
 import { eslintTester } from '../test-utils'
 import multiline from 'multiline-ts'
 
-/**
- * A recipe with no `className` is named by hashing its config — and the build hashes the
- * config it could *read* while the browser hashes the one it *holds*. Anything the build
- * cannot resolve makes those two objects differ, so the two derive different names and the
- * element renders with no styles at all.
- *
- * Naming the recipe removes the failure rather than avoiding the pattern: the identity
- * short-circuits on the name and never hashes the styles, so extraction fidelity stops
- * deciding what the classes are called.
- *
- * `dynamic-only` narrows it to configs where the failure is actually possible, for projects
- * that do not want the ceremony everywhere.
- */
+// Explicit names are extraction metadata. The recommended dynamic-only mode
+// allows plain static configs to omit the name.
 eslintTester.run(RULE_NAME, rule, {
   invalid: [
     {
@@ -32,7 +21,7 @@ eslintTester.run(RULE_NAME, rule, {
       errors: [{ messageId: 'requireRecipeClassName' }],
     },
     {
-      // An empty name falls through to hashing, so it is not a name.
+      // The name must be non-empty.
       code: multiline`
   import { cva } from './bamboo/css';
 
@@ -40,8 +29,7 @@ eslintTester.run(RULE_NAME, rule, {
       errors: [{ messageId: 'requireRecipeClassName' }],
     },
     {
-      // A name the build cannot read is worse than none — it is the thing meant to make
-      // the identity independent of what the build resolved.
+      // The rule requires a string literal.
       code: multiline`
   import { cva } from './bamboo/css';
 
@@ -49,7 +37,7 @@ eslintTester.run(RULE_NAME, rule, {
       errors: [{ messageId: 'requireRecipeClassName' }],
     },
     {
-      // Under `dynamic-only`, a spread is exactly the case that can diverge.
+      // A spread triggers the check in `dynamic-only` mode.
       code: multiline`
   import { cva } from './bamboo/css';
 
@@ -74,14 +62,14 @@ eslintTester.run(RULE_NAME, rule, {
   const button = cva({ className: 'button', base: { padding: '4' } })`,
     },
     {
-      // A cast does not hide the name, the same way it does not hide a loss from the build.
+      // A cast does not hide the name.
       code: multiline`
   import { cva } from './bamboo/css';
 
   const button = cva({ className: 'button', base: { padding: '4' } } as const)`,
     },
     {
-      // Under `dynamic-only` a fully static config cannot diverge, so it needs no name.
+      // A fully static config needs no name in `dynamic-only` mode.
       code: multiline`
   import { cva } from './bamboo/css';
 

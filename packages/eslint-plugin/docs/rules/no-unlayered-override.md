@@ -44,7 +44,7 @@ const card = cva({
   variants: { compact: { true: { padding: '2' } } },
 })
 
-const Card = ({ compact, ...rest }) => <div className={card({ compact })} {...rest} />
+const Card = ({ compact, ...rest }) => <div {...rest} className={card({ compact })} />
 ```
 
 Accepting a style object instead of a class name, as in `css(base, props.css)`, does not help: the compiler cannot read
@@ -58,6 +58,6 @@ declared, but not where `styles` is a parameter, and a binding imported from ano
 of the file's own styles is not reported, nor is a static marker class such as `'group'`, written as a string or as the
 text of a template literal, which carries no styles to conflict with.
 
-The rule excludes recipe results. Apply them directly or explicitly join an external class with a space. Normal
-declarations in `utilities` override normal declarations in `recipes` in either class order. Bamboo rejects recipe and
-slot classes passed to `cx()`.
+The rule excludes recipe results. Apply them directly and use variants for supported choices. Avoid manual class joins.
+Normal declarations in `utilities` override normal declarations in `recipes` in either class order. Bamboo rejects
+recipe and slot classes passed to `cx()`.

@@ -89,13 +89,13 @@ types. The `styled-system` name and its `.gitignore` entry do not change.
   `styled-system/jsx` do not exist. Style props become a `css()` call. A recipe component calls the recipe:
 
 ```tsx
-// panda
-const Button = styled('button', button)
+// Replace styled('button', button) with a component.
+type ButtonProps = RecipeVariantProps<typeof button> &
+  Omit<React.ComponentPropsWithoutRef<'button'>, 'className' | 'style'>
 
-// bamboo
 const Button = (props: ButtonProps) => {
   const [variantProps, rest] = button.splitVariantProps(props)
-  return <button {...rest} className={[button(variantProps), props.className].filter(Boolean).join(' ')} />
+  return <button {...rest} className={button(variantProps)} />
 }
 ```
 
@@ -114,7 +114,7 @@ const Button = (props: ButtonProps) => {
   `token(path)`, and a call that needed the raw value (a canvas, a meta tag) is `token.value(path)`. Neither takes a
   fallback: `token(path) ?? '#fff'`. In a style value, `{colors.red.400}` is `token(colors.red.400)`.
 - **Recipe members.** Besides being called, a recipe has only `splitVariantProps`: there is no `raw`, `variantMap`,
-  `config`, `getVariantProps` or `merge`. Use a variant or join an external class explicitly.
+  `config`, `getVariantProps` or `merge`. Use variants for changes to component appearance.
 - **Themes in markup.** `data-panda-theme` is `data-bamboo-theme`, in CSS, tests and server-rendered HTML.
 
 **9. Build, and fix what the compiler refuses.** `BAMBOO_DIAGNOSTIC_LIMIT=all vite build` lists every finding rather
@@ -139,7 +139,8 @@ class names: recipes do not produce `button--size_sm`, and their generated compo
 These differences are deliberate. Check them before calling something a regression:
 
 - **Recipes emit component classes.** The order is `reset, base, tokens, recipes, utilities`. Normal utility
-  declarations override normal recipe declarations. Remove recipe results and slots from `cx()`.
+  declarations override normal recipe declarations. Apply recipe and slot classes directly. Replace overrides with
+  variants, avoiding both `cx()` and manual class joins.
 - **Precedence lives in sublayers of `utilities`**, not in rule order. At the same condition a longhand beats its
   shorthand whatever the order, so an override that relied on coming later has to set the same property.
 - **`cx()`** merges atomic utilities at build time or runtime. The last utility for a property and condition wins.

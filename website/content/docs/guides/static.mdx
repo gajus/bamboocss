@@ -7,9 +7,9 @@ A static set of classes is useful if you want to use Bamboo in an HTML project o
 
 ## Usage
 
-To generate a static set of CSS classes, add them to your `bamboo.config.js` file. Markup you write by hand has to name
-these classes, so keep their names readable with `hash: false` — production builds and CLI output hash class names by
-default:
+List the rules in `bamboo.config.js`. For handwritten HTML, `hash: false` keeps the readable part of a utility name.
+Copy the complete generated name, including its merge key. Recipe class names remain opaque. In a Vite application, use
+the recipe function so the compiler supplies the right classes.
 
 ```js
 export default {

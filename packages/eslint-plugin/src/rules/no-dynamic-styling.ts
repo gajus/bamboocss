@@ -353,9 +353,7 @@ const rule = createRule({
           return
         }
 
-        // A recipe call selects its variants at run time as readily as from a literal, `table({ size,
-        // variant })`: the compiler looks the answer up in a table of every combination. A pattern is
-        // not a recipe, and compiles only what it is given written out.
+        // A recipe can select precompiled variants at runtime. Patterns require static values.
         const call = getAncestor(isCallExpression, node)
         if (call && isRecipeCall(call, context)) {
           return

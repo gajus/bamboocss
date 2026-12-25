@@ -23,7 +23,7 @@ export interface DocsConfig {
 export const docsConfig: DocsConfig = {
   title: 'Bamboo CSS',
   description:
-    'Build-time, type-safe, zero-runtime CSS-in-JS. Prune unused tokens, tree-shake the runtime, and fold static styles into plain class strings.',
+    'Type-safe CSS-in-JS compiled by Vite. Build components with variants, share atomic utilities and load CSS by route.',
   url: 'https://bamboocss.com',
   logoUrl: '/',
   docsRepositoryBase: 'https://github.com/gajus/bamboocss',

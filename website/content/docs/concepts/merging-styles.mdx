@@ -80,40 +80,48 @@ const card = css({
 
 ## Recipe classes and overrides
 
-`cx()` merges atomic utilities by property and condition, with the last argument winning. A recipe class can set several
-properties at once. Removing it to override one property would discard the others. Bamboo rejects
-`cx(button(props), className)` and `cx(field(props).root, className)` for both inline and configured recipes.
+**Apply a recipe directly.** A recipe groups related declarations under one class. Dropping that class to replace one
+property would also discard the other declarations. Bamboo rejects recipe results and individual slot classes in `cx()`.
+This applies to inline and configured recipes.
 
-Use a variant for an override the component owns. To accept an external class, opt in at the element.
+For a design-system component, make the supported choices explicit. For example, give a button a compact size instead of
+asking each caller to override padding.
 
 ```tsx
+import { cva } from '../styled-system/css'
+
 const button = cva({
-  base: { display: 'flex', color: 'red.500' },
-  variants: { tone: { quiet: { color: 'gray.500' } } },
+  base: { display: 'inline-flex', borderRadius: 'md' },
+  variants: { size: { compact: { px: '2' }, regular: { px: '4' } } },
+  defaultVariants: { size: 'regular' },
 })
 
-const selected = button({ tone: 'quiet' })
-const extra = cx(css({ padding: '4' }), css({ padding: '2' }))
-
-<button className={[selected, extra].filter(Boolean).join(' ')} />
+export const Save = () => <button className={button({ size: 'compact' })}>Save</button>
 ```
 
-Normal declarations in `utilities` override normal declarations in `recipes`, regardless of class-string order. CSS
-reverses layer priority for `!important`. Combining two recipes gives no last-argument guarantee.
+For spacing between buttons, put the gap on the parent. For a component with several parts, apply
+[each slot's classes](/docs/concepts/slot-recipes) directly to its element.
 
 ### Migrating from Bamboo 1
 
-| Previous expression                | Bamboo 2                                                   |
-| ---------------------------------- | ---------------------------------------------------------- |
-| `cx(button(props))`                | `button(props)`                                            |
-| `cx(button(props), className)`     | `[button(props), className].filter(Boolean).join(' ')`     |
-| `cx(field(props).root, className)` | `[field(props).root, className].filter(Boolean).join(' ')` |
-| `cx(css(base), css(extra))`        | Unchanged                                                  |
+| Previous expression                   | Recommended change                                                        |
+| ------------------------------------- | ------------------------------------------------------------------------- |
+| `cx(button(props))`                   | Use `button(props)` directly.                                             |
+| `cx(button(props), css({ px: '2' }))` | Add a size variant and select it in the recipe call.                      |
+| `cx(field(props).root, className)`    | Apply `field(props).root` and expose supported choices as field variants. |
+| `cx(css(base), css(extra))`           | Keep this utility merge.                                                  |
 
-If you used `cx(css(extra), button(props))` to make the button win, moving the recipe to the end of a string will change
-the result. Express that choice as a variant or remove the conflicting utility. Check wrappers that forward a recipe
-through a string prop into another `cx()` call. TypeScript can lose track of the recipe after the value widens to
-`string`, and the runtime will reject the generated class.
+Check wrappers that pass a recipe through a string prop into another `cx()` call. Widening the type to `string` can hide
+the error from TypeScript. The runtime still rejects the generated recipe class.
+
+### When a component must accept an external class
+
+A third-party integration may require a class on the same element. Opt in at that boundary. For example,
+`[button(props), integrationClass].filter(Boolean).join(' ')` attaches both class strings. This performs no
+property-level merge. Avoid using it as a general replacement for `cx()`.
+
+Normal declarations in `utilities` override normal declarations in `recipes` in either class order. CSS reverses layer
+priority for important declarations. Joining two recipes gives no last-argument guarantee.
 
 ## Merging within JSX component
 

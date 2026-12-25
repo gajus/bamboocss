@@ -1,5 +1,17 @@
 # @bamboocss/reporter
 
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies [44e69f3]
+- Updated dependencies [44e69f3]
+  - @bamboocss/generator@2.0.3
+  - @bamboocss/core@2.0.3
+  - @bamboocss/types@2.0.3
+  - @bamboocss/logger@2.0.3
+  - @bamboocss/shared@2.0.3
+
 ## 2.0.2
 
 ### Patch Changes

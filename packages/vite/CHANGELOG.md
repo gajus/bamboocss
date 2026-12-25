@@ -1,5 +1,21 @@
 # @bamboocss/vite
 
+## 2.0.3
+
+### Patch Changes
+
+- 44e69f3: Build React Router and other multi-environment apps faster.
+  - The dev server React Router starts inside a build, to read what routes export, no longer extracts the whole project.
+  - The server build reuses the analysis the client build made of each module.
+
+- Updated dependencies [44e69f3]
+  - @bamboocss/core@2.0.3
+  - @bamboocss/types@2.0.3
+  - @bamboocss/node@2.0.3
+  - @bamboocss/config@2.0.3
+  - @bamboocss/logger@2.0.3
+  - @bamboocss/shared@2.0.3
+
 ## 2.0.2
 
 ### Patch Changes

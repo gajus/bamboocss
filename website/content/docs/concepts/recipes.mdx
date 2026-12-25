@@ -290,10 +290,40 @@ export type ButtonVariants = RecipeVariantProps<typeof buttonStyle>
 // { size?: 'small' | 'large' | undefined } | undefined
 ```
 
+### Turn repeated overrides into variants
+
+**If callers keep recreating the same appearance, give it a name in the component’s API.** Consider a `Button` that
+accepts utility classes. Each screen has to know which classes make a button compact, which ones signal a destructive
+action, and how to combine them.
+
+```jsx
+<>
+  <Button className={compact}>Edit</Button>
+  <Button className={danger}>Delete project</Button>
+  <Button className={cx(compact, danger)}>Remove</Button>
+</>
+```
+
+With `size` and `tone` as separate choices, callers can discover the supported combinations through autocomplete. A
+change to the compact button’s padding now belongs in one recipe.
+
+```jsx
+<>
+  <Button size="compact">Edit</Button>
+  <Button tone="danger">Delete project</Button>
+  <Button size="compact" tone="danger">
+    Remove
+  </Button>
+</>
+```
+
+A useful test is whether the choice still makes sense when the button moves to another screen. A destructive action
+still needs its danger tone. The gap between the button and its neighbors belongs to the parent.
+
 ### Usage in JSX
 
-A button can expose size and tone while keeping control of its appearance. This React component omits `className` and
-`style` from its public props. That restriction is a design-system choice you make in the component.
+Here is the `Button` from the second example. It omits `className` and `style` from its public props so callers use the
+supported variants. This is a design-system choice you make in the component.
 
 ```tsx
 import type { ComponentPropsWithoutRef } from 'react'
@@ -302,13 +332,17 @@ import { cva, type RecipeVariantProps } from '../styled-system/css'
 const buttonStyle = cva({
   base: { display: 'inline-flex', alignItems: 'center', borderRadius: 'md' },
   variants: {
-    size: { small: { px: '3', py: '1' }, large: { px: '5', py: '2' } },
+    size: {
+      compact: { px: '3', py: '1' },
+      regular: { px: '4', py: '2' },
+      large: { px: '5', py: '3' },
+    },
     tone: {
       primary: { bg: 'blue.600', color: 'white' },
-      quiet: { bg: 'transparent', color: 'blue.700' },
+      danger: { bg: 'red.700', color: 'white' },
     },
   },
-  defaultVariants: { size: 'small', tone: 'primary' },
+  defaultVariants: { size: 'regular', tone: 'primary' },
 })
 
 type ButtonProps = RecipeVariantProps<typeof buttonStyle> &
@@ -321,15 +355,7 @@ export function Button(props: ButtonProps) {
 ```
 
 `splitVariantProps` keeps `size` and `tone` off the DOM element. Native props such as `disabled` and `onClick` pass
-through. Callers choose a supported appearance by name.
-
-```jsx
-<Button size="large" tone="quiet">
-  Cancel
-</Button>
-```
-
-If callers need a different appearance, add a variant. For a component that intentionally accepts external styles, see
+through. For a component that intentionally accepts external styles, see
 [recipe classes and overrides](/docs/concepts/merging-styles#recipe-classes-and-overrides).
 
 ## Config Recipe
@@ -572,7 +598,7 @@ export const Demo = {
 
 ## Best Practices
 
-- Put shared styles in `base` and expose supported choices as variants.
+- Put shared styles in `base` and [turn repeated overrides into variants](#turn-repeated-overrides-into-variants).
 - [Give each variant axis a clear responsibility](#give-each-variant-axis-a-clear-responsibility). Use
   `compoundVariants` for styles that depend on a combination of choices.
 - Apply the result directly. Avoid merging or concatenating classes to customize the component.

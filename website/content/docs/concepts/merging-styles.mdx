@@ -84,8 +84,9 @@ const card = css({
 property would also discard the other declarations. Bamboo rejects recipe results and individual slot classes in `cx()`.
 This applies to inline and configured recipes.
 
-For a design-system component, make the supported choices explicit. For example, give a button a compact size instead of
-asking each caller to override padding.
+When callers keep combining the same utilities to customize a component,
+[turn those overrides into variants](/docs/concepts/recipes#turn-repeated-overrides-into-variants). For example, a
+compact button can own its padding wherever it appears.
 
 ```tsx
 import { cva } from '../styled-system/css'

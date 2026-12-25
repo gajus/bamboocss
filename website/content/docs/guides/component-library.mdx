@@ -3,6 +3,11 @@ title: Using Bamboo in a Component Library
 description: Publish compiled components and CSS, or share source and presets with a Vite application.
 ---
 
+Treat the appearances your library supports as part of its public API. If several screens combine utility classes to
+make a compact delete button,
+[expose `size` and `tone` as variants](/docs/concepts/recipes#turn-repeated-overrides-into-variants). Consumers can then
+request `<Button size="compact" tone="danger">Remove</Button>` and the library can update its styling in one place.
+
 Choose the publishing model based on who owns the styles:
 
 | You want to ship                               | Build and consumption model                                           |

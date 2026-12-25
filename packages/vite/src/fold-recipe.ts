@@ -91,9 +91,6 @@ export const RECIPE_JOIN_HELPER = 'cvaJoin'
 /** What a `cx()` compiled in segments calls: the classes of each group's answer, joined once per selection. */
 export const CX_JOIN_HELPER = 'cxJoin'
 
-/** Guard the exact compiler against accidentally materialising an enormous Cartesian product. */
-export const DEFAULT_MAX_RECIPE_STATES = 65_536
-
 /** What `recipe.splitVariantProps` calls, reached directly once the call is lowered. */
 export const SPLIT_PROPS_HELPER = 'splitProps'
 
@@ -140,15 +137,13 @@ export const ensureRecipeHelperImport = (
 }
 
 export type LowerResult =
-  | { kind: 'class'; className: string; styles?: Dict }
+  | { kind: 'class'; className: string }
   | {
       kind: 'slots'
       expression: string
       classNames: string[]
-      helper?: typeof RECIPE_MAP_HELPER
-      dynamic: boolean
     }
-  | { kind: 'dynamic-style'; map: DynamicStyleMap }
+  | { kind: 'dynamic-style'; map: CompiledStyleMap }
   | {
       kind: 'decline'
       reason: 'dynamic' | 'unsupported-shape' | 'unknown-recipe'
@@ -172,19 +167,11 @@ export interface CompiledStyleMap {
   segmented: boolean
 }
 
-/** A finite recipe state space kept symbolic until an enclosing `cx()` has composed it. */
-export interface DynamicStyleMap {
-  outputKind: 'class' | 'slots'
-  compile(before?: Dict[], after?: Dict[]): CompiledStyleMap
-  choices(): { styles: Dict[]; indices: string; expressions: string[] } | undefined
-}
-
 /**
  * Lower one invocation, or say why not.
  *
- * Every property written at the call site has to be a literal. A selection is not additive —
- * an unresolved variant does not merely omit a class, it can change which of several the
- * recipe applies — so a partially-known selection is not foldable at all.
+ * Literal choices become classes immediately. Each remaining scalar choice
+ * selects a fragment at runtime through a module-level table.
  */
 export const lowerRecipeCall = (
   /** The call as the native analysis describes it: its argument count and written selection. */
@@ -193,8 +180,6 @@ export const lowerRecipeCall = (
   styleCompiler: StaticStyleSetCompiler,
   /** A directly-accessed slot of an inline `sva()` invocation. */
   slot?: string,
-  /** Maximum complete selections an exact runtime decision table may inspect. */
-  maxRecipeStates = DEFAULT_MAX_RECIPE_STATES,
 ): LowerResult => {
   if (!entry || entry === AMBIGUOUS) return { kind: 'decline', reason: 'unknown-recipe' }
 
@@ -237,7 +222,7 @@ export const lowerRecipeCall = (
     /**
      * `input(variantProps)` — a selection the build cannot see inside.
      *
-     * The complete StyleSets are knowable: the config declares every scalar value each axis
+     * The choices are finite: the config declares every scalar value each axis
      * accepts. This is the shape a wrapper component takes, where variants are its public API
      * and therefore cannot be literals by definition.
      *
@@ -328,42 +313,6 @@ export const lowerRecipeCall = (
    */
   const everyEffectSurvives = () => effectful.every(({ key, text }) => dynamicAxes.get(key) === text)
 
-  const compiledSelection = (selected: Dict) => {
-    if (Array.isArray(config.slots) && slot === undefined) {
-      const slots: Record<string, string> = {}
-      const classNames = new Set<string>()
-      for (const slotName of config.slots) {
-        const styles = styleCompiler.resolveRecipe(config as StyleSetRecipeConfig, selected, slotName)
-        if (!styles) return undefined
-        const className = styleCompiler.className(styles)
-        slots[slotName] = className
-        for (const token of className.split(' ')) if (token) classNames.add(token)
-      }
-      return { value: slots, classNames: [...classNames] }
-    }
-
-    const styles = styleCompiler.resolveRecipe(config as StyleSetRecipeConfig, selected, slot)
-    if (!styles) return undefined
-    const className = styleCompiler.className(styles)
-    return { value: className, classNames: className.split(' ').filter(Boolean), styles }
-  }
-
-  if (dynamicAxes.size === 0) {
-    if (!everyEffectSurvives()) return { kind: 'decline', reason: 'dynamic' }
-
-    const compiled = compiledSelection(selection)
-    if (!compiled) return { kind: 'decline', reason: 'dynamic' }
-    if (typeof compiled.value === 'string') {
-      return { kind: 'class', className: compiled.value, styles: compiled.styles }
-    }
-    return {
-      kind: 'slots',
-      expression: JSON.stringify(compiled.value),
-      classNames: compiled.classNames,
-      dynamic: false,
-    }
-  }
-
   // Terms are emitted in the config's variant order, so two properties that could both run
   // something would evaluate in that order rather than the source's. One effectful property
   // cannot be reordered against itself; more than one has to already agree.
@@ -382,27 +331,6 @@ export const lowerRecipeCall = (
     if (!Object.hasOwn(config.variants ?? {}, key)) dynamicAxes.delete(key)
   }
 
-  if (dynamicAxes.size === 0) {
-    const compiled = compiledSelection(selection)
-    if (!compiled) return { kind: 'decline', reason: 'dynamic' }
-    if (typeof compiled.value === 'string') {
-      return { kind: 'class', className: compiled.value, styles: compiled.styles }
-    }
-    return {
-      kind: 'slots',
-      expression: JSON.stringify(compiled.value),
-      classNames: compiled.classNames,
-      dynamic: false,
-    }
-  }
-
-  /**
-   * The lookups the call compiles to, kept symbolic until an enclosing `cx()` has had the chance to
-   * compose them. @see createRecipeLookups
-   *
-   * Each table is constant, so the fold declares it once at module scope for every call that reads
-   * it. Written inside the call, it was built again on every render.
-   */
   const axes = Object.keys(config.variants ?? {}).filter((key) => dynamicAxes.has(key))
   const expressions = axes.map((axis) => dynamicAxes.get(axis)!)
   const wholeSlots = Array.isArray(config.slots) && slot === undefined
@@ -411,58 +339,26 @@ export const lowerRecipeCall = (
     selection,
     axes,
     styleCompiler,
-    maxRecipeStates,
   })
-
-  const compile: DynamicStyleMap['compile'] = (before = [], after = []) => {
-    const emitted = new Set<string>()
-    const lookup: ClassLookup | SlotsLookup = wholeSlots
-      ? lookups.slots(emitted)
-      : lookups.classes(slot, before, after, emitted)
-    // A table is an array; a slot object of nothing but strings is the object every call reaches.
-    const constant =
-      typeof lookup === 'string' ||
-      (wholeSlots && !Array.isArray(lookup) && Object.values(lookup).every((value) => typeof value === 'string'))
-    // A variant may not affect the requested slot, or every state may compile alike. When the
-    // discarded selector expressions are inert, emit that string, or slot object, directly: no
-    // helper import, lookup table, or runtime read is necessary. One that could run something
-    // still has to, so it is read by a table with no decisions.
-    const usesHelper = !(constant && effectful.length === 0)
-    const table = JSON.stringify(typeof lookup === 'string' ? [~0, [], [lookup]] : lookup)
-    return {
-      source: (helper, tableRef) =>
-        usesHelper ? `${helper}([${expressions.join(', ')}], ${tableRef(table)})` : JSON.stringify(lookup),
-      classNames: [...emitted],
-      staticClasses: typeof lookup === 'string' ? lookup : '',
-      outputKind: wholeSlots ? 'slots' : 'class',
-      usesHelper,
-      // A table opens with its root's index, and segments with a constant or a table.
-      segmented: Array.isArray(lookup) && typeof lookup[0] !== 'number',
-    }
+  const emitted = new Set<string>()
+  const lookup: ClassLookup | SlotsLookup = wholeSlots ? lookups.slots(emitted) : lookups.classes(slot, emitted)
+  const classNames = [...emitted]
+  if (axes.length === 0) {
+    if (typeof lookup === 'string') return { kind: 'class', className: lookup }
+    return { kind: 'slots', expression: JSON.stringify(lookup), classNames }
   }
-
-  /**
-   * What `compile` gives with nothing composed around the lookup, kept: it is the same however
-   * often it is asked, and it is asked once for every element written out from the same component.
-   * Nothing reading it changes it.
-   */
-  let alone: CompiledStyleMap | undefined
-  /** What `choices` gives, kept for the same reason: each walks every state of the recipe. */
-  let chosen: ReturnType<DynamicStyleMap['choices']> | null = null
-  const map: DynamicStyleMap = {
+  const constant =
+    typeof lookup === 'string' || (wholeSlots && Object.values(lookup).every((value) => typeof value === 'string'))
+  const usesHelper = !constant || effectful.length > 0
+  const table = JSON.stringify(typeof lookup === 'string' ? [~0, [], [lookup]] : lookup)
+  const compiled: CompiledStyleMap = {
+    source: (helper, tableRef) =>
+      usesHelper ? `${helper}([${expressions.join(', ')}], ${tableRef(table)})` : JSON.stringify(lookup),
+    classNames,
+    staticClasses: typeof lookup === 'string' ? lookup : '',
     outputKind: wholeSlots ? 'slots' : 'class',
-    choices() {
-      if (chosen === null) {
-        const choices = !wholeSlots && lookups.choices(slot)
-        chosen = choices ? { ...choices, expressions } : undefined
-      }
-      return chosen
-    },
-    compile(before = [], after = []) {
-      if (before.length > 0 || after.length > 0) return compile(before, after)
-      return (alone ??= compile())
-    },
+    usesHelper,
+    segmented: Array.isArray(lookup) && typeof lookup[0] !== 'number',
   }
-
-  return { kind: 'dynamic-style', map }
+  return { kind: 'dynamic-style', map: compiled }
 }

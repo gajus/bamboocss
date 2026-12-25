@@ -1,4 +1,4 @@
-import { cva, cx, type RecipeVariantProps } from '../styled-system/css'
+import { cva, type RecipeVariantProps } from '../styled-system/css'
 
 const card = cva({
   base: {
@@ -55,5 +55,5 @@ type CardProps = RecipeVariantProps<typeof card> & React.ComponentProps<'section
 
 export const Card = (props: CardProps) => {
   const [variantProps, rest] = card.splitVariantProps(props)
-  return <section {...rest} className={cx(card(variantProps), props.className)} />
+  return <section {...rest} className={[card(variantProps), props.className].filter(Boolean).join(' ')} />
 }

@@ -24,9 +24,8 @@ comparison table.
 Inline recipes are colocated with the component rather than declared in your config. Define one with the `cva` function,
 which takes an object as its argument and was inspired by [Class Variance Authority](https://cva.style/).
 
-Under Vite, `cva` resolves the selected styles into the same global declaration pool as `css()`. An inline recipe
-differs from a config recipe in where it is written and which dynamic selections the compiler can currently enumerate,
-not in its CSS identity.
+Bamboo compiles inline and configured recipes to component classes in the `recipes` layer. Use `css()` for atomic
+utilities and `cx()` to merge those utilities. Applying a recipe directly keeps its styling contract explicit.
 
 > **Note:** `cva` is not the same as [Class Variance Authority](https://cva.style/). Bamboo's `cva` creates inline
 > recipes connected to your design tokens and utilities.
@@ -65,24 +64,27 @@ const Button = () => {
 }
 ```
 
-The compiler resolves this selection to declaration atoms. Identical declarations from another recipe or `css()` call
-reuse the same class and rule; the names below are illustrative.
+This selection uses three classes, one for the base, one for `solid` and one for `lg`. The following example uses
+descriptive names to show the generated groups. Bamboo gives them compact names in the stylesheet.
 
 ```css
-@layer utilities {
-  ._a {
+@layer recipes {
+  .base {
     display: flex;
   }
-
-  ._b {
+  .solid {
     background: var(--colors-red-200);
-  }
-
-  ._c {
     color: var(--colors-white);
+  }
+  .lg {
+    padding: var(--spacing-8);
+    font-size: 24px;
   }
 }
 ```
+
+At equal specificity, later variant axes in the definition win. Matching compounds follow the axes in array order.
+Changing the order of props passed to `button()` leaves this precedence unchanged.
 
 ### Naming the recipe
 
@@ -99,8 +101,7 @@ const button = cva({
 })
 ```
 
-Recipe names, variable names, filenames, slots, and call sites never enter atom identity, so two independently declared
-recipes can share every identical declaration.
+Identical style blocks at the same position can share a class across recipes.
 
 ### Setting the default variants
 
@@ -260,7 +261,7 @@ Bamboo generates no components, so a recipe component is one you write. `splitVa
 variants from everything else, so the rest can pass through to the element.
 
 ```tsx
-import { cva, cx, type RecipeVariantProps } from '../styled-system/css'
+import { cva, type RecipeVariantProps } from '../styled-system/css'
 
 const buttonStyle = cva({
   base: {
@@ -283,7 +284,7 @@ type ButtonProps = RecipeVariantProps<typeof buttonStyle> & React.ComponentProps
 
 export const Button = (props: ButtonProps) => {
   const [variantProps, rest] = buttonStyle.splitVariantProps(props)
-  return <button {...rest} className={cx(buttonStyle(variantProps), props.className)} />
+  return <button {...rest} className={[buttonStyle(variantProps), props.className].filter(Boolean).join(' ')} />
 }
 ```
 
@@ -293,19 +294,20 @@ Then use the component in JSX:
 <Button size="large">Click me</Button>
 ```
 
-When the external class is analyzable, `cx(buttonStyle(variantProps), props.className)` composes Bamboo StyleSets in
-argument order before allocating atoms. An arbitrary runtime `className` is merged at runtime instead: a Bamboo class in
-it replaces the recipe's for the same property and conditions, and any other class is kept as written.
+The example explicitly accepts an external class. The browser cascade determines the result. Normal utilities override
+normal recipe declarations because `utilities` comes after `recipes`. Class-string order has no effect. To keep control
+of a component's appearance, expose variants and apply only `buttonStyle(variantProps)`.
+
+Passing a recipe result to `cx()` is an error. See [merging styles](/docs/concepts/merging-styles).
 
 ## Config Recipe
 
-Config recipes are known when Bamboo evaluates the config. A literal selection compiles directly to atoms;
-`button({ size })`, where `size` is a scalar prop, becomes a decision table over the values that axis declares, and only
-styles reachable from that table become atoms.
+Config recipes use the same output. Literal calls compile to class strings. A call like `button({ size })` selects the
+size class at runtime from a table of declared values.
 
 The config recipe takes the following additional properties:
 
-- `className`: Optional semantic metadata; it does not enter compiled declaration-atom identity
+- `className`: Optional metadata. The compiler names classes by declaration block and position.
 - `jsx`: An array of JSX components that use the recipe. Defaults to the capitalized recipe name, `Button` for `button`
 - `description`: An optional description of the recipe (used in the js-doc comments)
 
@@ -388,36 +390,7 @@ function App() {
 }
 ```
 
-Vite resolves each selection to shared utility atoms and prunes atoms that no transformed module can emit. The generated
-recipe config and recipe-specific selectors are absent from the production bundle.
-
-```css
-@layer utilities {
-  ._a {
-    display: flex;
-  }
-
-  ._b {
-    background: var(--colors-red-200);
-  }
-
-  ._c {
-    color: var(--colors-white);
-  }
-
-  ._d {
-    padding: var(--spacing-4);
-  }
-
-  ._e {
-    font-size: 12px;
-  }
-
-  ._f {
-    border-radius: var(--radii-full);
-  }
-}
-```
+Vite emits the component classes reachable from the compiled selections. The recipe configuration stays at build time.
 
 ### Responsive and conditional variants
 
@@ -581,8 +554,7 @@ Bamboo can't keep track of. Learn more about [static CSS](/docs/guides/static#ge
 ## Should I use an inline or config recipe?
 
 [Config recipes](/docs/concepts/recipes#config-recipe) can be shared in presets and inline recipes can be colocated with
-components. Under Vite, both use the same exact StyleSet compiler, reachability pruning, atom pool, and finite dynamic
-selection tables.
+components. Under Vite, both use the same component classes, reachability pruning and selection tables.
 
 |                                                      | Config recipe                          | Inline recipe (`cva`)                                                |
 | ---------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------- |
@@ -591,9 +563,8 @@ selection tables.
 | Can be shared in a preset                            | ✅ yes                                 | ❌ no                                                                |
 | Can be imported by another module                    | ✅ yes                                 | ✅ yes — see below                                                   |
 | Can be colocated in markup code                      | ❌ defined in config or presets        | ✅ yes                                                               |
-| Emit globally shared declaration atoms with Vite     | ✅ yes                                 | ✅ yes                                                               |
-| Emit named rules in a `recipes` layer with Vite      | ❌ no                                  | ❌ no                                                                |
-| Can be merged semantically by analyzable `cx()`      | ✅ yes                                 | ✅ yes                                                               |
+| Emit component classes in `recipes` with Vite        | ✅ yes                                 | ✅ yes                                                               |
+| Can be merged semantically by analyzable `cx()`      | ❌ no                                  | ❌ no                                                                |
 | Can accept a runtime variant selection under Vite    | ✅ finite axes become a decision table | ✅ finite axes become a decision table                               |
 | Can use a responsive object as the runtime selection | ❌ put it in the declarations          | ❌ put it in the declarations                                        |
 

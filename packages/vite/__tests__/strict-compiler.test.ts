@@ -324,7 +324,7 @@ describe('strict compiler', () => {
   }, 60_000)
 
   describe('a wrapper whose variants arrive as props', () => {
-    test('compiles a config recipe and keeps an unknown external class as a cx join', async () => {
+    test('rejects a config recipe in cx', async () => {
       const end = await run(
         `import { cx } from 'styled-system/css'
 import { button } from 'styled-system/recipes'
@@ -336,7 +336,7 @@ export const B = (props) => {
         'src/strict-config-recipe-wrapper.tsx',
       )
 
-      expect(end).not.toThrow()
+      expect(end).toThrow(/cannot merge recipe/)
     }, 60_000)
 
     test('passes when a config recipe is the complete class expression', async () => {
@@ -353,7 +353,7 @@ export const B = (props) => {
       expect(end).not.toThrow()
     }, 60_000)
 
-    test('compiles an inline recipe composed with an unknown external class', async () => {
+    test('rejects an inline recipe composed with an unknown external class', async () => {
       const end = await run(
         `import { cva, cx } from 'styled-system/css'
 const button = cva({ base: { color: 'red.300' }, variants: { visual: { solid: { bg: 'blue.300' } } } })
@@ -365,7 +365,7 @@ export const B = (props) => {
         'src/strict-inline-recipe-wrapper.tsx',
       )
 
-      expect(end).not.toThrow()
+      expect(end).toThrow(/cannot merge recipe/)
     }, 60_000)
 
     /** Unaffected: a config recipe call whose selection resolves folds like anything else. */

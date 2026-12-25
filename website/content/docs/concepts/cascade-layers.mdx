@@ -9,7 +9,7 @@ precedence. Bamboo organizes its styles into cascade layers. See the
 
 ## Layer Types
 
-Bamboo's Vite compiler emits four cascade layers:
+Bamboo's Vite compiler uses five cascade layers by default.
 
 - `@layer reset` - Resets the default styles of HTML elements when `preflight: true` is set in the config. You can also
   use this layer to add your own reset styles.
@@ -42,8 +42,6 @@ The generated CSS looks like this:
 }
 ```
 
-Recipes have no layer of their own: their declarations use the same global atoms as `css()`, in `@layer utilities`.
-
 - `@layer tokens` - CSS variables for tokens and semantic tokens. You can also use this layer to add your own design
   tokens.
 
@@ -60,6 +58,8 @@ The generated CSS looks like this:
   /* ... */
 }
 ```
+
+- `@layer recipes` groups each recipe's base, variant values and compounds in definition order.
 
 - `@layer utilities` - Styles scoped to a utility class, applied only to elements that carry it.
 
@@ -153,12 +153,13 @@ less specific one it competes with, so rules resolve as they would in one flat l
 The cascade layers are applied in the following order:
 
 - `@layer utilities` (Highest priority)
+- `@layer recipes`
 - `@layer tokens`
 - `@layer base`
 - `@layer reset` (Lowest priority)
 
-To order recipe and utility styles, use `cx(recipe(), css())` or compose style objects in the desired order, so the
-compiler can remove overridden declarations before CSS is emitted.
+Normal utilities override normal recipe declarations. CSS reverses layer order for important declarations. The position
+of a class in the HTML has no effect. `cx()` rejects recipe classes.
 
 ## Inside a layer, specificity still decides
 
@@ -214,10 +215,10 @@ rules: {
 The first line of the generated CSS declares the layer order:
 
 ```css
-@layer reset, base, tokens, utilities;
+@layer reset, base, tokens, recipes, utilities;
 ```
 
-There is no `recipes` layer, and the [layers](#sublayers-of-utilities) inside `utilities` are ordered inside it.
+The [utility sublayers](#sublayers-of-utilities) are ordered within `utilities`. A minifier may omit unused layers.
 
 ## Customize layers
 

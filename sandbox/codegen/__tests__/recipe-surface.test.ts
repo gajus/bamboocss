@@ -1,6 +1,6 @@
 /* eslint-disable no-constant-binary-expression -- false guards keep the reads type-checked without running them */
 import { describe, expect, test } from 'vitest'
-import { cva, sva } from '../styled-system/css'
+import { css, cva, cx, sva } from '../styled-system/css'
 import { button, slotButton } from '../styled-system/recipes'
 
 /**
@@ -17,6 +17,20 @@ const inline = cva({ base: { color: 'red.300' }, variants: { tone: { a: { color:
 const slots = sva({ slots: ['root'], base: { root: { color: 'red.300' } } })
 
 describe('recipe type surface', () => {
+  test('recipe strings can be applied directly but cannot enter cx', () => {
+    const classes = (): string[] => [inline(), slots().root, button(), slotButton().root]
+    expect(typeof classes).toBe('function')
+    false && cx(css({ display: 'flex' }), 'external')
+    // @ts-expect-error recipe strings cannot be merged
+    false && cx(inline())
+    // @ts-expect-error slot results retain the brand inside arrays
+    false && cx([slots().root])
+    // @ts-expect-error configured recipe
+    false && cx(button(), 'external')
+    // @ts-expect-error configured slot recipe
+    false && cx(slotButton().root)
+  })
+
   test('declares nothing the compiler rejects', () => {
     // @ts-expect-error rejected by the compiler (runtime-binding)
     false && inline.raw()

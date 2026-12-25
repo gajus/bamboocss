@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { compiledRuntime, createFoldFixture, selectorsFor } from './fixture'
 
 describe('static style-set folding', () => {
-  test('an inline recipe and css share the same declaration atom across files', () => {
+  test('an inline recipe and css have distinct rules across files', () => {
     const fixture = createFoldFixture()
 
     const recipe = fixture.foldStyleSets(
@@ -26,7 +26,7 @@ describe('static style-set folding', () => {
 
     expect(recipe.folded).toHaveLength(2)
     expect(utility.folded).toHaveLength(1)
-    expect(recipe.folded[0]!.className).toBe(utility.folded[0]!.className)
+    expect(recipe.folded[0]!.className).not.toBe(utility.folded[0]!.className)
 
     const css = fixture.getStyleSetCss()
     for (const selector of selectorsFor(recipe.folded[0]!.className)) {
@@ -35,7 +35,7 @@ describe('static style-set folding', () => {
     }
   })
 
-  test('a static recipe selection is composed before its atoms are allocated', () => {
+  test('a static selection uses one class per fragment', () => {
     const fixture = createFoldFixture()
     const result = fixture.foldStyleSets(`
       import { cva } from 'styled-system/css'
@@ -48,7 +48,13 @@ describe('static style-set folding', () => {
     `)
 
     expect(result.folded).toHaveLength(2)
-    expect(result.folded[0]!.className).toBe(fixture.runtimeCss({ display: 'flex', color: 'gray.500', opacity: 0.8 }))
+    expect(result.folded[0]!.className).toBe(
+      [
+        fixture.componentClass(0, { display: 'flex', color: 'red.300' }),
+        fixture.componentClass(1, { color: 'gray.500' }),
+        fixture.componentClass(2, { opacity: 0.8 }),
+      ].join(' '),
+    )
   })
 
   test('recipe axis precedence follows declaration order, not call-site object order', () => {
@@ -65,7 +71,10 @@ describe('static style-set folding', () => {
       export const b = badge({ size: 'sm', tone: 'quiet' })
     `)
 
-    const expected = fixture.runtimeCss({ color: 'blue.500' })
+    const expected = [
+      fixture.componentClass(1, { color: 'gray.500' }),
+      fixture.componentClass(2, { color: 'blue.500' }),
+    ].join(' ')
     expect(result.folded.filter((entry) => entry.kind === 'class').map((entry) => entry.className)).toEqual([
       expected,
       expected,
@@ -85,7 +94,7 @@ describe('static style-set folding', () => {
     `)
 
     expect(result.folded.find((entry) => entry.kind === 'class')?.className).toBe(
-      fixture.runtimeCss({ display: 'flex' }),
+      fixture.componentClass(0, { display: 'flex' }),
     )
   })
 
@@ -101,11 +110,11 @@ describe('static style-set folding', () => {
     `)
 
     expect(result.folded.find((entry) => entry.kind === 'class')?.className).toBe(
-      fixture.runtimeCss({ opacity: 0.5, color: 'red.500' }),
+      [fixture.componentClass(1, { opacity: 0.5 }), fixture.componentClass(2, { color: 'red.500' })].join(' '),
     )
   })
 
-  test('cx composes recipe and css declarations before either becomes a class string', () => {
+  test('cx rejects a static recipe beside a utility', () => {
     const fixture = createFoldFixture()
     const result = fixture.foldStyleSets(`
       import { css, cva, cx } from 'styled-system/css'
@@ -118,9 +127,7 @@ describe('static style-set folding', () => {
 
     const expected = fixture.runtimeCss({ display: 'flex', color: 'blue.500' })
     expect(result.code).toContain(JSON.stringify(expected))
-    expect(result.code).not.toContain('cx(')
-    expect(result.code).not.toContain(fixture.runtimeCss({ color: 'red.300' }))
-    expect(result.folded.some((entry) => entry.name === 'cx' && entry.className === expected)).toBe(true)
+    expect(result.skipped).toContainEqual(expect.objectContaining({ name: 'cx', reason: 'recipe-composition' }))
   })
 
   test('cx preserves static third-party classes while composing Bamboo styles', () => {
@@ -144,7 +151,7 @@ describe('static style-set folding', () => {
     expect(result.skipped).not.toContainEqual(expect.objectContaining({ name: 'cx', reason: 'dynamic' }))
   })
 
-  test('a finite dynamic recipe becomes a reduced lookup of complete shared StyleSets', () => {
+  test('a dynamic recipe looks up each fragment independently', () => {
     const fixture = createFoldFixture()
     const result = fixture.foldStyleSets(`
       import { cva } from 'styled-system/css'
@@ -163,21 +170,18 @@ describe('static style-set folding', () => {
     `)
 
     expect(result.skipped).not.toContainEqual(expect.objectContaining({ reason: 'recipe-call' }))
-    expect(result.code).toContain('cvaMap([tone]')
+    expect(result.code).toContain('cvaJoin([tone]')
     expect(result.code).not.toMatch(/cva_[a-z0-9]+--tone/)
 
-    const quiet = fixture.runtimeCss({ display: 'flex', color: 'gray.500' })
-    const loud = fixture.runtimeCss({ display: 'flex', color: 'red.500', opacity: 0.8 })
-    const miss = fixture.runtimeCss({ display: 'flex', color: 'red.300' })
-    expect(result.code).toContain(JSON.stringify(quiet).slice(1, -1))
-    expect(result.code).toContain(JSON.stringify(loud).slice(1, -1))
-    expect(result.code).toContain(JSON.stringify(miss).slice(1, -1))
-    expect(result.folded[0]!.classNames).toEqual(
-      expect.arrayContaining([...quiet.split(' '), ...loud.split(' '), ...miss.split(' ')]),
-    )
+    expect(result.folded[0]!.classNames).toEqual([
+      fixture.componentClass(0, { display: 'flex', color: 'red.300' }),
+      fixture.componentClass(1, { color: 'gray.500' }),
+      fixture.componentClass(1, { color: 'red.500' }),
+      fixture.componentClass(2, { opacity: 0.8 }),
+    ])
   })
 
-  test('bounds an exact dynamic recipe table before enumerating its Cartesian product', () => {
+  test('compiles a compound without enumerating the product', () => {
     const fixture = createFoldFixture()
     // The compound makes `tone` and `size` decide one declaration together, so neither can be
     // decided apart from the other.
@@ -193,15 +197,11 @@ describe('static style-set folding', () => {
       export const className = (tone, size) => badge({ tone, size })
     `
 
-    // Each axis has miss, undefined, and two declared values: 4 * 4 = 16 exact states.
-    expect(() => fixture.foldStyleSets(source, 'app/src/state-limit.ts', 15)).toThrow(
-      'would inspect 16 selections across 2 runtime variant axes that decide declarations together (tone, size)',
-    )
-    expect(() => fixture.foldStyleSets(source, 'app/src/state-limit.ts', 16)).not.toThrow()
+    const result = fixture.foldStyleSets(source, 'app/src/state-limit.ts', 1)
+    expect(result.skipped).toEqual([])
+    expect(result.folded[0]!.classNames).toHaveLength(5)
   })
 
-  // Each styles a property of its own, so each is decided apart: nine tables of four states, where
-  // one table of all nine would hold 262,144 and fail the build.
   test('compiles variants that decide declarations of their own past the limit, a table for each', () => {
     const fixture = createFoldFixture()
     const properties = [
@@ -244,10 +244,10 @@ describe('static style-set folding', () => {
     const module = new Function('cvaMap', 'cvaJoin', `${code}\nreturn { className, literal }`)(cvaMap, cvaJoin)
     const props = Object.fromEntries(names.map((name, index) => [name, index % 2 ? 'a' : 'b']))
     expect(module.className(props)).toBe(module.literal)
-    expect(module.className({})).toBe(fixture.runtimeCss({ display: 'flex' }))
+    expect(module.className({})).toBe(fixture.componentClass(0, { display: 'flex' }))
   })
 
-  test('composes static cx styles into every runtime StyleSet leaf', () => {
+  test('rejects cx overrides of a dynamic recipe', () => {
     const fixture = createFoldFixture()
     const result = fixture.foldStyleSets(`
       import { css, cva, cx } from 'styled-system/css'
@@ -256,16 +256,10 @@ describe('static style-set folding', () => {
     `)
 
     expect(result.skipped).not.toContainEqual(expect.objectContaining({ name: 'cx', reason: 'dynamic' }))
-    const cx = result.folded.find((entry) => entry.name === 'cx')
-    expect(withoutMergeCodes(cx?.classNames)).toContain('c_blue.500')
-    expect(withoutMergeCodes(cx?.classNames)).not.toContain('c_gray.500')
-    // The later static color makes every recipe state identical, so the reduced map itself
-    // disappears instead of shipping a one-leaf runtime lookup.
-    expect(withoutMergeCodes(result.code)).toContain('=> "c_blue.500"')
-    expect(result.code).not.toContain('cvaMap(')
+    expect(result.skipped).toContainEqual(expect.objectContaining({ name: 'cx', reason: 'recipe-composition' }))
   })
 
-  test('inline sva slot accesses share atoms with css, including finite runtime variants', () => {
+  test('inline sva slot accesses resolve component classes, including finite runtime variants', () => {
     const fixture = createFoldFixture()
     const result = fixture.foldStyleSets(`
       import { css, sva } from 'styled-system/css'
@@ -284,8 +278,12 @@ describe('static style-set folding', () => {
       export const utility = css({ display: 'flex' })
     `)
 
-    expect(result.code).toContain(JSON.stringify(fixture.runtimeCss({ display: 'flex', opacity: 0.8 })))
-    expect(result.code).toContain('cvaMap([tone]')
+    expect(result.code).toContain(
+      JSON.stringify(
+        [fixture.componentClass(0, { display: 'flex' }), fixture.componentClass(1, { opacity: 0.8 })].join(' '),
+      ),
+    )
+    expect(result.code).toContain('cvaJoin([tone]')
     expect(result.code).not.toMatch(/sva_[a-z0-9]+__/)
     expect(result.folded.some((entry) => withoutMergeCodes(entry.classNames).includes('d_flex'))).toBe(true)
   })
@@ -305,8 +303,10 @@ describe('static style-set folding', () => {
 
     expect(result.code).toContain(
       JSON.stringify({
-        root: fixture.runtimeCss({ display: 'flex' }),
-        label: fixture.runtimeCss({ color: 'gray.500' }),
+        root: fixture.componentClass(0, { display: 'flex' }),
+        label: [fixture.componentClass(0, { color: 'red.300' }), fixture.componentClass(1, { color: 'gray.500' })].join(
+          ' ',
+        ),
       }),
     )
     expect(result.code).toContain('cvaMap([tone]')
@@ -392,7 +392,7 @@ describe('a responsive or conditional selection', () => {
       import { buttonStyle } from 'styled-system/recipes'
       export const Button = (size) => buttonStyle({ size })
     `)
-    expect(result.code).toContain('cvaMap(')
+    expect(result.code).toContain('cvaJoin(')
     expect(result.skipped).toEqual([])
   })
 })
@@ -422,11 +422,17 @@ describe('inline recipes that differ only in key order', () => {
     // while the stylesheet pass failed on the file.
     expect(() => fixture.ctx.assertExtracted(fixture.ctx.parseFailures.keys())).not.toThrow()
     expect(result.skipped).toEqual([])
-    expect(withoutMergeCodes(result.code)).toContain('export const x = "p_4px"')
-    expect(withoutMergeCodes(result.code)).toContain('export const y = "p_1px"')
+    for (const cls of [fixture.componentClass(1, { padding: '1px' }), fixture.componentClass(2, { padding: '4px' })]) {
+      expect(result.code).toContain(cls)
+      expect(fixture.getStyleSetCss()).toContain('.' + cls)
+    }
+    for (const cls of [fixture.componentClass(1, { padding: '4px' }), fixture.componentClass(2, { padding: '1px' })]) {
+      expect(result.code).toContain(cls)
+      expect(fixture.getStyleSetCss()).toContain('.' + cls)
+    }
     const css = withoutMergeCodes(fixture.getStyleSetCss())
-    expect(css).toMatch(/\.p_1px \{\s*padding: 1px/)
-    expect(css).toMatch(/\.p_4px \{\s*padding: 4px/)
+    expect(css).toMatch(/\._r-1-\w+ \{\s*padding: 1px/)
+    expect(css).toMatch(/\._r-2-\w+ \{\s*padding: 4px/)
   })
 
   test('compile across two files', () => {
@@ -451,8 +457,14 @@ describe('inline recipes that differ only in key order', () => {
     expect(() => fixture.ctx.assertExtracted(fixture.ctx.parseFailures.keys())).not.toThrow()
     expect(first.skipped).toEqual([])
     expect(second.skipped).toEqual([])
-    expect(withoutMergeCodes(first.code)).toContain('export const x = "p_4px"')
-    expect(withoutMergeCodes(second.code)).toContain('export const y = "p_1px"')
+    for (const cls of [fixture.componentClass(1, { padding: '1px' }), fixture.componentClass(2, { padding: '4px' })]) {
+      expect(first.code).toContain(cls)
+      expect(fixture.getStyleSetCss()).toContain('.' + cls)
+    }
+    for (const cls of [fixture.componentClass(1, { padding: '4px' }), fixture.componentClass(2, { padding: '1px' })]) {
+      expect(second.code).toContain(cls)
+      expect(fixture.getStyleSetCss()).toContain('.' + cls)
+    }
   })
 
   // Key order aside, one name still has one meaning: a declared name with other styles is a conflict.
@@ -518,7 +530,7 @@ describe('inline recipes that differ only in key order', () => {
 
     expect(() => fixture.ctx.assertExtracted(fixture.ctx.parseFailures.keys())).not.toThrow()
     expect(result.skipped).toEqual([])
-    expect(withoutMergeCodes(result.code)).toContain('export const x = "p_8px"')
-    expect(withoutMergeCodes(result.code)).toContain('export const y = "p_4px"')
+    expect(withoutMergeCodes(result.code)).toContain(fixture.componentClass(1, { padding: '8px' }))
+    expect(withoutMergeCodes(result.code)).toContain(fixture.componentClass(1, { padding: '4px' }))
   })
 })

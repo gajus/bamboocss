@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { createContext } from '@bamboocss/fixture'
+import { createRecipeLookups } from '../src/recipe-table'
 import { createRuntimeCss } from '../src/runtime-css'
 import { createStaticStyleSetCompiler } from '../src/style-set'
 
@@ -9,18 +10,21 @@ const compiler = () => {
 }
 
 describe('static style sets', () => {
-  test('recipe declarations and css declarations allocate the same atoms', () => {
+  test('keeps component fragments distinct from utilities and other cascade positions', () => {
     const styles = compiler()
-    const recipe = styles.resolveRecipe({ base: { display: 'flex' } })
-
-    expect(recipe).toEqual({ display: 'flex' })
-    expect(styles.className(recipe!)).toBe(styles.className({ display: 'flex' }))
+    const block = { display: 'flex', color: 'red' }
+    expect(styles.componentClass(0, block)).not.toBe(styles.className(block))
+    expect(styles.componentClass(0, block)).not.toBe(styles.componentClass(1, block))
+    expect(styles.componentClass(0, block)).toBe(styles.componentClass(0, { ...block }))
+    expect(styles.componentClass(0, {})).toBe('')
   })
 
-  test('composes base, selected variants and matching compounds before allocating classes', () => {
+  test('names the base, variants and compounds separately', () => {
     const styles = compiler()
-    const recipe = styles.resolveRecipe(
-      {
+    const recipe = createRecipeLookups({
+      styleCompiler: styles,
+      axes: [],
+      config: {
         base: { display: 'flex', color: 'red.300' },
         variants: {
           tone: {
@@ -35,17 +39,16 @@ describe('static style sets', () => {
         defaultVariants: { size: 'sm' },
         compoundVariants: [{ tone: 'quiet', size: ['sm', 'lg'], css: { opacity: 0.8 } }],
       },
-      { tone: 'quiet' },
-    )
+      selection: { tone: 'quiet' },
+    })
 
-    expect(recipe).toEqual({ display: 'flex', color: 'gray.500', padding: '1', opacity: 0.8 })
-    expect(styles.className(recipe!)).toBe(
-      styles.className({
-        display: 'flex',
-        color: 'gray.500',
-        padding: '1',
-        opacity: 0.8,
-      }),
+    expect(recipe.classes(undefined, new Set())).toBe(
+      [
+        styles.componentClass(0, { display: 'flex', color: 'red.300' }),
+        styles.componentClass(1, { color: 'gray.500' }),
+        styles.componentClass(2, { padding: '1' }),
+        styles.componentClass(3, { opacity: 0.8 }),
+      ].join(' '),
     )
   })
 
@@ -68,18 +71,15 @@ describe('static style sets', () => {
       defaultVariants: { size: 'sm' },
     }
 
-    expect(styles.resolveRecipe(config, {}, 'root')).toEqual({ display: 'flex', gap: '1' })
-    expect(styles.resolveRecipe(config, {}, 'label')).toEqual({ color: 'gray.500', fontSize: 'sm' })
-    expect(styles.resolveRecipe(config)).toBeUndefined()
-  })
-
-  test('declines conditional selections until their conditions can be preserved', () => {
-    const styles = compiler()
-    expect(
-      styles.resolveRecipe(
-        { variants: { size: { sm: { padding: '1' }, lg: { padding: '4' } } } },
-        { size: { base: 'sm', md: 'lg' } },
+    const recipe = createRecipeLookups({ config, styleCompiler: styles, axes: [], selection: {} })
+    expect(recipe.slots(new Set())).toEqual({
+      root: [styles.componentClass(0, config.base.root), styles.componentClass(1, config.variants.size.sm.root)].join(
+        ' ',
       ),
-    ).toBeUndefined()
+      label: [
+        styles.componentClass(0, config.base.label),
+        styles.componentClass(1, config.variants.size.sm.label),
+      ].join(' '),
+    })
   })
 })

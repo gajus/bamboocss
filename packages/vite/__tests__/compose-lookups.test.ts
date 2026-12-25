@@ -31,21 +31,20 @@ const compile = (source: string, prefix = '') => {
 }
 
 describe('cx over finite lookups', () => {
-  test('two recipes keep defaults, misses and later overrides', () => {
-    const { code, pick, sorted, runtime, css } = compile(
-      recipes + `export const pick = (tone, size) => cx(badge({ tone }), chip({ size }))`,
-      'demo',
+  test.each([
+    'cx(badge({tone}),chip({size}))',
+    'cx(badge({tone}), tones[key], css({padding:"4"}))',
+    'cx(tones[key], flag && chip({size}))',
+    'cx([badge({tone}), [chip({size})]])',
+    'cx(badge({tone}),chip({size}),badge({tone}),chip({size}))',
+    'cx(flag ? badge({tone}) : chip({size}))',
+  ])('rejects component composition in %s', (expression) => {
+    const result = createFoldFixture().foldInline(
+      head + recipes + dictionary + `export const pick = (tone, size, key, flag) => ${expression}`,
     )
-    expect(code).not.toContain('cx(')
-    for (const tone of [undefined, null, 'quiet', 'loud', 'unknown']) {
-      for (const size of [undefined, null, 'sm', 'md', 'unknown']) {
-        const color = tone === 'loud' ? 'red.500' : tone === undefined || tone === 'quiet' ? 'gray.500' : 'gray.700'
-        const a = css({ display: 'flex', color })
-        const b = size === 'sm' ? css({ padding: '2' }) : size === 'md' ? css({ padding: '4', color: 'blue.500' }) : ''
-        expect(sorted(pick(tone, size))).toEqual(sorted(runtime.cx(a, b)))
-      }
-    }
+    expect(result.skipped).toContainEqual(expect.objectContaining({ reason: 'recipe-composition' }))
   })
+
   test('computed style access reads the key once, with a missing-key fallback', () => {
     const { code, pick, sorted, runtime, css } = compile(
       dictionary + `export const pick = (key) => cx(base, tones[key])`,
@@ -68,48 +67,6 @@ describe('cx over finite lookups', () => {
     for (const key of ['missing', undefined, null, 'constructor', 'toString', '__proto__', Symbol()])
       expect(sorted(pick(key))).toEqual(sorted(base))
   })
-  test('evaluates each recipe and coerces its selector before evaluating the next one', () => {
-    const { pick, code } = compile(
-      recipes +
-        `
-      export const pick = read => cx(badge({ tone: read('tone') }), chip({ size: read('size') }))
-    `,
-    )
-    expect(code).not.toContain('cx(')
-    const seen: string[] = []
-    pick((key: string) => {
-      seen.push(key)
-      return {
-        toString() {
-          seen.push('coerce ' + key)
-          return key === 'tone' ? 'quiet' : 'sm'
-        },
-      }
-    })
-    expect(seen).toEqual(['tone', 'coerce tone', 'size', 'coerce size'])
-  })
-
-  test('combines a recipe, a computed property and a static override in order', () => {
-    const { pick, code, sorted, runtime, css } = compile(
-      recipes +
-        dictionary +
-        `
-      export const pick = (tone, size) => cx(chip({ size }), tones[tone], css({ padding: '1' }))
-    `,
-    )
-    expect(code).not.toContain('cx(')
-    expect(sorted(pick('quiet', 'md'))).toEqual(
-      sorted(
-        runtime.cx(
-          css({ padding: '4', color: 'blue.500' }),
-          css({ color: 'gray.500', gap: '2' }),
-          css({ padding: '1' }),
-        ),
-      ),
-    )
-    expect(sorted(pick('unknown', 'md'))).toEqual(sorted(css({ padding: '1', color: 'blue.500' })))
-  })
-
   test('computed keys retain JavaScript property semantics and later keys override earlier ones', () => {
     const { pick, code, sorted, css } = compile(`
       const choices = { undefined: css({ color: 'red.500' }), null: css({ color: 'gray.500' }), 1: css({ color: 'blue.500' }) }
@@ -119,35 +76,6 @@ describe('cx over finite lookups', () => {
     expect(sorted(pick(null, undefined))).toEqual(sorted(css({ color: 'red.500' })))
     expect(sorted(pick(1, 'unknown'))).toEqual(sorted(css({ color: 'blue.500' })))
     expect(pick('missing', 'missing')).toBe('')
-  })
-
-  test('precomputes element-only selections without a runtime join', () => {
-    const { code, skipped } = createFoldFixture().foldInline(
-      head +
-        recipes +
-        dictionary +
-        `
-      export const A = ({ tone, size }) => <div className={cx(badge({tone}), chip({size}))}>
-        <b className={cx(base, tones[tone])} />
-      </div>
-    `,
-    )
-    expect(skipped).toEqual([])
-    expect(code).not.toContain('cx(')
-    expect(code).not.toContain('cxCompound')
-  })
-
-  test('keeps a runtime join above the combination limit, including the rules for its inputs', () => {
-    const result = createFoldFixture().foldInline(
-      head +
-        recipes +
-        `
-      export const A = (a,b,c,d) => <div className={cx(badge({ tone:a }),chip({size:b}),badge({tone:c}),chip({size:d}))} />
-    `,
-    )
-    expect(result.code).toContain('cx(cvaMap(')
-    expect(result.joinGroups?.length).toBeGreaterThan(0)
-    expect(result.folded.flatMap((entry) => entry.classNames)).toContainEqual(expect.stringContaining(':'))
   })
 
   test.each(['tones.quiet = other', 'use(tones)', 'const alias = tones', 'use(tones[key])'])(
@@ -176,25 +104,6 @@ describe('cx over finite lookups', () => {
     expect(sorted(pick('loud', css({ color: 'blue.500' })))).toEqual(
       sorted(css({ display: 'flex', gap: '4', color: 'blue.500' })),
     )
-  })
-
-  test('a conditional second recipe only evaluates its selector on the chosen branch', () => {
-    const { code, pick } = compile(
-      recipes +
-        `
-      export const pick = (on, read) => cx(badge({ tone: 'quiet' }), on && chip({ size: read() }))
-    `,
-    )
-    expect(code).toContain('cx(')
-    let reads = 0
-    const read = () => {
-      reads++
-      return 'md'
-    }
-    pick(false, read)
-    expect(reads).toBe(0)
-    pick(true, read)
-    expect(reads).toBe(1)
   })
 
   test('a dictionary with a non-style value is not a finite style selection', () => {

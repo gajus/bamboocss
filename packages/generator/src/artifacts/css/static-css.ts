@@ -1,7 +1,11 @@
 import type { Context } from '@bamboocss/core'
 import type { Stylesheet } from '@bamboocss/core'
 
-export const generateStaticCss = (ctx: Context, sheet?: Stylesheet, options?: { atomizeRecipes?: boolean }) => {
+export const generateStaticCss = (
+  ctx: Context,
+  sheet?: Stylesheet,
+  options?: { atomizeRecipes?: boolean; componentRecipes?: boolean },
+) => {
   const { config, staticCss } = ctx
   const engine = staticCss.process(ctx.config.staticCss ?? {}, sheet, options)
 

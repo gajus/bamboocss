@@ -28,8 +28,8 @@ A style that varies uses a declared, finite recipe axis: Bamboo precompiles ever
 decision table behind. An open value such as `css({ color: tone })` is rejected because no finite stylesheet can back
 every value it might produce.
 
-Beyond the CPU saved per call, recipe configs and the style engine disappear from the production bundle, and identical
-declarations from every recipe and `css()` call share one atom and one CSS rule.
+The compiler removes recipe configurations from the production bundle. Utility atoms share individual declarations, and
+recipe classes group declarations that apply together.
 
 ### A green build means a complete stylesheet
 

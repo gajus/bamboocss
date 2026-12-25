@@ -12,9 +12,8 @@ import { compiledRuntime, createFoldFixture } from './fixture'
  * a variant can be in (declared, omitted, `null` and unknown), so no single edge of the table is
  * all that gets measured. `.root` is the table that leaves a decision out: `tone` styles only
  * the icon, so its root node decides `size`. `button` has three variants of three values, each
- * styling a property of its own: past `SEGMENT_ABOVE_STATES`, so it is compiled in segments, which
- * `cvaJoin` reads. `composed` hands it to `cx` with a class of the caller's, as a wrapper forwarding
- * one does: what the string `cvaJoin` returns again for a selection is for.
+ * styling a property of its own. `cvaJoin` joins the segments. `composed` benchmarks
+ * a component that also accepts an external class.
  *
  * `variant` is a button written as `cx()` over `css()` calls, a state and two variants setting the
  * background and color, and flags the width, the gap and the opacity: forty-eight combinations, past
@@ -60,7 +59,7 @@ export const variant = (active, kind, wide, spaced, dim) => cx(base, !active && 
 export const forwarded = (active, kind, wide, spaced, dim, className) => cx(base, !active && inactive, kind === 'secondary' && secondary, kind === 'ghost' && ghost, wide && full, spaced && roomy, dim && faint, className)
 export const className = (tone, size) => badge({ tone, size })
 export const segmented = (tone, size, shape) => button({ tone, size, shape })
-export const composed = (tone, size, shape, className) => cx(button({ tone, size, shape }), className)
+export const composed = (tone, size, shape, className) => [button({ tone, size, shape }), className].filter(Boolean).join(' ')
 export const root = (tone, size) => field({ tone, size }).root
 export const slots = (tone, size) => field({ tone, size })
 `
@@ -164,7 +163,7 @@ describe(`compiled recipe lookup x${CALLS}`, () => {
   )
 
   bench(
-    'cx(button({ tone, size, shape }), className), in segments',
+    'button({ tone, size, shape }) with an external class',
     () => {
       for (let i = 0; i < CALLS; i++) sink += compiled.composed(tones[i], sizes[i], shapes[i], 'card-action').length
     },

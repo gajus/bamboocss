@@ -244,12 +244,13 @@ describe('a mixin composed with anything else', () => {
     expect(valueOf(compiled, 'letter-spacing')).toBe('0.1em')
   })
 
-  test("cx() keeps a recipe's mixin beside a css() mixin", () => {
+  test('a component mixin and a utility mixin can style the same element', () => {
     const compiled = compile(
       `const card = cva({ base: { mixin: 'layerCard', padding: '4' } })\n` +
-        `export const A = cx(card(), css({ mixin: 'textBody' }))`,
+        `export const A = card()\nexport const B = css({ mixin: 'textBody' })`,
     )
 
+    compiled.classes += ' ' + compiled.exports.B
     expect(valueOf(compiled, 'border-width')).toBe('1px')
     expect(valueOf(compiled, 'background')).toBe('#fafafa')
     expect(valueOf(compiled, 'font-size')).toBe('16px')
@@ -384,7 +385,7 @@ describe('a mixin that is the whole style set', () => {
 
     expect(A).toBe(D)
     expect(B).toBe(D)
-    expect(C).toBe(D)
+    expect(C).toMatch(/^_r-0-\w+$/)
     expect(valueOf(compiled, 'color')).toBe('red')
   })
 
@@ -486,7 +487,8 @@ describe('a mixin under a selector or condition', () => {
     )
     const { A, B } = compiled.exports
 
-    expect(valueAt(compiled.css, { tag: 'input', classes: B!, parent: { classes: A! } }, 'font-size')).toBe('14px')
+    expect(valueAt(compiled.css, { tag: 'input', classes: '', parent: { classes: A! } }, 'font-size')).toBe('14px')
+    expect(valueAt(compiled.css, { tag: 'input', classes: B!, parent: { classes: A! } }, 'font-size')).toBe('16px')
   })
 })
 
@@ -539,6 +541,7 @@ describe('a mixin setting anything under a selector or condition', () => {
     )
     const { A, B } = compiled.exports
 
-    expect(valueAt(compiled.css, { classes: `${A} ${B}` }, 'color', { hover: true })).toBe('yellow')
+    expect(valueAt(compiled.css, { classes: A! }, 'color', { hover: true })).toBe('yellow')
+    expect(valueAt(compiled.css, { classes: `${A} ${B}` }, 'color', { hover: true })).toBe('green')
   })
 })

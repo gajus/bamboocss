@@ -1,4 +1,4 @@
-import { cva, cx } from '@/styled-system/css'
+import { cva } from '@/styled-system/css'
 
 const preStyles = cva({
   base: {
@@ -28,5 +28,10 @@ const preStyles = cva({
 
 export const Pre = (props: React.ComponentProps<'pre'>) => {
   const { className = '', ...rest } = props
-  return <pre className={cx(preStyles({ hasFilename: false }), 'scroll-area', className)} {...rest} />
+  return (
+    <pre
+      className={[preStyles({ hasFilename: false }), 'scroll-area', className].filter(Boolean).join(' ')}
+      {...rest}
+    />
+  )
 }

@@ -44,7 +44,7 @@ export const Badge = (props) => <span class={css({ fontWeight: 'bold' })}>{props
 export const Label = ({ title, children }) => <em title={title} class={css({ fontStyle: 'italic' })}>{children}</em>
 export const Chip = (props) => {
   const [variants, rest] = chip.splitVariantProps(props)
-  return <b {...rest} class={cx(chip(variants), props.class)} />
+  return <b {...rest} class={chip(variants)} />
 }
 `,
   )

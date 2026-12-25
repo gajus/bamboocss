@@ -7,8 +7,9 @@ Styles in Bamboo are written as objects.
 
 ## Atomic Styles
 
-Bamboo generates an atomic stylesheet from your styles, in the `@layer utilities` cascade layer. Author them with the
-`css` function, which accepts a style object and returns a className string.
+Bamboo compiles `css()` and patterns to atomic classes in `@layer utilities`. [Recipes](/docs/concepts/recipes) produce
+component classes in `@layer recipes`. Author them with the `css` function, which accepts a style object and returns a
+className string.
 
 ```jsx
 import { css } from '../styled-system/css'
@@ -326,7 +327,7 @@ The compiler can enumerate both tones and compile the runtime selection. An arbi
 style object has no such finite set; use [dynamic styling](/docs/guides/dynamic-styling) for values that must remain
 open.
 
-For a statically known pattern or recipe selection, compose the resulting styles through `cx()`:
+Use `cx()` for patterns and atomic utilities. Apply recipe classes directly.
 
 ```tsx
 import { css, cva, cx } from '../styled-system/css'
@@ -335,11 +336,10 @@ import { flex } from '../styled-system/patterns'
 const patternClass = cx(flex({ align: 'center' }), css({ color: 'blue.400' }))
 
 const button = cva({ base: { display: 'flex', color: 'red.500' } })
-const recipeClass = cx(button(), css({ color: 'blue.400' }))
+const recipeClass = button()
 ```
 
-Both examples keep the layout and apply the blue color. A slot of an inline `sva` composes the same way:
-`cx(card({ size }).root, css({ color: 'blue.400' }))`.
+The same rule applies to slots. Use `className={card({ size }).root}`.
 
 ### Classname concatenation
 
@@ -409,8 +409,9 @@ not statically available, so replacing `className` with `css(base, props.css)` d
 Important or not, the later class wins, as in `css(a, b)`: a component's `color: 'red.500!'` gives way to a `color`
 passed in.
 
-A class that is not a utility atom is kept as written. A hand-written one, or one from another library, usually wins
-anyway: everything Bamboo emits lives in a cascade layer, and unlayered CSS beats layered CSS whatever its specificity.
+Hand-written classes and classes from other libraries pass through unchanged. Unlayered normal declarations take
+priority over layered normal declarations. `cx()` rejects recipe and slot classes. See
+[recipe classes and overrides](/docs/concepts/merging-styles#recipe-classes-and-overrides).
 
 The compiler reports every mix with an opaque string under `opaque-composition`, apart from ordinary rejected calls, so
 [`reportSkipped`](/docs/guides/source-transformation) and the build summary can name them.

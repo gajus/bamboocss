@@ -1,3 +1,5 @@
+import { compact } from '@bamboocss/shared'
+import type { Dict } from '@bamboocss/types'
 import { createContext } from '@bamboocss/fixture'
 import { describe, expect, test } from 'vitest'
 import { createRecipeLookups } from '../src/recipe-table'
@@ -108,22 +110,75 @@ const assignments = (config: StyleSetRecipeConfig, axes: readonly string[]) =>
     [{}],
   )
 
+// Independent oracle for the generated tables, evaluated one selection at a time.
+const isRecord = (value: unknown): value is Dict => value !== null && typeof value === 'object' && !Array.isArray(value)
+const matchesCompound = (
+  compound: Record<string, unknown>,
+  selection: Dict,
+  variants: StyleSetRecipeConfig['variants'],
+) => {
+  for (const [key, expected] of Object.entries(compound)) {
+    if (key === 'css') continue
+    const declared = variants?.[key]
+    const selected = selection[key]
+    // The named-rule representation has no class for an absent or undeclared value, so a
+    // compound selector requiring it can never match. Preserve that behavior when replacing
+    // the selector with a complete StyleSet; this also makes static and finite-miss paths agree.
+    if (selected == null || !declared || !Object.hasOwn(declared, String(selected))) return false
+    const alternatives = Array.isArray(expected) ? expected : [expected]
+    // Variant classes are named through property-key coercion. A boolean `false` selection
+    // and a compound value written as `'false'` therefore select the same CSS conjunction.
+    if (!alternatives.some((value) => value != null && String(selected) === String(value))) return false
+  }
+  return true
+}
+
+const recipeFragments = (config: StyleSetRecipeConfig, input: Dict = {}, slot?: string) => {
+  const slots = Array.isArray(config.slots) ? config.slots : undefined
+  if (Boolean(slots) !== Boolean(slot)) return undefined
+  if (slot && !slots?.includes(slot)) return undefined
+
+  const selection = { ...(config.defaultVariants ?? {}), ...compact(input) }
+  if (Object.values(selection).some((value) => isRecord(value))) return undefined
+
+  const fragments: Array<{ place: number; styles: Dict }> = []
+  const take = (place: number, candidate: unknown) => {
+    if (!isRecord(candidate)) return
+    const styles = slot ? candidate[slot] : candidate
+    if (isRecord(styles)) fragments.push({ place, styles })
+  }
+
+  take(0, config.base)
+
+  // Recipe rules are emitted in declaration order, and later variant axes therefore win
+  // when two selected axes write the same property. A call site's object-key order never
+  // changes that CSS precedence. Resolve in the config's order as well, so replacing those
+  // rules with one complete StyleSet is behavior-preserving and an opaque props object does
+  // not make precedence depend on how a caller happened to construct it.
+  const variants = Object.keys(config.variants ?? {})
+  variants.forEach((variant, index) => {
+    const value = selection[variant]
+    if (value == null) return
+    take(1 + index, config.variants?.[variant]?.[String(value)])
+  })
+
+  ;(config.compoundVariants ?? []).forEach((compound, index) => {
+    if (!isRecord(compound) || !matchesCompound(compound, selection, config.variants)) return
+    take(1 + variants.length + index, compound.css)
+  })
+
+  return fragments
+}
+
 const compareAll = (seed: number, slots?: string[]) => {
   const { config, selection, axes } = recipeFrom(seed, slots)
-  const lookupsAt = (segmentAbove: number) =>
-    createRecipeLookups({
-      config,
-      selection,
-      axes,
-      styleCompiler,
-      maxRecipeStates: Number.POSITIVE_INFINITY,
-      segmentAbove,
-    })
-  const split = lookupsAt(0)
+  const split = createRecipeLookups({ config, selection, axes, styleCompiler })
   const rows = assignments(config, axes)
   const expectedOf = (assignment: Record<string, unknown>, slot: string | undefined) => {
-    const styles = styleCompiler.resolveRecipe(config, { ...selection, ...assignment }, slot)
-    return styles ? styleCompiler.className(styles) : ''
+    return recipeFragments(config, { ...selection, ...assignment }, slot)!
+      .map(({ place, styles }) => styleCompiler.componentClass(place, styles))
+      .filter(Boolean)
+      .join(' ')
   }
   const fail = (what: string, assignment: Record<string, unknown>, actual: unknown, expected: unknown) => {
     throw new Error(
@@ -134,7 +189,7 @@ const compareAll = (seed: number, slots?: string[]) => {
 
   let segmented = false
   for (const slot of slots ?? [undefined]) {
-    const lookup = split.classes(slot, [], [], new Set())
+    const lookup = split.classes(slot, new Set())
     if (Array.isArray(lookup) && typeof lookup[0] !== 'number') segmented = true
     for (const assignment of rows) {
       const actual =
@@ -149,9 +204,9 @@ const compareAll = (seed: number, slots?: string[]) => {
     }
   }
 
-  // The whole object, as a lookup per slot and as one table of slot objects.
-  for (const lookups of slots ? [split, lookupsAt(Number.POSITIVE_INFINITY)] : []) {
-    const whole = lookups.slots(new Set())
+  // The whole object, as a lookup per slot.
+  if (slots) {
+    const whole = split.slots(new Set())
     for (const assignment of rows) {
       const actual = cvaMap(
         axes.map((axis) => assignment[axis]),

@@ -36,15 +36,12 @@ export const assembleExtractedSheet = (
     prunePreflight = true,
   }: AssembleExtractedSheetOptions = {},
 ): Stylesheet => {
-  ctx.encoder.atomizeObservedRecipes()
-
   const sheet = ctx.createSheet()
   if (layerParams) {
-    const recipeLayer = ctx.config.layers?.recipes ?? 'recipes'
-    sheet.layers.root.prepend(`@layer ${sheet.layers.layerNames.filter((name) => name !== recipeLayer).join(', ')};`)
+    ctx.appendLayerParams(sheet)
   }
 
-  ctx.appendBaselineCss(sheet, { atomizeRecipes: true })
+  ctx.appendBaselineCss(sheet, { componentRecipes: true })
 
   const collectElements = prunePreflight && prunesPreflight(ctx.config.preflight)
   const pruneKeyframes = Boolean(ctx.config.prune?.keyframes)

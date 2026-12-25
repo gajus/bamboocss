@@ -62,6 +62,7 @@ export function generateRecipes(ctx: Context, filters?: ArtifactFilters) {
       js: jsCode,
 
       dts: outdent`
+        ${ctx.file.importType('RecipeClass', '../types/recipe')}
         ${ctx.file.importType('DistributiveOmit, Pretty', '../types/system-types')}
 
         interface ${upperName}Variant {
@@ -84,7 +85,7 @@ export function generateRecipes(ctx: Context, filters?: ArtifactFilters) {
           ${Recipes.isSlotRecipeConfig(config) ? `__slot: ${upperName}Slot` : ''}
           __type: ${upperName}VariantProps
           (props?: ${upperName}VariantProps): ${
-            Recipes.isSlotRecipeConfig(config) ? `Pretty<Record<${upperName}Slot, string>>` : 'string'
+            Recipes.isSlotRecipeConfig(config) ? `Pretty<Record<${upperName}Slot, RecipeClass>>` : 'RecipeClass'
           }
           splitVariantProps<Props extends ${upperName}VariantProps>(props: Props): [${upperName}VariantProps, Pretty<DistributiveOmit<Props, keyof ${upperName}VariantProps>>]
         }

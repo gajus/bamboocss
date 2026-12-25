@@ -81,10 +81,12 @@ for (const [version, create, run] of [
       import { live } from './active'
       const h = (_, props) => props.className
       const tones = { quiet: css({ width: '[120.12px]', height: '[210.12px]' }), loud: css({ width: '[120.13px]', height: '[210.13px]' }) }
-      const size = cva({ variants: { big: { true: { width: '[120.14px]' } } } })
-      const badge = cva({ base: { height: '[210.15px]' }, variants: { loud: { true: { width: '[120.15px]' } } } })
+      const badge = cva({ base: { height: '[210.15px]' }, variants: {
+        loud: { true: { width: '[120.15px]' } },
+        big: { true: { width: '[120.14px]' } }
+      } })
       export const byKey = (key) => <i className={cx(tones[key], css({ width: '[120.16px]' }))} />
-      export const byRecipe = (loud, big) => <i className={cx(badge({ loud }), size({ big }))} />
+      export const byRecipe = (loud, big) => <i className={badge({ loud, big })} />
       const styles = {
         local: css({ width: '[123.98px]', height: '[456.98px]' }),
         wider: css({ width: '[123.95px]' }),
@@ -145,7 +147,8 @@ for (const [version, create, run] of [
         expect(sheet).toContain(`.${name.replaceAll(/[^\w-]/g, (c) => '\\' + c)}`)
       }
     }
-    expect(entry.byRecipe(true, true)).toBe(entry.byRecipe(false, true))
+    expect(entry.byRecipe(true, true).split(' ')).toHaveLength(3)
+    expect(entry.byRecipe(true, true).split(' ').at(-1)).toBe(entry.byRecipe(false, true).split(' ').at(-1))
     expect(entry.byRecipe(true, true)).not.toBe(entry.byRecipe(true, false))
     expect(entry.byKey('quiet')).not.toBe(entry.byKey('loud'))
     expect(sheet).not.toContain('123.91px')

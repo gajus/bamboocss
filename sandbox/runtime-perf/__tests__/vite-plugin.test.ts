@@ -1,3 +1,4 @@
+import { componentClass } from '@bamboocss/core'
 import { withoutMergeCodes } from '@bamboocss/fixture'
 import {
   existsSync,
@@ -76,7 +77,7 @@ const readOutputFiles = (directory: string, extension: string) =>
     : ''
 
 describe('vite plugin, real build', () => {
-  test('shares recipe and utility atoms through a real build', async () => {
+  test('separates recipe rules and utility atoms through a real build', async () => {
     const entry = join(cwd, 'src/__static-composition-test.tsx')
     writeFileSync(
       entry,
@@ -92,7 +93,7 @@ describe('vite plugin, real build', () => {
             },
           },
         })
-        export const className = cx(box({ state: 'selected' }), css({ width: '[123.4567px]', color: 'blue600' }))
+        export const className = [box({ state: 'selected' }), css({ width: '[123.4567px]', color: 'blue600' })].join(' ')
         const dynamicBadge = cva({
           base: { minWidth: '[456.789px]' },
           variants: {
@@ -133,14 +134,14 @@ describe('vite plugin, real build', () => {
       expect(js).toMatch(/"[\w[]\S*_\S+ \S+_\S+/)
       expect(js).toContain('w_[123.4567px]')
       expect(js).toContain('c_blue600')
-      expect(js).toContain('h_[234.5678px]')
+      expect(js).toContain(componentClass('', 1, { height: '[234.5678px]' }))
       expect(js).not.toContain('red600')
       expect(js).not.toContain('createCss')
       expect(js).not.toContain('viewTransition(')
-      expect(js).toContain('cvaMap')
+      expect(js).toContain('cvaJoin')
       expect(css).toMatch(/\.\S+_\S+\s*\{/)
       expect(css).toContain('123.4567px')
-      expect(css.match(/width:\s*123\.4567px/g)).toHaveLength(1)
+      expect(css.match(/width:\s*123\.4567px/g)).toHaveLength(2)
       expect(css).toMatch(/height:\s*234\.5678px/)
       expect(css).not.toContain('345.6789px')
       expect(css).toMatch(/min-width:\s*456\.789px/)
@@ -148,7 +149,7 @@ describe('vite plugin, real build', () => {
       expect(css).toMatch(/max-width:\s*678\.912px/)
       expect(css).toMatch(/opacity:\s*0\.75/)
       expect(css).toMatch(/opacity:\s*0\.314159/)
-      expect(css).not.toMatch(/@layer recipes\{/)
+      expect(css).toMatch(/@layer recipes\{/)
 
       // Execute the emitted decision table, then verify every runtime class has a retained
       // selector. This catches drift between the generated helper, the fold's table format,
@@ -1055,7 +1056,7 @@ describe.sequential('vite plugin, real rebuild', () => {
       expect(transformCalls, 'the Bamboo-compiled entry took Rollup’s cached transform path').toBe(1)
       expect(error?.message).toContain('cached transform metadata')
       expect(error?.message).toContain(JSON.stringify(slash(staleEntry)))
-      expect(error?.message).toContain('version 1; expected schema version 11')
+      expect(error?.message).toContain('version 1; expected schema version 12')
       expect(error?.message).toContain('cached JavaScript may still name CSS classes whose rules would be dropped')
       expect(error?.message).toContain('Restart Vite to invalidate its in-memory transform cache')
     } finally {
@@ -1086,7 +1087,7 @@ describe.sequential('vite plugin, real rebuild', () => {
           throw new Error('test fixture could not observe Bamboo transform metadata')
         }
         expect(artifact).toMatchObject({
-          version: 11,
+          version: 12,
           classNames: [expect.stringMatching(new RegExp(`^_[\\w-]{6}:w_\\[${width.replace('.', '\\.')}\\]$`))],
           integrity: expect.any(String),
         })
@@ -1170,7 +1171,7 @@ describe.sequential('vite plugin, real rebuild', () => {
       expect(transformCalls, 'the altered Bamboo entry took Rollup’s cached transform path').toBe(1)
       expect(error?.message).toContain('cached transform metadata')
       expect(error?.message).toContain(JSON.stringify(slash(integrityEntry)))
-      expect(error?.message).toContain('schema version 11 integrity check')
+      expect(error?.message).toContain('schema version 12 integrity check')
       expect(error?.message).toContain('cached JavaScript may still name CSS classes whose rules would be dropped')
       expect(error?.message).toContain('Restart Vite to invalidate its in-memory transform cache')
     } finally {
@@ -1211,7 +1212,7 @@ describe.sequential('vite plugin, real rebuild', () => {
           throw new Error('test fixture could not observe Bamboo transform metadata')
         }
         expect(artifact).toMatchObject({
-          version: 11,
+          version: 12,
           classNames: [expect.stringMatching(new RegExp(`^_[\\w-]{6}:w_\\[${width.replace('.', '\\.')}\\]$`))],
           integrity: expect.any(String),
         })
@@ -5156,7 +5157,7 @@ describe('vite plugin, real dev server', () => {
 
     try {
       for (const environment of environments) {
-        expect(await codeOf(environment), environment).toContain('c_red600')
+        expect(await codeOf(environment), environment).toContain(componentClass('', 1, { color: 'red600' }))
       }
 
       writeRecipe('blue600')
@@ -5171,10 +5172,12 @@ describe('vite plugin, real dev server', () => {
         let code = ''
         do {
           code = await codeOf(environment)
-        } while (!code.includes('c_blue600') && Date.now() < deadline)
+        } while (!code.includes(componentClass('', 1, { color: 'blue600' })) && Date.now() < deadline)
 
-        expect(code, `${environment}: the recipe edit never reached the module that calls it`).toContain('c_blue600')
-        expect(code, environment).not.toContain('c_red600')
+        expect(code, `${environment}: the recipe edit never reached the module that calls it`).toContain(
+          componentClass('', 1, { color: 'blue600' }),
+        )
+        expect(code, environment).not.toContain(componentClass('', 1, { color: 'red600' }))
       }
     } finally {
       await server.close()
@@ -6106,7 +6109,7 @@ describe.sequential('per-route stylesheets', () => {
     return { output, sheets, source, entrySheet, routeSheet, chunkOf, manifest, builtHtml }
   }
 
-  const assertSplit = (built: Awaited<ReturnType<typeof buildSplit>>) => {
+  const assertSplit = (built: Awaited<ReturnType<typeof buildSplit>>, minified = false) => {
     const { sheets, source, entrySheet, routeSheet, chunkOf, manifest, builtHtml } = built
     expect(entrySheet, 'the entry sheet').toBeDefined()
     const entryCss = source(entrySheet!)
@@ -6126,9 +6129,10 @@ describe.sequential('per-route stylesheets', () => {
     expect(cssA, 'its conditional atom too, under its layer and selector').toContain('811.2px')
     expect(cssA, 'nothing shared').not.toContain('812.2px')
     expect(cssA, 'no sentinel: it is not a sheet the late pass should prune again').not.toContain('--made-with-bamboo')
-    expect(cssA, 'the layer order comes first').toMatch(
-      /^\s*@layer reset,base,tokens,utilities;\s*@layer utilities\s*\{\s*@layer u0\s*\{/,
-    )
+    // This fixture uses only utilities. LightningCSS drops the unused recipes layer.
+    const order = minified ? 'reset,base,tokens,utilities' : 'reset,base,tokens,recipes,utilities'
+    expect(cssA.trimStart().startsWith(`@layer ${order};`), 'the layer order comes first').toBe(true)
+    expect(cssA.slice(cssA.indexOf(';') + 1)).toMatch(/^\s*@layer utilities\s*\{\s*@layer u0\s*\{/)
     const cssB = source(sheetB!)
     expect(cssB, 'a breakpoint atom keeps its query').toMatch(/@media[^{]*\{[^}]*813\.3px/)
     expect(cssB).not.toContain('812.2px')
@@ -6180,7 +6184,7 @@ describe.sequential('per-route stylesheets', () => {
   // Vite 8 minifies CSS with LightningCSS by default, which removes the utilities' order statement
   // before Bamboo splits the sheet. Every split ran unminified above, so none saw that.
   test('Vite 8 keeps breakpoint order across route sheets under its default minifier', async () => {
-    assertSplit(await buildSplit(buildVite8 as unknown as typeof build, {}))
+    assertSplit(await buildSplit(buildVite8 as unknown as typeof build, {}), true)
   }, 60_000)
 
   /**
@@ -6348,18 +6352,8 @@ describe.sequential('per-route stylesheets', () => {
     assertJoinedAtRuntime(await buildJoinedAtRuntime(buildVite8 as unknown as typeof build))
   }, 60_000)
 
-  /**
-   * Three possible badge results and two chip results. A budget of four allows each
-   * recipe separately but leaves their six combinations to the runtime join.
-   *
-   * Each lookup is compiled to a class string of its own, so no string holds an answer of one
-   * beside an answer of the other, though both land on the element. Where they set one value
-   * through two properties, important ones here, which share a layer, only their order decides.
-   * Route a alone uses the badge's second border and the chip's, and route b shares the badge's
-   * first, which keeps that one in the entry sheet. Moved out, route a's two would sit in a sheet
-   * ordered after the entry's, where the unsplit sheet orders them by rank: the same build, styled
-   * differently once split. The join is recorded, and they stay with the atom they meet.
-   */
+  // A shared first-axis rule can keep a competing second-axis rule in the
+  // entry sheet. Independent properties can load with the route.
   const buildRecipeJoin = async (
     run: typeof build,
     { badge, chip, important = '' }: { badge: string; chip: string; important?: string },
@@ -6376,21 +6370,22 @@ describe.sequential('per-route stylesheets', () => {
     )
     writeFileSync(
       routeA,
-      `import { cva, cx } from '../styled-system/css'\n` +
-        `const badge = cva({ variants: { tone: { a: { ${badge}: ${value('701.1px')} }, b: { ${badge}: ${value('701.2px')} } } } })\n` +
-        `const chip = cva({ variants: { size: { a: { ${chip}: ${value('702.1px')} } } } })\n` +
-        `export const render = (tone, size) => cx(badge({ tone }), chip({ size }))\n`,
+      `import { cva } from '../styled-system/css'\n` +
+        `const badge = cva({ variants: { tone: { a: { ${badge}: ${value('701.1px')} }, b: { ${badge}: ${value('701.2px')} } },
+          size: { a: { ${chip}: ${value('702.1px')} } } } })\n` +
+        `export const render = (tone, size) => badge({ tone, size })\n`,
     )
     writeFileSync(
       routeB,
-      `import { css } from '../styled-system/css'\n` +
-        `export const render = () => css({ ${badge}: ${value('701.1px')} })\n`,
+      `import { cva } from '../styled-system/css'\n` +
+        `const badge = cva({ variants: { tone: { a: { ${badge}: ${value('701.1px')} } } } })\n` +
+        `export const render = () => badge({tone:'a'})\n`,
     )
     const { sheets, source, entrySheet } = await buildSplit(run, { minify: false }, maxRecipeStates)
     return { entryCss: source(entrySheet!), routeSheets: sheets.filter((sheet) => sheet !== entrySheet).map(source) }
   }
 
-  test('keeps the atoms a runtime join of compiled calls puts on one element in one sheet', async () => {
+  test('keeps competing variant rules together with the shared first axis', async () => {
     const borders = { badge: 'borderWidth', chip: 'borderTopWidth', important: '!' }
     const { entryCss, routeSheets } = await buildRecipeJoin(build, borders, 4)
 
@@ -6400,21 +6395,22 @@ describe.sequential('per-route stylesheets', () => {
     }
   }, 60_000)
 
-  // Of two widths, `cx` leaves the last: joined as the page runs or as it is compiled, no element
-  // carries both, and the ones route a alone uses load with it.
   test.each([
-    ['runtime', 4],
-    ['compiled', undefined],
+    ['small', 4],
+    ['default', undefined],
   ])(
-    'a %s recipe join lets exclusive widths load with their route',
+    'independent recipe declarations load with their route (%s budget)',
     async (_, maxRecipeStates) => {
-      const widths = { badge: 'width', chip: 'width' }
+      const widths = { badge: 'width', chip: 'height' }
       const { entryCss, routeSheets } = await buildRecipeJoin(build, widths, maxRecipeStates)
-      expect(entryCss).toContain('701.1px')
-      for (const value of ['701.2px', '702.1px']) {
-        expect(entryCss).not.toContain(value)
-        expect(routeSheets.filter((sheet) => sheet.includes(value))).toHaveLength(1)
+      // Both widths belong to the same dynamic selection. The splitter
+      // conservatively keeps competing properties with the shared rule.
+      for (const width of ['701.1px', '701.2px']) {
+        expect(entryCss).toContain(width)
+        for (const sheet of routeSheets) expect(sheet).not.toContain(width)
       }
+      expect(entryCss).not.toContain('702.1px')
+      expect(routeSheets.filter((sheet) => sheet.includes('702.1px'))).toHaveLength(1)
     },
     60_000,
   )
@@ -6688,13 +6684,16 @@ describe.sequential('composed mixins', () => {
         .join('\n'),
     )
 
-    // The variant's mixin wins over the base, so the base colour is gone from the element.
+    // The variant's mixin is grouped under one class and comes after the base.
     const variant = js.match(/document\.body\.className = "([^"]*)"/)?.[1]
-    expect(variant?.split(' ')).toEqual(expect.arrayContaining(['c_red', 'ls_0.1em']))
-    expect(variant).not.toContain('c_green')
-    expect(variant).not.toContain('mixin_')
-    expect(css).toMatch(/\.c_red\s*\{\s*color:\s*red/)
-    expect(css).toMatch(/\.ls_0\\\.1em\s*\{\s*letter-spacing:\s*0\.1em/)
+    const [base, selected] = variant!.split(' ')
+    expect(base).toMatch(/^_r-0-/)
+    expect(selected).toMatch(/^_r-1-/)
+    expect(css.indexOf('.' + base)).toBeGreaterThan(-1)
+    expect(css.indexOf('.' + selected)).toBeGreaterThan(css.indexOf('.' + base))
+    const block = css.split('.' + selected)[1]!.split('}')[0]
+    expect(block).toMatch(/color:\s*red/)
+    expect(block).toMatch(/letter-spacing:\s*0\.1em/)
 
     // Alone too: its class ranked below every other utility on the element.
     expect(js.match(/document\.documentElement\.className = "([^"]*)"/)?.[1]).toBe('c_blue')

@@ -124,10 +124,11 @@ retargets `export { cx } from`, so every read follows, whether the compiler wrot
 against one run with them. `packages/vite/__tests__/compiled-runtime.test.ts` builds and serves a design system whose
 own `styled-system` answers wrong.
 
-**The compiler emits atomic utilities in every build.** The fold reports the class strings an element can receive,
-including the alternatives in recipe tables. The stylesheet only needs the corresponding utility rules. Runtime `cx()`
-reads a merge key from each token, so joining a class that overrides one declaration preserves the other tokens. Recipe
-`compoundVariants` still select style fragments before utilities are emitted.
+**The compiler emits atomic utilities and component recipes.** `css()` and patterns use mergeable atoms in `utilities`.
+Recipe classes in `recipes` group a base, variant value or compound per slot. The class key includes the position so
+equal-specificity rules keep declaration order. Dynamic calls select independent fragments. `cx()` merges utility atoms
+and rejects recipe results. Apply a recipe directly or explicitly join an external class on a component that supports
+one.
 
 `pruneStaticCss` limits the simple selectors per rule and warns if the stylesheet exceeds Chromium's selector limit. The
 Vite plugin can report costly selectors with `reportSelectors`.
@@ -480,10 +481,8 @@ pnpm bench:vite-import        # Cold-import the built Vite package in fresh proc
 
 **Emitted CSS size is asserted, not benchmarked.** `sandbox/runtime-perf/__tests__/bundle-size.test.ts` builds a fixture
 that authors the same declarations through `css()`, a recipe base, a recipe variant and a second recipe, then asserts
-each reaches the stylesheet once and that the sheet stays under a byte ceiling. Bytes are deterministic, so this belongs
-in CI where a wall-clock measurement would only be flaky. The duplication counts are the stable half — they hold
-regardless of formatting or token values, and they fail the moment global atom sharing breaks. The ceiling is loose on
-purpose and prints the real figure, so raising it is a one-line decision.
+the declaration counts and a byte ceiling. Utility atoms deduplicate by declaration. Recipes share entire blocks at the
+same position and can repeat declarations from utility rules or other positions.
 
 **Benchmarks are reported, not asserted.** Wall-clock numbers depend on the machine and its load, so they are
 deliberately excluded from `pnpm check` and CI — a threshold would fail on a busy runner rather than on a real

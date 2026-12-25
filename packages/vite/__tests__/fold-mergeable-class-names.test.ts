@@ -143,12 +143,11 @@ describe('a cx() the compiler composes merges as the runtime cx does', () => {
   })
 })
 
-// A recipe lookup the compiler cannot answer is compiled to one complete class string per answer,
-// each merged with the `cx()` arguments beside it, and has to merge as the runtime would too.
+// Both the build and a runtime join reject recipe results.
 test.each([
   ['readable', false],
   ['hashed', true],
-])('a recipe lookup a cx() composes merges as the runtime cx does, %s', (_name, hash) => {
+])('a recipe cannot enter cx(), %s', (_name, hash) => {
   const fixture = createFoldFixture({ hash: { className: hash } })
   const result = fixture.fold(`import { css, cva, cx } from 'styled-system/css'
 const card = cva({
@@ -171,10 +170,9 @@ export const passed = css({ padding: '3' })
     own: (tone: string) => string
     passed: string
   }
-  const classes = (value: string) => value.split(' ').filter(Boolean).sort()
-
-  expect(code, 'the lookup is compiled, not left to the runtime').not.toContain('cva(')
+  expect(result.skipped).toContainEqual(expect.objectContaining({ reason: 'recipe-composition' }))
   for (const tone of ['quiet', 'loud']) {
-    expect(classes(exports.composed(tone)), tone).toEqual(classes(helpers.cx(exports.own(tone), exports.passed)))
+    expect(() => exports.composed(tone)).toThrow(/cannot merge recipe/)
+    expect(() => helpers.cx(exports.own(tone), exports.passed)).toThrow(/cannot merge recipe/)
   }
 })

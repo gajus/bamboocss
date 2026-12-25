@@ -59,11 +59,11 @@ beforeAll(() => {
   write('packages/ds/package.json', JSON.stringify({ name: '@acme/ds', type: 'module', exports: './src/index.ts' }))
   write(
     'packages/ds/src/index.ts',
-    `import { cva, cx } from '../styled-system/css'\n` +
+    `import { cva, cx, css } from '../styled-system/css'\n` +
       `export const button = cva({ base: { color: 'red' }, ` +
       `variants: { size: { sm: { padding: '[1.1111px]' }, md: { padding: '[2.2222px]' } } } })\n` +
       // A join the compiler writes: the recipe's lookup, then a class it cannot see.
-      `export const withClass = (size, className) => cx(button({ size }), className)\n` +
+      `export const withClass = (size, className) => cx(css({ padding: '[1.1111px]' }), className)\n` +
       `export { join } from './join'\n` +
       `export { cx as merge } from '../styled-system/css'\n`,
   )
@@ -86,7 +86,7 @@ beforeAll(() => {
       `export const split = (props) => button.splitVariantProps(props)\n` +
       `export const padding = css({ padding: '[3.3333px]' })\n` +
       // The app's padding, joined after the recipe's by each of the design system's joins.
-      `export const overrides = (size) => [withClass(size, padding), join(className(size), padding), merge(className(size), padding)]\n`,
+      `export const overrides = (size) => [withClass(size, padding), join(withClass(size), padding), merge(withClass(size), padding)]\n`,
   )
 })
 
@@ -118,7 +118,7 @@ const expectThisRelease = (entry: Entry) => {
   expect(recipePadding).toHaveLength(1)
   for (const joined of entry.overrides('sm')) {
     expect(joined.split(' ')).toContain(entry.padding)
-    expect(joined.split(' ')).not.toContain(recipePadding[0])
+    expect(joined).toBe(entry.padding)
   }
 }
 

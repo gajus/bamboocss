@@ -6,7 +6,8 @@
 
 Because it's [very fast](https://jantimon.github.io/css-in-js-bench/).
 
-Bamboo [compiles](https://bamboocss.com/docs/guides/source-transformation) each call into shared atomic classes:
+Bamboo [compiles](https://bamboocss.com/docs/guides/source-transformation) styles at build time. `css()` and patterns
+produce atomic utilities. `cva()` and `sva()` group declarations into component classes.
 
 ```tsx
 // you write
@@ -19,9 +20,10 @@ const title = cva({ variants: { weight: { bold: { fontWeight: 'bold' }, normal: 
 <div className={cvaMap(/* finite precompiled class leaves */)}>Title</div>
 ```
 
-The Vite compiler rejects style calls it cannot analyze, so nothing imports the styling engine and zero-runtime styling
-is enforced rather than optional. Dynamic `cx()` merges at runtime: the last Bamboo class per property and conditions
-wins, and any other class is kept as written.
+The Vite compiler rejects style calls it cannot analyze. Dynamic `cx()` merges utility classes at runtime. The last
+utility for each property and condition wins. Pass recipe results directly to `className`. See
+[recipe classes and overrides](https://bamboocss.com/docs/concepts/merging-styles#recipe-classes-and-overrides) for the
+Bamboo 2 migration.
 
 Bamboo [fails](https://bamboocss.com/docs/concepts/build-diagnostics) the build when a call names a pattern or token
 that does not exist:
@@ -42,10 +44,10 @@ covered by more than 3,000 tests.
 
 ## Features
 
-- 🎯 [Predictable composition](https://bamboocss.com/docs/concepts/cascade-layers) – analyzable style sets merge before
-  class allocation; recipes and `css()` share utility atoms
-- 📦 [Per-route CSS](https://bamboocss.com/docs/installation/vite#per-route-stylesheets) – a page loads the utilities
-  its own chunks use, not what other pages do
+- 🎯 [Predictable composition](https://bamboocss.com/docs/concepts/cascade-layers) – component classes live in `recipes`
+  and normal utility declarations override them in `utilities`
+- 📦 [Per-route CSS](https://bamboocss.com/docs/installation/vite#per-route-stylesheets) – lazy routes can load their
+  own utility and recipe rules
 - 🔎 [Development source maps](https://bamboocss.com/docs/installation/vite#source-maps-in-development) – DevTools can
   point from a CSS rule to its first style call
 - 🤖 [MCP server](https://bamboocss.com/docs/ai/mcp-server) – AI assistants read your tokens, recipes and usage

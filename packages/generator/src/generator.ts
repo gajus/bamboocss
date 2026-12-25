@@ -68,10 +68,13 @@ export class Generator extends Context {
     sheet.layers.root.prepend(sheet.layers.params)
   }
 
-  appendBaselineCss = (sheet: Stylesheet, { atomizeRecipes = false }: { atomizeRecipes?: boolean } = {}) => {
+  appendBaselineCss = (
+    sheet: Stylesheet,
+    { atomizeRecipes = false, componentRecipes = false }: { atomizeRecipes?: boolean; componentRecipes?: boolean } = {},
+  ) => {
     if (this.config.preflight) this.appendCssOfType('preflight', sheet)
     if (!this.tokens.isEmpty) this.appendCssOfType('tokens', sheet)
-    generateStaticCss(this, sheet, { atomizeRecipes })
+    generateStaticCss(this, sheet, { atomizeRecipes, componentRecipes })
     this.appendCssOfType('global', sheet)
     if (this.config.theme?.keyframes) this.appendCssOfType('keyframes', sheet)
   }

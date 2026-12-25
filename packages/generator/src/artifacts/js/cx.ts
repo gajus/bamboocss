@@ -20,7 +20,7 @@ import outdent from 'outdent'
  * could not see — a class passed in, or one assembled at runtime.
  */
 const declaration = outdent`
-   type Argument = string | boolean | null | undefined | Argument[]
+   type Argument = (string & { readonly __bambooRecipe?: never }) | boolean | null | undefined | Argument[]
 
    /**
     * Join classNames into a single string, keeping the last of the classes that set one property
@@ -28,8 +28,7 @@ const declaration = outdent`
     *
     * \`cx(css({ paddingX: '4' }), props.className)\` keeps the caller's \`paddingX\` wherever it
     * passes one, as \`css(a, b)\` keeps the later declaration — at any depth, since a wrapper's own
-    * \`cx\` has already merged what it hands down. Any other class, a recipe's own or one written by
-    * hand, is kept as written.
+    * \`cx\` has already merged what it hands down. Recipe results belong directly on className.
     */
    export declare function cx(...args: Argument[]): string
   `
@@ -60,6 +59,7 @@ export const generateCxRuntime = (prefix: string) => outdent`
       if (!token.startsWith(cxPrefix)) return undefined
       start = cxPrefix.length
     }
+    if (token.startsWith('_r-', start)) cxCheck(token)
     if (token.charCodeAt(start) !== 95 || token.charCodeAt(start + 7) !== 58) return undefined
     return token.slice(start + 1, start + 7)
   }
@@ -125,16 +125,36 @@ export const generateCxRuntime = (prefix: string) => outdent`
     return merged
   }
 
+  // Multiple strings are checked during parsing, once per cache miss. A single
+  // string can bypass the parser, including a class list assembled by a caller.
+  function cxCheck(value) {
+    if (value.includes('_r-')) {
+      for (const token of value.split(/\\s+/)) {
+        if (token.startsWith(cxPrefix + '_r-') && /^_r-[a-z0-9]+-[a-z0-9]{11}$/.test(token.slice(cxPrefix.length))) {
+          throw new TypeError('cx() cannot merge recipe classes. Apply the recipe directly to className.')
+        }
+      }
+    }
+  }
+
   function cx(a, b) {
     const n = arguments.length
+
 
     // \`cx(<compiled class literal>, className)\` is what the transform emits at nearly every
     // call site it cannot fold, so it is the shape that actually runs per render — a wrapper
     // forwarding a className down. \`b\` covers the whole non-string tail \`cx\` ignores
     // (null/undefined/booleans), which is the \`cond && cls\` idiom when the condition is false.
     if (n === 2 && typeof a === 'string') {
-      if (typeof b === 'string') return a ? (b ? cxCached(a, b) : a) : b
-      if (b == null || b === false || b === true) return a
+      if (typeof b === 'string') {
+        if (a && b) return cxCached(a, b)
+        cxCheck(a || b)
+        return a || b
+      }
+      if (b == null || b === false || b === true) {
+        cxCheck(a)
+        return a
+      }
     }
 
     let str = ''
@@ -152,7 +172,9 @@ export const generateCxRuntime = (prefix: string) => outdent`
     // A single part is returned as it came: a compiled class string holds one class per key,
     // and another \`cx\`'s result is merged already. One joined by hand, a template literal or a
     // \`join\`, is not, and \`no-unlayered-override\` reports the join. Two or more meet here.
-    return parts > 1 ? cxCached(str, '') : str
+    if (parts > 1) return cxCached(str, '')
+    cxCheck(str)
+    return str
   }
 `
 export function generateCx(ctx: Context) {

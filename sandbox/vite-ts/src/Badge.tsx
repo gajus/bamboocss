@@ -1,4 +1,4 @@
-import { cva, cx, type RecipeVariantProps } from '../styled-system/css'
+import { cva, type RecipeVariantProps } from '../styled-system/css'
 
 export const badge = cva({
   base: {
@@ -34,5 +34,5 @@ type BadgeProps = RecipeVariantProps<typeof badge> & React.ComponentProps<'span'
 
 export const Badge = (props: BadgeProps) => {
   const [variantProps, rest] = badge.splitVariantProps(props)
-  return <span {...rest} className={cx(badge(variantProps), props.className)} />
+  return <span {...rest} className={[badge(variantProps), props.className].filter(Boolean).join(' ')} />
 }

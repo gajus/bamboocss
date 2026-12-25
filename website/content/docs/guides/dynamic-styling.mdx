@@ -14,7 +14,7 @@ Choose the representation from the shape of the value:
 | A finite branch between complete styles    | A branch between separately compiled calls                                    |
 | A continuous value such as width or offset | The `style` attribute, or a CSS variable when the cascade must still reach it |
 | A dynamic token name                       | A recipe variant that names the allowed token set                             |
-| An opaque class alongside Bamboo styles    | `cx()` — merged semantically if analyzable, at runtime otherwise              |
+| An opaque class alongside utilities        | `cx()` — merged semantically if analyzable, at runtime otherwise              |
 
 ## Finite choices
 
@@ -123,6 +123,9 @@ const text = cva({
 ```
 
 ## Composing with an opaque class
+
+For recipes, apply the result directly or join it to an external class with a space. See
+[recipe classes and overrides](/docs/concepts/merging-styles#recipe-classes-and-overrides).
 
 A forwarded `className` prop has no declarations the compiler can see. `cx()` is the one call allowed to degrade instead
 of reject:

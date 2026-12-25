@@ -35,10 +35,11 @@ const classExpressions = (code: string) => {
 
 /** A class expression the fold wrote, run against `params` with what compiled code is served. */
 const evaluateClass = (expression: string, params: string[]) =>
-  new Function('__bambooInlineCx', 'cxJoin', 'cvaMap', `return (${params.join(', ')}) => (${expression})`)(
+  new Function('__bambooInlineCx', 'cxJoin', 'cvaMap', 'cvaJoin', `return (${params.join(', ')}) => (${expression})`)(
     compiledRuntime.cx,
     compiledRuntime.cxJoin,
     compiledRuntime.cvaMap,
+    compiledRuntime.cvaJoin,
   ) as (...args: unknown[]) => string
 
 /** The table a compiled lookup reads, as the module declares it. */
@@ -878,11 +879,11 @@ describe('a recipe a component calls', () => {
     const fixture = createFoldFixture()
     const imports = `import { css, cx } from 'styled-system/css'\nimport { buttonStyle } from 'styled-system/recipes'\n`
     const result = fixture.foldInline(`${imports}
-const Btn = ({ size, variant, className, children }) => <button className={cx(buttonStyle({ size, variant }), className)}>{children}</button>
+const Btn = ({ size, variant, className, children }) => <button className={buttonStyle({ size, variant })}>{children}</button>
 export const A = ({ size }) => <p>
   <Btn size="sm" variant="outline">a</Btn>
   <Btn>b</Btn>
-  <Btn size={size} className={css({ color: 'green' })}>c</Btn>
+  <Btn size={size}>c</Btn>
 </p>
 `)
     expect(result.code).not.toMatch(/<Btn[ >]/)
@@ -891,13 +892,11 @@ export const A = ({ size }) => <p>
       sm: `buttonStyle({ size: 'sm' })`,
       md: `buttonStyle({ size: 'md' })`,
       other: `buttonStyle({ size: 'xl' })`,
-      green: `css({ color: 'green' })`,
     })
     const [, literal, nothing, looked] = classExpressions(result.code)
     expect(atomsOf(JSON.parse(literal!))).toEqual(atomsOf(oracle.smOutline!))
     expect(atomsOf(JSON.parse(nothing!))).toEqual(atomsOf(oracle.md!))
-    // The element's class comes after the recipe's, and wins: green.
-    expect(looked).toMatch(/^cvaMap\(\[\(size\)\], __bambooLookup\d+\)$/)
+    expect(looked).toMatch(/^cvaJoin\(\[\(size\)\], __bambooLookup\d+\)$/)
     const answer = evaluateClass(
       looked!.replace(/__bambooLookup\d+/, (name) => lookupTable(result.code, name)),
       ['size'],
@@ -908,7 +907,7 @@ export const A = ({ size }) => <p>
       [undefined, oracle.md],
       ['xl', oracle.other],
     ] as const) {
-      expect(atomsOf(answer(size))).toEqual(atomsOf(compiledRuntime.cx(expected!, oracle.green!)))
+      expect(atomsOf(answer(size))).toEqual(atomsOf(expected!))
     }
   })
 
@@ -923,7 +922,7 @@ export const Badge = ({ tone, children }) => <span className={badge({ tone, size
 `,
       'app/src/inline-recipes/button.tsx': `import { cva, cx } from 'styled-system/css'
 const button = ${button}
-export const Button = ({ tone, className, children }) => <button className={cx(button({ tone }), className)}>{children}</button>
+export const Button = ({ tone, className, children }) => <button className={button({ tone })}>{children}</button>
 `,
     })
     const result = fixture.foldInline(
@@ -974,7 +973,7 @@ export const A = ({ tone }) => <div>
     const result = fixture.foldInline(`${prelude}
 const Button = (props) => {
   const [variantProps, rest] = button.splitVariantProps(props)
-  return <button {...rest} className={cx(button(variantProps), props.className)} />
+  return <button {...rest} className={button(variantProps)} />
 }
 function Submit(props) {
   const [variantProps, buttonProps] = button.splitVariantProps(props)
@@ -982,7 +981,7 @@ function Submit(props) {
 }
 export const A = ({ go, tone }) => <p>
   <Button size="sm" type="button" onClick={go}>a</Button>
-  <Button tone={tone} className={css({ margin: '1' })}>b</Button>
+  <Button tone={tone}>b</Button>
   <Button />
   <Submit size="sm" type="submit">c</Submit>
 </p>
@@ -998,7 +997,6 @@ export const A = ({ go, tone }) => <p>
       md: `button({})`,
       a: `button({ tone: 'a' })`,
       b: `button({ tone: 'b' })`,
-      margin: `css({ margin: '1' })`,
     })
     const [small, looked, plain, submit] = classExpressions(page)
     expect(atomsOf(JSON.parse(small!))).toEqual(atomsOf(oracle.sm!))
@@ -1013,7 +1011,7 @@ export const A = ({ go, tone }) => <p>
       ['b', oracle.b],
       [undefined, oracle.md],
     ] as const) {
-      expect(atomsOf(answer(tone))).toEqual(atomsOf(compiledRuntime.cx(expected!, oracle.margin!)))
+      expect(atomsOf(answer(tone))).toEqual(atomsOf(expected!))
     }
   })
 

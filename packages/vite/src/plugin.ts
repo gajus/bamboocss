@@ -52,8 +52,8 @@ export interface BambooVitePluginOptions {
   /** List the top source files for universal and positional selectors in the entry CSS during a build. @default false */
   reportSelectors?: boolean
   /**
-   * Maximum complete selections compiled for one runtime `cva`/`sva` call. This bounds
-   * build time and memory for the exact compound-variant decision table. @default 65536
+   * Legacy upper bound for combinations of atomic dictionary lookups in cx().
+   * Recipe axes are compiled independently and never use this budget. @default 32
    */
   maxRecipeStates?: number
   /**
@@ -172,7 +172,7 @@ const SFC_SCRIPT_TAG = /<script[\s>/]/i
 const COMPILED_MDX = /^(?:export default )?function (?:_createMdxContent|MDXContent)\b/m
 const NODE_MODULES = /node_modules/
 const TRANSFORM_META_KEY = 'bamboocss:transform'
-const TRANSFORM_ARTIFACT_VERSION = 11 as const
+const TRANSFORM_ARTIFACT_VERSION = 12 as const
 
 /**
  * Queries that make Vite serve something other than the module's own source.
@@ -843,6 +843,7 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     'dynamic',
     'raw-call',
     'recipe-call',
+    'recipe-composition',
     'unsupported-kind',
     'not-imported',
     'no-call-expression',

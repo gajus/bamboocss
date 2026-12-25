@@ -18,8 +18,8 @@ const Card = (props) => <div className={`${css({ padding: '4' })} ${props.classN
 const Card = (props) => <div className={cx(css({ padding: '4' }), props.className)} />
 ```
 
-Every join outside `cx` is reported: `clsx`, `classnames` and a `cn` wrapper, a template literal, `+` and an array's
-`join()`. The build cannot see them, which matters when the Vite plugin
+The rule checks utility joins outside `cx`, including `clsx`, `classnames` and a `cn` wrapper, a template literal, `+`
+and an array's `join()`. The build cannot see them, which matters when the Vite plugin
 [splits the stylesheet per route](https://bamboocss.com/docs/installation/vite#per-route-stylesheets): it keeps the
 atoms a `cx()` joins with an outside class beside every rule only source order ranks against them, so the same one
 applies whichever sheet loads last, but with any other join, which class applies can change with the route the visitor
@@ -36,8 +36,7 @@ join like any other and is reported.
 const Card = ({ className }) => <div className={cx(css({ padding: '4' }), className)} />
 ```
 
-**Expose a variant for an override the caller chooses.** A recipe variant is a finite choice the compiler resolves into
-one complete class:
+**Expose a variant for an override the caller chooses.** The selected variant adds a component class to the base.
 
 ```jsx
 const card = cva({
@@ -59,5 +58,6 @@ declared, but not where `styles` is a parameter, and a binding imported from ano
 of the file's own styles is not reported, nor is a static marker class such as `'group'`, written as a string or as the
 text of a template literal, which carries no styles to conflict with.
 
-Recipe results are not reported either, though outside `cx` they collide the same way: a recipe compiles to the same
-`utilities` atoms as `css()`, and no `recipes` layer is emitted for a caller's class to beat it from.
+The rule excludes recipe results. Apply them directly or explicitly join an external class with a space. Normal
+declarations in `utilities` override normal declarations in `recipes` in either class order. Bamboo rejects recipe and
+slot classes passed to `cx()`.

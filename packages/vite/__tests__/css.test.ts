@@ -66,8 +66,7 @@ describe('the virtual stylesheet', () => {
 
     // The layer statement is what orders bamboo against a project's own css, and the
     // sentinel is what every other integration uses to recognise a generated sheet.
-    expect(css).toContain('@layer reset, base, tokens, utilities')
-    expect(css).not.toContain('@layer reset, base, tokens, recipes, utilities')
+    expect(css).toContain('@layer reset, base, tokens, recipes, utilities')
     expect(css).toContain('--made-with-bamboo')
     // Real utilities, from the sandbox's real source rather than from a fixture.
     expect(css).toMatch(/@layer utilities\{/)
@@ -556,7 +555,7 @@ describe('the virtual stylesheet', () => {
     }
   }, 60_000)
 
-  test('recipe declarations are atoms and recipe rules are never emitted', async () => {
+  test('recipe and utility declarations live in separate layers', async () => {
     const fixtureDir = join(cwd, 'src/__static-composition-css-test')
     const fixture = join(fixtureDir, 'styles.ts')
     mkdirSync(fixtureDir, { recursive: true })
@@ -573,15 +572,15 @@ describe('the virtual stylesheet', () => {
     try {
       const compiled = (await load(VIRTUAL_CSS_ID))!.css
 
-      expect(compiled.match(/width:\s*123\.4567px/g)).toHaveLength(1)
-      expect(compiled).not.toMatch(/@layer recipes\{/)
+      expect(compiled.match(/width:\s*123\.4567px/g)).toHaveLength(2)
+      expect(compiled).toMatch(/@layer recipes\{/)
       expect(compiled).toMatch(/@layer utilities\{/)
     } finally {
       rmSync(fixtureDir, { recursive: true, force: true })
     }
   }, 60_000)
 
-  test('development emits the same atom representation without a recipe sheet', async () => {
+  test('development emits the component layer', async () => {
     const fixtureDir = join(cwd, 'src/__static-composition-dev-test')
     const fixture = join(fixtureDir, 'styles.ts')
     mkdirSync(fixtureDir, { recursive: true })
@@ -593,8 +592,7 @@ describe('the virtual stylesheet', () => {
     try {
       const css = (await load(VIRTUAL_CSS_ID, 'serve'))!.css
 
-      expect(css).not.toMatch(/@layer recipes\{/)
-      expect(css).toContain('width: 456.789px')
+      expect(css).toMatch(/@layer recipes\{/)
       expect(css).toContain('width: 456.789px')
     } finally {
       rmSync(fixtureDir, { recursive: true, force: true })

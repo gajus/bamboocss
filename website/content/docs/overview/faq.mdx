@@ -57,8 +57,9 @@ replaces the component's class for the same property under the same conditions. 
 
 Use a declared recipe variant for finite component choices. When both style objects are known at build time,
 `css(base, override)` merges their properties and `cx(css(base), css(override))` composes them, so the losing
-declarations are never allocated. Recipes and utilities share the global atom layer. An arbitrary runtime style-object
-prop cannot be compiled, so changing `className` to an open `css` prop does not solve that case.
+declarations are never allocated. Recipe classes belong in `recipes`. Apply them directly and use
+[utility overrides](/docs/concepts/merging-styles#recipe-classes-and-overrides) for external styles. An arbitrary
+runtime style-object prop cannot be compiled, so changing `className` to an open `css` prop does not solve that case.
 
 ---
 
@@ -295,7 +296,7 @@ Yes, when the set of styles is finite: declare runtime choices as recipe variant
 
 ## Can Bamboo resolve styles at build time instead of at runtime?
 
-Yes. `@bamboocss/vite` compiles style calls to shared declaration atoms in development and production:
+Yes. `@bamboocss/vite` compiles style calls to classes in development and production:
 
 ```tsx
 export const title = css({ fontSize: 'lg' })
@@ -308,10 +309,9 @@ It covers `css()`, patterns, recipes, finite runtime recipe axes, tokens, static
 
 ---
 
-## Should I use atomic or config recipes ?
+## Should I use inline or config recipes?
 
-Under the Vite compiler both resolve to the same globally shared declaration atoms. The difference is where the recipe
-is declared and whether Bamboo can build a finite runtime decision table:
+Both compile to component classes in the `recipes` layer.
 
 - A **config recipe** is declared in `theme.recipes` under a key and can be shared through presets.
 - An **inline recipe** (`cva`) is colocated with the component.

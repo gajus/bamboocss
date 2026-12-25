@@ -847,7 +847,7 @@ test('a hole selecting a recipe variant selects at runtime', () => {
   )
 
   expect(result.skipped).toEqual([])
-  expect(result.code).toContain('cvaMap([sizes[1]]')
+  expect(result.code).toContain('cvaJoin([sizes[1]]')
 })
 
 /**

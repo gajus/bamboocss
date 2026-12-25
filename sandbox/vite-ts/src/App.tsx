@@ -135,7 +135,11 @@ function App() {
             debug: true,
           })}
         >
-          <button className={cx(button({ variant: 'primary', state: 'focused' }), css({ color: 'yellow' }))}>
+          <button
+            className={[button({ variant: 'primary', state: 'focused' }), css({ color: 'yellow' })]
+              .filter(Boolean)
+              .join(' ')}
+          >
             Click me
           </button>
           <button>Button 1</button>
@@ -150,7 +154,7 @@ function App() {
         <div className={badge({ status: 'success' })}>Warning</div>
       </section>
 
-      <div className={cx(someRecipe({ size: 'small' }), css({ color: 'red.400' }))}>
+      <div className={[someRecipe({ size: 'small' }), css({ color: 'red.400' })].filter(Boolean).join(' ')}>
         config recipe compoundVariants overriding at the call site, should be red.100
       </div>
       <span

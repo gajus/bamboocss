@@ -44,7 +44,7 @@ See [Merging styles](/docs/concepts/merging-styles).
 import { cva, sva } from '../styled-system/css'
 
 const button = cva({
-  className: 'button', // optional extraction metadata; ignored by Vite atom identity
+  className: 'button', // optional extraction metadata; independent of fragment names
   base: { borderRadius: 'md' },
   variants: { size: { sm: { padding: '2' }, lg: { padding: '4' } } },
   defaultVariants: { size: 'sm' },
@@ -55,8 +55,8 @@ button({ size: 'lg' }) // shared atoms for this complete selection
 const [variantProps, rest] = button.splitVariantProps(props)
 ```
 
-The compiler resolves the selected recipe, and any statically analyzable `cx()` composition, to globally shared atoms in
-`utilities`. Declaring the same shape in `theme.recipes` generates only reachable finite variant states — see
+Apply the selection directly to `className`. Both inline and configured recipes emit component classes in `recipes`.
+Only atomic utilities support merging through `cx()`. See
 [inline vs config recipes](/docs/concepts/recipes#should-i-use-an-inline-or-config-recipe).
 
 `sva` is the same for multi-part components; each selected slot gets its complete atom string:

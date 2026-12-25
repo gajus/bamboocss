@@ -45,9 +45,8 @@ const operandsOf = (node: TSESTree.Node): TSESTree.Node[] =>
  * binding is a value the rule cannot see. A binding imported from another module is not
  * followed, as this rule reads one file.
  *
- * Recipe results are not reported, though they collide the same way: a recipe compiles to the same
- * `utilities` atoms as `css()`, and there is no `recipes` layer for a consumer's class to beat it
- * from. Reporting them is a decision of its own.
+ * Recipe results use their own cascade layer. They can be joined directly
+ * with an external class and must stay outside Bamboo's atomic merge.
  */
 const rule = createRule({
   create(context) {

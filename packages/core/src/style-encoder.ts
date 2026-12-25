@@ -1,3 +1,4 @@
+import { componentRules, type ComponentRule } from './component-recipe'
 import {
   getOrCreateSet,
   getRecipeIdentity,
@@ -82,6 +83,8 @@ export interface EncoderScope {
   observed_recipes?: Set<string>
   /** Inline recipe configs registered while this owner was active. */
   inline_recipes?: Map<string, InlineRecipeContribution>
+  /** A registration can have several declaration orders, each with different component precedence. */
+  component_configs?: Set<RecipeConfig | SlotRecipeDefinition>
   /**
    * hash -> the call site this owner first encoded it at, while origins are being recorded.
    *
@@ -165,6 +168,7 @@ const mergeScope = (target: EncoderScope, source: EncoderScope) => {
     keyframes.set(name, stops)
   })
   target.observed_recipes = mergeSet(target.observed_recipes, source.observed_recipes)
+  target.component_configs = mergeSet(target.component_configs, source.component_configs)
   source.inline_recipes?.forEach((recipe, name) => {
     const recipes = (target.inline_recipes ??= new Map())
     if (!recipes.has(name)) recipes.set(name, recipe)
@@ -2104,6 +2108,7 @@ export class StyleEncoder {
     config: RecipeConfig | SlotRecipeDefinition,
     identitySlots: string[] | null,
   ) => {
+    if (this.activeScope) (this.activeScope.component_configs ??= new Set()).add(config)
     const scoped = this.activeScope?.inline_recipes?.get(name)
     if (
       scoped &&
@@ -2858,6 +2863,23 @@ export class StyleEncoder {
       },
       [...withSlots.slots],
     )
+  }
+
+  componentRules = (names?: Iterable<string>) => {
+    const rules = new Map<string, ComponentRule>()
+    const registered = new Set<string>()
+    if (!names) {
+      for (const scope of this.owners.values()) {
+        for (const config of scope.component_configs ?? []) componentRules(config, this.context.utility.prefix, rules)
+        for (const name of scope.inline_recipes?.keys() ?? []) registered.add(name)
+      }
+    }
+    for (const name of names ?? this.observedRecipes) {
+      if (registered.has(name)) continue
+      const config = this.context.recipes.getConfig(name)
+      if (config) componentRules(config, this.context.utility.prefix, rules)
+    }
+    return rules
   }
 
   /**

@@ -26,7 +26,6 @@ import {
   RECIPE_JOIN_HELPER,
   RECIPE_MAP_HELPER,
   SPLIT_PROPS_HELPER,
-  type DynamicStyleMap,
   type RecipeConfig,
   type RecipeEntry,
 } from './fold-recipe'
@@ -44,6 +43,7 @@ import { UnwritableStyleError } from './unwritable-style'
 export type SkipReason =
   | 'dynamic' // some part of the arguments could not be resolved at build time
   | 'raw-call' // `css.raw(...)` returns a style object, not a class string
+  | 'recipe-composition' // cx cannot merge component classes
   | 'recipe-call' // a recipe call whose selection the build could not represent finitely
   | 'unsupported-kind' // a recognized API/member whose result shape is not compilable
   | 'not-imported' // the callee is not a Bamboo import — a local function of the same name
@@ -164,7 +164,7 @@ export interface FoldOptions {
   filePath: string
   /** Compile every style surface to the shared symbolic/atomic representation. */
   styleCompiler: StaticStyleSetCompiler
-  /** Maximum finite recipe selections the static compiler may enumerate for one call. */
+  /** Legacy bound on combinations of atomic dictionary lookups within cx(). */
   maxRecipeStates?: number
   /** Precompute products of finite lookups in production builds. */
   composeLookups?: boolean
@@ -694,8 +694,6 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       reexport.specifiers.some((specifier) => !specifier.typeOnly) &&
       reexport.specifiers.every((specifier) => specifier.typeOnly || specifier.local === 'cx'),
   )
-  /** What a `cx()` call the compiler writes calls: the module's own name for `cx`, rebound below. */
-  const cxCallee = cxImports[0]?.local ?? 'cx'
 
   const folded: FoldedCall[] = []
   const skipped: SkippedCall[] = []
@@ -801,16 +799,10 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     classNames?: string[]
     /** Of `classNames`, the ones passed through as written — see FoldedCall. */
     literalClassNames?: string[]
-    /** A finite runtime recipe lookup, intentionally unallocated until semantic `cx()`. */
-    styleMap?: DynamicStyleMap
     /** A closed local dictionary read by a computed property in this join. */
     lookup?: Dict[]
     /** The `css()` of each entry `lookup` reads, which reports what is wrong with one as its own. */
     entries?: Candidate[]
-    /** Local name of the generated map helper, when the import was aliased. */
-    mapHelperName?: string
-    /** Set once an enclosing semantic composition owns this candidate. */
-    subsumed?: boolean
     /**
      * Reported already, as `unknown-condition` or `empty-value`. Nothing is emitted for it, and a
      * `cx()` holding it adds no report of its own.
@@ -874,19 +866,6 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     // was built again on every one, and the identity `cvaJoin` keys what it joins by was never the
     // same twice.
     return tablesAt === undefined ? `(${name} || (${name} = ${table}))` : name
-  }
-  /**
-   * The helper a compiled lookup calls, and the import that adds it: `cvaJoin` for segments, and
-   * `cvaMap` for the rest. `cvaMap` joins segments as well, and is called for them instead where
-   * the module binds `cvaJoin` itself, at module scope or in a scope around the call.
-   */
-  const lookupHelper = (
-    compiled: ReturnType<DynamicStyleMap['compile']>,
-    candidate: Candidate,
-  ): { name: string; insert?: HelperInsert } => {
-    const map = { name: candidate.mapHelperName ?? RECIPE_MAP_HELPER, insert: candidate.insert }
-    if (!compiled.segmented) return map
-    return ensureRecipeHelperImport(RECIPE_JOIN_HELPER, analysis, candidate.call.shadowedHelpers) ?? map
   }
   /**
    * `token.value()` calls whose token holds what no literal stands in for, neither a string nor a
@@ -994,7 +973,6 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         continue
       }
       blame(part, () => {
-        if (part.styleMap) return part.styleMap.compile()
         if (part.styleChoice) return choiceClassNames(part.styleChoice.tree)
         return styleCompiler.className(part.styleSet ?? {})
       })
@@ -1013,7 +991,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     let known = lowerings.get(entry)
     if (!known) lowerings.set(entry, (known = new Map()))
     let lowered = known.get(key)
-    if (!lowered) known.set(key, (lowered = lowerRecipeCall(call, entry, styleCompiler, slot, maxRecipeStates)))
+    if (!lowered) known.set(key, (lowered = lowerRecipeCall(call, entry, styleCompiler, slot)))
     return lowered
   }
   /**
@@ -1057,32 +1035,33 @@ export const foldSource = (options: FoldOptions): FoldResult => {
 
     let lowered: ReturnType<typeof lowerRecipeCall>
     try {
-      lowered = report
-        ? lowerRecipeCall(call, entry, styleCompiler, slot, maxRecipeStates)
-        : lowerInline(call, entry, slot)
+      lowered = report ? lowerRecipeCall(call, entry, styleCompiler, slot) : lowerInline(call, entry, slot)
     } catch (error) {
       if (!(error instanceof UnwritableStyleError)) throw error
       if (report) reportUnwritable(name, start, end, error)
       return { call, name, start, end: replaceEnd, failed: true }
     }
-    const helperFor = (helper: typeof RECIPE_MAP_HELPER) =>
-      ensureRecipeHelperImport(helper, analysis, call.shadowedHelpers)
     const foreign = entry && entry !== AMBIGUOUS ? entry.dependencies : undefined
 
     if (lowered.kind === 'dynamic-style') {
-      const helper = helperFor(RECIPE_MAP_HELPER)
+      const helper = ensureRecipeHelperImport(RECIPE_MAP_HELPER, analysis, call.shadowedHelpers)
       if (helper) {
+        const compiled = lowered.map
+        const selected = compiled.segmented
+          ? (ensureRecipeHelperImport(RECIPE_JOIN_HELPER, analysis, call.shadowedHelpers) ?? helper)
+          : helper
+        const tables: string[] = []
         return {
           call,
           name,
           start,
           end: replaceEnd,
-          className: '',
-          classNames: [],
-          styleMap: lowered.map,
-          mapHelperName: helper.name,
-          insert: helper.insert,
-          outputKind: lowered.map.outputKind === 'slots' ? 'slots' : undefined,
+          className: compiled.staticClasses,
+          classNames: compiled.classNames,
+          replacement: compiled.source(selected.name, tableRef(tables)),
+          insert: compiled.usesHelper ? selected.insert : undefined,
+          tables,
+          outputKind: compiled.outputKind === 'slots' ? 'slots' : undefined,
           foreign,
         }
       }
@@ -1091,27 +1070,17 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     }
 
     if (lowered.kind === 'slots') {
-      const helper = lowered.helper ? helperFor(lowered.helper) : undefined
-      if (!lowered.helper || helper) {
-        const replacement =
-          lowered.helper && helper && helper.name !== lowered.helper
-            ? lowered.expression.replaceAll(`${lowered.helper}(`, `${helper.name}(`)
-            : lowered.expression
-        return {
-          call,
-          name,
-          start,
-          end: replaceEnd,
-          replacement,
-          className: '',
-          classNames: lowered.classNames,
-          insert: helper?.insert,
-          outputKind: 'slots',
-          foreign,
-        }
+      return {
+        call,
+        name,
+        start,
+        end: replaceEnd,
+        replacement: lowered.expression,
+        className: '',
+        classNames: lowered.classNames,
+        outputKind: 'slots',
+        foreign,
       }
-      skip({ name, reason: 'recipe-call', start, end })
-      return undefined
     }
 
     if (lowered.kind === 'class') {
@@ -1124,7 +1093,6 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         replacement: JSON.stringify(className),
         className,
         classNames: className.split(' ').filter(Boolean),
-        styleSet: lowered.styles,
         foreign,
       }
     }
@@ -1323,8 +1291,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       candidate.styleChoice ||
       candidate.value !== undefined ||
       candidate.missing ||
-      candidate.replacement ||
-      candidate.styleMap
+      candidate.replacement
     ) {
       continue
     }
@@ -1501,11 +1468,6 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       if (candidate?.failed) {
         holdsFailure = true
         return false
-      }
-      if (candidate?.styleMap?.outputKind === 'class') {
-        dynamic.push(candidate)
-        into.push({ kind: 'dynamic', candidate })
-        return true
       }
       if (candidate?.styleSet) {
         matched.push(candidate)
@@ -1744,32 +1706,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     const styleParts = parts.filter(
       (part): part is { kind: 'style' | 'dynamic'; candidate: Candidate } => part.kind !== 'class',
     )
-    /** The one recipe lookup among the arguments, with the styles around it composed in. */
-    const compileLookup = (): ReturnType<DynamicStyleMap['compile']> | undefined => {
-      const dynamicIndex = styleParts.findIndex((part) => part.kind === 'dynamic')
-      const before = styleParts
-        .slice(0, dynamicIndex)
-        .filter((part) => part.kind === 'style')
-        .map((part) => part.candidate.styleSet!)
-      const after = styleParts
-        .slice(dynamicIndex + 1)
-        .filter((part) => part.kind === 'style')
-        .map((part) => part.candidate.styleSet!)
-      try {
-        return dynamic[0]!.styleMap!.compile(before, after)
-      } catch (error) {
-        if (!reportable(error)) throw error
-        reportComposing(
-          { name: 'cx', start: call.span.start, end: call.span.end },
-          styleParts.map((part) => part.candidate),
-          error,
-        )
-        return undefined
-      }
-    }
-
-    // A single recipe with static neighbours has its own, more compact lowering below.
-    const needsProduct = dynamic.length > 1 || dynamic[0]?.lookup !== undefined
+    const needsProduct = dynamic.length > 0
     if (
       lookups &&
       needsProduct &&
@@ -1783,7 +1720,6 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     ) {
       const tables: string[] = []
       const ref = tableRef(tables)
-      const helper = dynamic.find((candidate) => candidate.styleMap)
       try {
         const joined = composeLookups(
           styleParts.map(({ candidate }) => candidate),
@@ -1793,7 +1729,6 @@ export const foldSource = (options: FoldOptions): FoldResult => {
           ref,
         )
         if (joined) {
-          for (const candidate of dynamic) candidate.subsumed = true
           return {
             call,
             name: 'cx',
@@ -1802,7 +1737,6 @@ export const foldSource = (options: FoldOptions): FoldResult => {
             classNames: joined.classNames,
             replacement: call.statementStart && tablesAt === undefined ? `void 0, ${joined.source}` : joined.source,
             tables,
-            insert: helper?.insert,
             foreign: styleParts.flatMap(({ candidate }) => candidate.foreign ?? []),
             imports: styleParts.flatMap(({ candidate }) => candidate.imports ?? []),
           }
@@ -1827,13 +1761,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       const composesStyleSet = (arg: FoldCxArgument): boolean => {
         if (arg.kind === 'binding' || arg.lookup) return true
         const candidate = byRange.get(`${arg.span.start}:${arg.span.end}`)
-        if (
-          candidate?.styleSet ||
-          candidate?.styleChoice ||
-          candidate?.styleMap?.outputKind === 'class' ||
-          candidate?.replacement
-        )
-          return true
+        if (candidate?.styleSet || candidate?.styleChoice || candidate?.replacement) return true
         return (
           (arg.kind === 'array' || arg.kind === 'when' || arg.kind === 'choose') &&
           (arg.elements ?? []).some(composesStyleSet)
@@ -1892,51 +1820,6 @@ export const foldSource = (options: FoldOptions): FoldResult => {
         imports: matched.flatMap((candidate) => candidate.imports ?? []),
       })
       for (const pair of composed.together ?? []) runtimeJoins.push({ spans: [], atoms: new Set(pair.split(' ')) })
-      return emitted[0]
-    }
-
-    // A lookup alone is the recipe call's own, which is compiled where it is written; an element
-    // written out has it only here.
-    if (dynamic.length === 1 && (matched.length > 0 || inline !== undefined)) {
-      const dynamicCandidate = dynamic[0]!
-      const compiled = compileLookup()
-      if (!compiled) return emitted[0]
-      const tables: string[] = []
-      const helper = lookupHelper(compiled, dynamicCandidate)
-      const expression = compiled.source(helper.name, tableRef(tables))
-
-      const arguments_: string[] = []
-      let wroteCompiled = false
-      for (const part of parts) {
-        if (part.kind === 'class') {
-          if (part.value) arguments_.push(JSON.stringify(part.value))
-          continue
-        }
-        if (!wroteCompiled) {
-          arguments_.push(expression)
-          wroteCompiled = true
-        }
-      }
-
-      dynamicCandidate.subsumed = true
-      emitted.push({
-        call,
-        name: 'cx',
-        start: call.span.start,
-        end: call.span.end,
-        replacement:
-          arguments_.length === 1 ? arguments_[0] : `${inline?.callee ?? cxCallee}(${arguments_.join(', ')})`,
-        className: '',
-        classNames: [
-          ...compiled.classNames,
-          ...parts.filter((part) => part.kind === 'class').flatMap((part) => part.value.split(' ')),
-        ].filter(Boolean),
-        literalClassNames: literalClasses(),
-        insert: compiled.usesHelper ? helper.insert : undefined,
-        tables,
-        foreign: styleParts.flatMap((part) => part.candidate.foreign ?? []),
-        imports: styleParts.flatMap((part) => part.candidate.imports ?? []),
-      })
       return emitted[0]
     }
 
@@ -2001,6 +1884,21 @@ export const foldSource = (options: FoldOptions): FoldResult => {
 
   for (const call of analysis.calls) {
     if (call.kind !== 'cx' || call.notImported) continue
+    const recipeArgument = (arg: FoldCxArgument): boolean => {
+      const span = arg.definition ?? arg.span
+      const kind = byRange.get(`${span.start}:${span.end}`)?.call.kind
+      return kind === 'cva-call' || kind === 'recipe' || Boolean(arg.elements?.some(recipeArgument))
+    }
+    if (call.cxArguments.some(recipeArgument)) {
+      skipped.push({
+        name: 'cx',
+        reason: 'recipe-composition',
+        ...call.span,
+        detail:
+          'cx() cannot merge recipe classes. Apply the recipe directly to className and express overrides as variants.',
+      })
+      continue
+    }
     const candidate = compileCx(call)
     if (candidate) candidates.push(candidate)
   }
@@ -2033,7 +1931,6 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     const marks = { skipped: skipped.length, runtimeJoins: runtimeJoins.length, joinSpans: joinSpans.length }
     const joinedBefore = new Set(joinedBindings)
     const failedBefore = new Set(candidates.filter((candidate) => candidate.failed))
-    const subsumedBefore = new Set(candidates.filter((candidate) => candidate.subsumed))
     // The recipes its components call, lowered as this module's calls where a class names them.
     const recipeKeys: string[] = []
     for (const recipe of inline.recipes) {
@@ -2049,7 +1946,14 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       if (call.cxArguments.length === 0) return { call, value: '""' }
       const tests = new Map<string, string>()
       collectTests(call.cxArguments, tests)
-      const candidate = compileCx(call, { callee: inlineCx, tests })
+      // A single recipe can be inlined verbatim. A wrapper composing one through cx
+      // must keep its own call site, where the compiler reports the invalid join.
+      const args = call.cxArguments.filter((arg) => arg.kind !== 'ignored')
+      const recipe = args.length === 1 ? byRange.get(`${args[0]!.span.start}:${args[0]!.span.end}`) : undefined
+      const candidate =
+        recipe && (recipe.call.kind === 'recipe' || recipe.call.kind === 'cva-call')
+          ? recipe
+          : compileCx(call, { callee: inlineCx, tests })
       // What it joins at runtime is copied from what the element writes; a span past the end of the
       // module is a condition of the component's around a class it cannot read, which nothing writes.
       if (!candidate?.replacement || candidate.runtimeArguments?.some((span) => span.end > code.length)) {
@@ -2078,7 +1982,6 @@ export const foldSource = (options: FoldOptions): FoldResult => {
       for (const name of joinedBefore) joinedBindings.add(name)
       for (const other of candidates) {
         if (other.failed && !failedBefore.has(other)) other.failed = false
-        if (other.subsumed && !subsumedBefore.has(other)) other.subsumed = false
       }
       continue
     }
@@ -2104,28 +2007,6 @@ export const foldSource = (options: FoldOptions): FoldResult => {
             ] as Array<[number, number]>)
           : [[template.close.start, template.close.end] as [number, number]]),
     ]
-  }
-
-  // Runtime maps are allocated only after semantic `cx()` has had a chance to merge every
-  // leaf. This prevents the uncomposed intermediate atoms from entering the stylesheet.
-  for (const candidate of candidates) {
-    if (!candidate.styleMap || candidate.subsumed || candidate.replacement || candidate.failed) continue
-    let compiled: ReturnType<DynamicStyleMap['compile']>
-    try {
-      compiled = candidate.styleMap.compile()
-    } catch (error) {
-      if (!(error instanceof UnwritableStyleError)) throw error
-      reportUnwritable(candidate.name, candidate.start, candidate.end, error)
-      candidate.failed = true
-      continue
-    }
-    candidate.tables = []
-    const helper = lookupHelper(compiled, candidate)
-    candidate.replacement = compiled.source(helper.name, tableRef(candidate.tables))
-    candidate.insert = compiled.usesHelper ? helper.insert : undefined
-    candidate.className = compiled.staticClasses
-    candidate.classNames = compiled.classNames
-    candidate.outputKind = compiled.outputKind === 'slots' ? 'slots' : undefined
   }
 
   /** Compile every style fragment a recipe config declares, for nothing but the throw. */
@@ -2268,7 +2149,7 @@ export const foldSource = (options: FoldOptions): FoldResult => {
   if (callsInlineCx) insertedNames.add(`cx as ${inlineCx}`)
 
   for (const candidate of candidates) {
-    if (candidate.subsumed || candidate.failed) continue
+    if (candidate.failed) continue
     const { name, start, end } = candidate
 
     if (collides(start, end) || withinDefinition(start, end)) {

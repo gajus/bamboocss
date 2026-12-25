@@ -44,7 +44,7 @@ const className = css(style1, style2) // => '_w1ddk4:bg_blue _Btm_AK:c_white'
 
 > Write a style object as a plain object, not with `css.raw()`: every call of it fails the build with `raw-call`, since
 > one left in the bundle keeps the style runtime. Recipes have no `.raw()` either — to combine a recipe with other
-> styles, see the `cx()` sections below.
+> styles, see Recipe classes and overrides below.
 
 ## Spreading style objects
 
@@ -78,93 +78,42 @@ const card = css({
 })
 ```
 
-## Merging `cva` + `css` styles
+## Recipe classes and overrides
 
-Compose an inline `cva` recipe with a style object through `cx()`. The later argument wins.
+`cx()` merges atomic utilities by property and condition, with the last argument winning. A recipe class can set several
+properties at once. Removing it to override one property would discard the others. Bamboo rejects
+`cx(button(props), className)` and `cx(field(props).root, className)` for both inline and configured recipes.
 
-```js
-import { css, cx, cva } from 'styled-system/css'
+Use a variant for an override the component owns. To accept an external class, opt in at the element.
 
-const buttonStyles = cva({
-  base: {
-    bg: 'blue',
-    border: '1px solid black',
-  },
-  variants: {
-    size: {
-      small: { fontSize: '12px' },
-    },
-  },
+```tsx
+const button = cva({
+  base: { display: 'flex', color: 'red.500' },
+  variants: { tone: { quiet: { color: 'gray.500' } } },
 })
 
-const className = cx(
-  // the selected recipe declarations
-  buttonStyles({ size: 'small' }),
-  // add the override styles
-  css({ bg: 'red', color: 'white' }),
-)
+const selected = button({ tone: 'quiet' })
+const extra = cx(css({ padding: '4' }), css({ padding: '2' }))
 
-// => '_w1ddk4:bg_red _Ucco6y:bd_1px_solid_black _Ocpc8R:fs_12px _Btm_AK:c_white'
+<button className={[selected, extra].filter(Boolean).join(' ')} />
 ```
 
-A recipe's `.raw()` is not a way to do this: the compiler erases the recipe, so reading `buttonStyles.raw` fails the
-build with `runtime-binding`.
+Normal declarations in `utilities` override normal declarations in `recipes`, regardless of class-string order. CSS
+reverses layer priority for `!important`. Combining two recipes gives no last-argument guarantee.
 
-## Merging `sva` + `css` styles
+### Migrating from Bamboo 1
 
-The same works for a slot of an inline `sva` recipe.
+| Previous expression                | Bamboo 2                                                   |
+| ---------------------------------- | ---------------------------------------------------------- |
+| `cx(button(props))`                | `button(props)`                                            |
+| `cx(button(props), className)`     | `[button(props), className].filter(Boolean).join(' ')`     |
+| `cx(field(props).root, className)` | `[field(props).root, className].filter(Boolean).join(' ')` |
+| `cx(css(base), css(extra))`        | Unchanged                                                  |
 
-```js
-import { css, cx, sva } from 'styled-system/css'
-
-const buttonStyles = sva({
-  slots: ['root'],
-  base: {
-    root: {
-      bg: 'blue',
-      border: '1px solid black',
-    },
-  },
-  variants: {
-    size: {
-      small: {
-        root: { fontSize: '12px' },
-      },
-    },
-  },
-})
-
-const className = cx(
-  buttonStyles({ size: 'small' }).root,
-  // add the override styles
-  css({ bg: 'red', color: 'white' }),
-)
-
-// => '_w1ddk4:bg_red _Ucco6y:bd_1px_solid_black _Ocpc8R:fs_12px _Btm_AK:c_white'
-```
-
-## Merging config recipe and style object
-
-Compose a config recipe with a style object through `cx()` too. Later arguments win by property and conditions, as the
-runtime `cx` merges, and losing declarations are not emitted for that composition.
-
-```js
-import { css, cx } from 'styled-system/css'
-import { button } from 'styled-system/recipes'
-
-const className = cx(
-  // resolves the selected recipe declarations
-  button({ size: 'small' }),
-  // add the override styles
-  css({ bg: 'red' }), // => '_w1ddk4:bg_red'
-)
-
-// => a shared atom string containing the final red background
-```
-
-This works when the compiler can see both arguments. If one is an arbitrary runtime class, the generated `cx` merges it
-at runtime instead, keeping the last class per property and conditions — see
-[Classname concatenation](/docs/concepts/writing-styles#classname-concatenation).
+If you used `cx(css(extra), button(props))` to make the button win, moving the recipe to the end of a string will change
+the result. Express that choice as a variant or remove the conflicting utility. Check wrappers that forward a recipe
+through a string prop into another `cx()` call. TypeScript can lose track of the recipe after the value widens to
+`string`, and the runtime will reject the generated class.
 
 ## Merging within JSX component
 

@@ -136,6 +136,10 @@ export class Stylesheet {
     )
   }
 
+  /** Explicitly safelisted recipe classes survive the Vite reachability pass. */
+  readonly recipeClasses = new Set<string>()
+  readonly staticRecipeClasses = new Set<string>()
+
   processResetCss = (styles: Dict) => {
     const result = this.serialize(styles)
 

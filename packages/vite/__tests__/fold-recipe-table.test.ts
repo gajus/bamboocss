@@ -42,8 +42,8 @@ describe('a recipe lookup table', () => {
 
     expect(declarations(code)).toHaveLength(1)
     expect(code.match(/cvaMap\(\[tone\], __bambooLookup0\)/g)).toHaveLength(2)
-    expect(module.a('loud')).toBe(fixture.runtimeCss({ color: 'red.500' }))
-    expect(module.b('quiet')).toBe(fixture.runtimeCss({ color: 'gray.500' }))
+    expect(module.a('loud')).toBe(fixture.componentClass(1, { color: 'red.500' }))
+    expect(module.b('quiet')).toBe(fixture.componentClass(1, { color: 'gray.500' }))
   })
 
   test('is declared after the directives and comments the module opens with', () => {
@@ -62,7 +62,7 @@ describe('a recipe lookup table', () => {
       ['cls'],
       { readTone: () => 'loud' },
     )
-    expect(module.cls).toBe(fixture.runtimeCss({ color: 'red.500' }))
+    expect(module.cls).toBe(fixture.componentClass(1, { color: 'red.500' }))
   })
 
   // A statement before the first import runs before anything declared there could be initialized.
@@ -80,9 +80,9 @@ describe('a recipe lookup table', () => {
     expect(declarations(code)).toEqual([])
     expect(code).toMatch(/\nvar __bambooLookup0;\n$/)
     expect(code.match(/cvaMap\(\[tone\], \(__bambooLookup0 \|\| \(__bambooLookup0 = \[0,/g)).toHaveLength(2)
-    expect(module.a('loud')).toBe(fixture.runtimeCss({ color: 'red.500' }))
-    expect(module.b('quiet')).toBe(fixture.runtimeCss({ color: 'gray.500' }))
-    expect(module.a('quiet')).toBe(fixture.runtimeCss({ color: 'gray.500' }))
+    expect(module.a('loud')).toBe(fixture.componentClass(1, { color: 'red.500' }))
+    expect(module.b('quiet')).toBe(fixture.componentClass(1, { color: 'gray.500' }))
+    expect(module.a('quiet')).toBe(fixture.componentClass(1, { color: 'gray.500' }))
     expect(new Set(tables).size).toBe(1)
   })
 
@@ -96,7 +96,7 @@ describe('a recipe lookup table', () => {
       { files: { 'app/src/styles.ts': `import { cva } from 'styled-system/css'\nexport ${RECIPE}\n` } },
     )
 
-    expect(module.early).toBe(fixture.runtimeCss({ color: 'red.500' }))
+    expect(module.early).toBe(fixture.componentClass(1, { color: 'red.500' }))
   })
 
   test('is named so that no binding in the module is taken or shadowed', () => {
@@ -108,7 +108,7 @@ describe('a recipe lookup table', () => {
     // The table's, then the module's own.
     expect(declarations(code)).toEqual(['const __bambooLookup_0 = ', 'const __bambooLookup0 = '])
     expect(module.__bambooLookup0).toBe('mine')
-    expect(module.a('quiet')).toBe(fixture.runtimeCss({ color: 'gray.500' }))
+    expect(module.a('quiet')).toBe(fixture.componentClass(1, { color: 'gray.500' }))
   })
 
   // The table holds one object per state, which every call would otherwise share.

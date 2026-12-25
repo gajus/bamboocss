@@ -183,9 +183,9 @@ Climb one rung at a time, and only when the test passes.
 4. **A slot recipe**, once the component renders several parts that each need styles: `sva` in the file, or
    `defineSlotRecipe` under `theme.extend.slotRecipes`.
 
-Inline and config recipes compile to the same shared atoms, and both accept a finite selection made at runtime. Choose
-by where the recipe has to live, not by what it emits. A config recipe for a style one file uses is indirection with a
-typing cost.
+Inline and config recipes emit component classes in the `recipes` layer, and both accept a finite selection made at
+runtime. Choose by where the recipe has to live, not by what it emits. A config recipe for a style one file uses is
+indirection with a typing cost.
 
 ### Slot recipes
 
@@ -220,8 +220,8 @@ export const card = sva({
 - Name axes by intent: `tone`, `size`, `density`. Not `isBlue`.
 - Give every axis a `defaultVariants` entry. A call that passes nothing otherwise gets `base` alone.
 - Boolean variants are `true` and `false` keys. Keep them for things that are really binary.
-- Every axis selected at runtime multiplies the states the build compiles for that call, and past `maxRecipeStates`
-  (65,536) the build fails. Keep axes few and independent.
+- Each axis selects a class independently. Base styles come first, then axes in declaration order, then matching
+  compounds in array order. A slot recipe does this per slot. Keep recipe and slot results out of `cx()`.
 - Compound variants are resolved into each leaf they match. If most cells of the matrix need one, the axes are wrong.
 - A selection cannot be responsive. Put the condition in the variant's styles:
   `size: { sm: { fontSize: { base: 'sm', md: 'md' } } }`.

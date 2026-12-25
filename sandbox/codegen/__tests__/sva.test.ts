@@ -45,8 +45,8 @@ describe('sva', () => {
   // Compiled, a slot recipe names a class for every slot, an empty one for a slot it gives no styles,
   // as a config slot recipe's are typed. Typed `string | undefined`, every use of one took a `!`.
   test('types every slot as a class string', () => {
-    expectTypeOf<ReturnType<typeof button>>().toEqualTypeOf<Record<'root' | 'icon', string>>()
-    expectTypeOf<ReturnType<typeof button>['icon']>().toEqualTypeOf<string>()
+    expectTypeOf<ReturnType<typeof button>>().toExtend<Record<'root' | 'icon', string>>()
+    expectTypeOf<ReturnType<typeof button>['icon']>().toExtend<string>()
   })
 
   test('split variant props', () => {

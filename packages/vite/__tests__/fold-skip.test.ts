@@ -49,7 +49,7 @@ describe('calls the compiler rejects', () => {
 })
 
 describe('config recipe calls', () => {
-  test('compiles a static selection to declaration atoms', () => {
+  test('compiles a static selection to component classes', () => {
     const fixture = createFoldFixture()
     const result = fixture.fold(`
       import { buttonStyle } from 'styled-system/recipes'
@@ -57,7 +57,7 @@ describe('config recipe calls', () => {
     `)
 
     expect(classes(result)).toHaveLength(1)
-    expect(classes(result)[0]!.className).toContain('d_inline-flex')
+    expect(classes(result)[0]!.className).toContain('_r-0-')
     expect(classes(result)[0]!.className).not.toContain('buttonStyle')
   })
 
@@ -65,7 +65,7 @@ describe('config recipe calls', () => {
     const code = `import { buttonStyle } from 'styled-system/recipes'\nexport const make = (size) => buttonStyle({ size })\n`
     const result = createFoldFixture().fold(code)
     expect(classes(result)).toHaveLength(1)
-    expect(result.code).toContain('cvaMap([size]')
+    expect(result.code).toContain('cvaJoin([size]')
     expect(result.code).not.toContain('buttonStyle({ size })')
     expect(result.skipped).toHaveLength(0)
   })
@@ -96,17 +96,17 @@ describe('inline recipe declarations are compile-time only', () => {
     ${body}
   `
 
-  test('erases the factory and compiles a static call to shared atoms', () => {
+  test('erases the factory and compiles a static call to fragment classes', () => {
     const result = createFoldFixture().fold(inline(`export const cls = badge({ tone: 'loud' })`))
     expect(result.code).toContain('const badge = undefined')
     expect(result.code).not.toContain('cva({')
-    expect(classes(result)[0]!.className).toContain('c_red.500')
+    expect(classes(result)[0]!.className).toContain(createFoldFixture().componentClass(1, { color: 'red.500' }))
     expect(classes(result)[0]!.className).not.toContain('cva_')
   })
 
   test('compiles a runtime axis to the finite decision helper', () => {
     const result = createFoldFixture().fold(inline(`export const cls = (tone) => badge({ tone })`))
-    expect(result.code).toContain('cvaMap([tone]')
+    expect(result.code).toContain('cvaJoin([tone]')
     expect(result.code).not.toContain('badge({ tone })')
     expect(result.code).not.toContain('cva({')
   })
@@ -208,7 +208,7 @@ describe('a config recipe joined with an opaque class', () => {
     `)
 
     expect(result.skipped.filter((entry) => entry.name === 'cx').map((entry) => entry.reason)).toEqual([
-      'opaque-composition',
+      'recipe-composition',
     ])
   })
 })
@@ -243,13 +243,15 @@ describe('two runtime recipe maps joined with an opaque class', () => {
     ],
     ['first', `export const f = (tone, size, props) => cx(props.className, badge({ tone }), chip({ size }))`],
   ])('reports the mix with the opaque argument %s', (_position, body) => {
-    expect(reasons(body)).toEqual(['opaque-composition'])
+    expect(reasons(body)).toEqual(['recipe-composition'])
   })
 
-  test('stays `dynamic` when the maps are the only reason it declined', () => {
+  test('rejects two recipes without any other classes', () => {
     // Nothing foreign is in this join. It survives to runtime because two maps cannot be merged,
     // which is what `dynamic` has always meant, and there is no second half to warn about.
-    expect(reasons(`export const f = (tone, size) => cx(badge({ tone }), chip({ size }))`)).toEqual(['dynamic'])
+    expect(reasons(`export const f = (tone, size) => cx(badge({ tone }), chip({ size }))`)).toEqual([
+      'recipe-composition',
+    ])
   })
 })
 

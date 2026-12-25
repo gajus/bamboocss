@@ -76,40 +76,9 @@ const Checkbox = () => {
 }
 ```
 
-Bamboo compiles each selected slot to shared declaration atoms. Slot and recipe names do not enter class identity, so
-the same `display: flex`, border, or typography declaration is reused across slot recipes, ordinary recipes, and `css()`
-calls.
-
-```css
-@layer utilities {
-  ._a {
-    gap: var(--spacing-2);
-  }
-
-  ._b {
-    display: flex;
-  }
-
-  ._c {
-    align-items: center;
-  }
-
-  ._d {
-    border-width: 1px;
-  }
-
-  ._e {
-    border-radius: var(--radii-sm);
-  }
-
-  ._f {
-    margin-inline-start: var(--spacing-2);
-  }
-}
-```
-
-Each slot gets only the atoms it needs, and a finite dynamic selection becomes a lookup table of precompiled slot
-objects.
+Each slot receives its own classes for the base, selected variants and matching compounds that style that slot. A slot
+with no styles gets an empty string. Apply the result directly, for example `className={styles.label}`. The compiler
+rejects a slot passed to `cx()`. Slot classes work independently of DOM ancestry, including in portals.
 
 ### Compound Variants
 
@@ -145,8 +114,8 @@ const checkbox = sva({
 
 ### Targeting slots
 
-Vite atoms carry no slot or recipe identity, so add a semantic data attribute when one slot must target another in the
-DOM. For example, to style the button text from the `root` slot:
+Generated classes carry no slot or recipe identity, so add a semantic data attribute when one slot must target another
+in the DOM. For example, to style the button text from the `root` slot:
 
 ```tsx
 import { sva } from '../styled-system/css'
@@ -279,15 +248,15 @@ A part rendered through a portal needs nothing extra: the record is plain string
   read.
 </Callout>
 
-`data-slot` is not required, but generated class names are opaque atoms carrying no slot identity, so it is what
+`data-slot` is not required, but generated class names are opaque strings carrying no slot identity, so it is what
 application CSS or a test selects a part by — see [Targeting slots](#targeting-slots).
 
 ## Scoping and `scopeRoots`
 
 Older extraction-only releases scoped a slot's variant styles with `@scope` rules anchored at an enclosing slot, exposed
 each slot on the recipe (`checkbox.root({ size })`, `checkbox.control`), and reported slots rendered outside their
-anchor with `auditSlotScopes`. None of that exists in a compiled build: Vite returns complete atoms for every selected
-slot, emits no `@scope` and does not read `scopeRoots`, so no slot depends on where it is rendered.
+anchor with `auditSlotScopes`. None of that exists in a compiled build: Vite returns component classes for every
+selected slot, emits no `@scope` and does not read `scopeRoots`, so no slot depends on where it is rendered.
 
 Select slots from the call instead: `checkbox({ size }).control` compiles, while `checkbox.control` fails the build with
 `runtime-binding`. `scopeRoots` is still accepted in a recipe config so existing configs keep loading.
@@ -295,11 +264,11 @@ Select slots from the call instead: `checkbox({ size }).control` compiles, while
 ## Config Slot Recipe
 
 Config slot recipes are declared in `theme.slotRecipes`, can be shared through presets, and get a generated typed module
-to import. Under Vite their selected slots use the same shared atoms and finite decision tables as inline `sva()`.
+to import. Under Vite their selected slots use the same component classes and finite decision tables as inline `sva()`.
 
 The config slot recipe takes the following additional properties:
 
-- `className`: Optional semantic metadata; it does not enter compiled declaration-atom identity
+- `className`: Optional metadata. The compiler names classes by declaration block and position.
 - `jsx`: An array of JSX components that use the recipe. Defaults to the capitalized recipe name, `Checkbox` for
   `checkbox`
 - `description`: An optional description of the recipe (used in the js-doc comments)
@@ -387,36 +356,7 @@ const Checkbox = () => {
 }
 ```
 
-The selected slots compile to the same shared utility atom pool as `css()` and inline recipes. Only atoms reachable from
-the application graph are kept in a production Vite build.
-
-```css
-@layer utilities {
-  ._a {
-    gap: var(--spacing-2);
-  }
-
-  ._b {
-    display: flex;
-  }
-
-  ._c {
-    align-items: center;
-  }
-
-  ._d {
-    border-width: 1px;
-  }
-
-  ._e {
-    border-radius: var(--radii-sm);
-  }
-
-  ._f {
-    margin-inline-start: var(--spacing-2);
-  }
-}
-```
+Configured slot recipes use the same component classes as inline recipes. Production builds prune unused fragments.
 
 ### TypeScript Guide
 

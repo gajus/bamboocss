@@ -65,14 +65,14 @@ export const App = () => {
   return (
     <>
       <div className="light">
-        <button className={cx(css({ colorPalette: 'blue' }), someButton())}>Click me</button>
-        <button className={cx(css({ colorPalette: 'green' }), someButton())}>Click me</button>
-        <button className={cx(css({ colorPalette: 'red' }), someButton())}>Click me</button>
+        <button className={[css({ colorPalette: 'blue' }), someButton()].join(' ')}>Click me</button>
+        <button className={[css({ colorPalette: 'green' }), someButton()].join(' ')}>Click me</button>
+        <button className={[css({ colorPalette: 'red' }), someButton()].join(' ')}>Click me</button>
       </div>
       <div className="dark">
-        <button className={cx(css({ colorPalette: 'blue' }), someButton())}>Click me</button>
-        <button className={cx(css({ colorPalette: 'green' }), someButton())}>Click me</button>
-        <button className={cx(css({ colorPalette: 'red' }), someButton())}>Click me</button>
+        <button className={[css({ colorPalette: 'blue' }), someButton()].join(' ')}>Click me</button>
+        <button className={[css({ colorPalette: 'green' }), someButton()].join(' ')}>Click me</button>
+        <button className={[css({ colorPalette: 'red' }), someButton()].join(' ')}>Click me</button>
       </div>
     </>
   )

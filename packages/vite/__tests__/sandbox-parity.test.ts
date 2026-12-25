@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createContext, withoutMergeCodes } from '@bamboocss/fixture'
+import { createContext } from '@bamboocss/fixture'
 import { describe, expect, test } from 'vitest'
 import { foldSource } from '../src/fold'
 import { createRuntimeCss } from '../src/runtime-css'
@@ -64,10 +64,8 @@ const parseAll = (fold: boolean) => {
     if (fold) results.push({ file, code, result: compile(ctx, styleCompiler, filePath, code) })
   }
 
-  if (fold) ctx.encoder.atomizeObservedRecipes()
-
   const sheet = ctx.createSheet()
-  ctx.appendParserCss(sheet)
+  ctx.staticCss.process({}, sheet, { componentRecipes: true })
 
   return { css: ctx.getCss(sheet), results, ctx, runtimeCss }
 }
@@ -78,12 +76,11 @@ describe('sandbox/vite-ts parity', () => {
     expect(SOURCES.length).toBeGreaterThan(0)
   })
 
-  test('compilation materializes the shared atoms selected from recipe declarations', () => {
+  test('extraction and folding share component rules', () => {
     const withoutFold = parseAll(false)
     const withFold = parseAll(true)
-
-    expect(withFold.css.length).toBeGreaterThanOrEqual(withoutFold.css.length)
-    expect(withoutMergeCodes(withFold.css)).toContain('.bg_gray\\.500')
+    expect(withFold.css).toBe(withoutFold.css)
+    expect(withFold.css).toContain('._r-')
   })
 
   test('the sandbox actually exercises the fold', () => {

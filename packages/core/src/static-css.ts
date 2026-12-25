@@ -300,7 +300,7 @@ export class StaticCss {
   process = (
     options: StaticCssOptions,
     stylesheet?: Stylesheet,
-    { atomizeRecipes = false }: { atomizeRecipes?: boolean } = {},
+    { atomizeRecipes = false, componentRecipes = false }: { atomizeRecipes?: boolean; componentRecipes?: boolean } = {},
   ): StaticCssEngine => {
     const { context } = this
 
@@ -378,7 +378,18 @@ export class StaticCss {
     })
 
     if (atomizeRecipes) encoder.atomizeObservedRecipes()
-    sheet.processDecoder(decoder.collect(encoder), { includeRecipes: !atomizeRecipes })
+    sheet.processDecoder(decoder.collect(encoder), { includeRecipes: !atomizeRecipes && !componentRecipes })
+    if (componentRecipes) {
+      const safelist = results.recipes.flatMap(Object.keys)
+      for (const name of encoder.componentRules(safelist).keys()) sheet.staticRecipeClasses.add(name)
+      // One cascade layer. At equal specificity the base precedes the variant axes
+      // in declaration order, then all matching compounds in array order.
+      const rules = [...encoder.componentRules()].sort((a, b) => a[1].position - b[1].position)
+      for (const [name, { styles }] of rules) {
+        sheet.recipeClasses.add(name)
+        sheet.processCss(sheet.serialize({ ['.' + name]: styles }), 'recipes')
+      }
+    }
 
     return {
       results,

@@ -119,13 +119,16 @@ interface Selector {
   unit: string | undefined
 }
 
-/** What reads the selectors of utility rules, and the layers those stand in. */
+// Distinct from every utility sublayer, even when the configured layer names change.
+const COMPONENT_LAYER = '@recipes'
+
+/** Read compiled selectors and the layers they stand in. */
 const createReader = (session: StaticCompilationSession) => {
   const prunable = new Set([...session.prunableClasses].map(bare))
 
   /**
-   * The layer inside the utilities each container's rules are written into, `''` for the utilities'
-   * own, and `undefined` outside them.
+   * The utility sublayer, an empty string for utilities themselves, or COMPONENT_LAYER
+   * for recipe rules. Other layers stay outside the split.
    */
   const layers = new Map<postcss.Node, string | undefined>()
   const layerOf = (container: postcss.Node | undefined): string | undefined => {
@@ -133,7 +136,11 @@ const createReader = (session: StaticCompilationSession) => {
     if (layers.has(container)) return layers.get(container)
     const { name, params, parent } = container as postcss.AtRule
     let layer = layerOf(parent as postcss.Node | undefined)
-    if (name === 'layer' && !layer) layer = layer === '' ? params : params === session.utilityLayer ? '' : undefined
+    if (name === 'layer' && !layer) {
+      if (layer === '') layer = params
+      else if (params === session.utilityLayer) layer = ''
+      else if (params === session.recipeLayer) layer = COMPONENT_LAYER
+    }
     layers.set(container, layer)
     return layer
   }
@@ -168,7 +175,7 @@ const createReader = (session: StaticCompilationSession) => {
   }
 
   return {
-    /** Each utility rule of `root`, with its layer and its selectors. */
+    /** Each compiled rule of `root`, with its layer and its selectors. */
     walk(root: postcss.Root, visit: (rule: postcss.Rule, layer: string, selectors: Selector[]) => void) {
       root.walkRules((rule) => {
         const layer = layerOf(rule.parent as postcss.Node | undefined)
@@ -593,6 +600,12 @@ const takeOut = (
     removed = false
     root.walkAtRules((atRule) => {
       if (atRule.nodes?.length !== 0) return
+      // A minifier can replace the order statement with block order. If the last
+      // component moves, keep its place before utilities when the entry loads first.
+      if (atRule.parent === root && atRule.name === 'layer' && atRule.params === session.recipeLayer) {
+        atRule.replaceWith(postcss.atRule({ name: 'layer', params: session.recipeLayer }))
+        return
+      }
       atRule.remove()
       removed = true
     })

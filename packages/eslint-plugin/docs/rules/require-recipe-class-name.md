@@ -12,8 +12,8 @@ const button = cva({ base: { padding: '4' } })
 // identified as 'cva_a1b2c3'
 ```
 
-The name is metadata. A recipe's calls compile to the same shared utility atoms as `css()`, and `className` does not
-enter their identity, so naming a recipe changes no class it renders; see
+The name is metadata. The compiler names each component class by its declaration block and position in the recipe.
+Naming a recipe leaves those classes unchanged. See
 [Naming the recipe](https://bamboocss.com/docs/concepts/recipes#naming-the-recipe).
 
 ## How to fix it

@@ -1045,7 +1045,7 @@ export class Builder {
    *
    * `extract` has to have run first: this reads the encoder rather than filling it.
    */
-  toCss = ({ layerParams = false }: { layerParams?: boolean } = {}) => {
+  toCss = ({ layerParams = false, recipeClasses }: { layerParams?: boolean; recipeClasses?: Set<string> } = {}) => {
     const ctx = this.getContextOrThrow()
     const sheet = assembleExtractedSheet(ctx, {
       layerParams,
@@ -1053,6 +1053,9 @@ export class Builder {
       mtimeOf: (filePath) => this.filesMeta?.changes.get(filePath)?.mtime ?? fileModifiedMap.get(filePath),
       sourceInventory: this.sourceInventory,
     })
+    if (recipeClasses) {
+      for (const name of sheet.recipeClasses) if (!sheet.staticRecipeClasses.has(name)) recipeClasses.add(name)
+    }
     return ctx.getCss(sheet)
   }
 

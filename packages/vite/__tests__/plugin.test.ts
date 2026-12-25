@@ -1,4 +1,4 @@
-import { withoutMergeCodes } from '@bamboocss/fixture'
+import { componentClass } from '@bamboocss/core'
 import { logger } from '@bamboocss/logger'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -543,7 +543,7 @@ describe('compiler', () => {
       expect(result).toMatchObject({
         meta: {
           'bamboocss:transform': {
-            version: 11,
+            version: 12,
             moduleId: id,
             file: id,
             classNames: [expect.stringMatching(/^_[\w-]{6}:c_red\.300$/)],
@@ -977,9 +977,9 @@ describe('compiler', () => {
       const clientCode = typeof client === 'string' ? client : client?.code
       const ssrCode = typeof ssr === 'string' ? ssr : ssr?.code
 
-      expect(clientCode).toContain('w_[70.101px]')
-      expect(ssrCode).toContain('w_[70.202px]')
-      expect(ssrCode).not.toContain('w_[70.101px]')
+      expect(clientCode).toContain(componentClass('', 0, { width: '[70.101px]' }))
+      expect(ssrCode).toContain(componentClass('', 0, { width: '[70.202px]' }))
+      expect(ssrCode).not.toContain(componentClass('', 0, { width: '[70.101px]' }))
     } finally {
       rmSync(recipePath, { force: true })
       rmSync(consumerPath, { force: true })
@@ -1022,8 +1022,10 @@ describe('compiler', () => {
 
       const folded = await transform.call(context as never, consumer, consumerPath, {} as never)
       const foldedCode = typeof folded === 'string' ? folded : folded?.code
-      expect(foldedCode, 'the checkout is what the stylesheet was emitted from').toContain('w_[80.101px]')
-      expect(foldedCode).not.toContain('w_[80.202px]')
+      expect(foldedCode, 'the checkout is what the stylesheet was emitted from').toContain(
+        componentClass('', 0, { width: '[80.101px]' }),
+      )
+      expect(foldedCode).not.toContain(componentClass('', 0, { width: '[80.202px]' }))
     } finally {
       rmSync(recipePath, { force: true })
       rmSync(consumerPath, { force: true })
@@ -1289,7 +1291,7 @@ describe('compiler', () => {
     }
   }, 60_000)
 
-  test('merges recipe and css styles before class allocation', async () => {
+  test('keeps recipe and css classes separate in a rejected join', async () => {
     const source = `
       import { css, cva, cx } from 'styled-system/css'
       const badge = cva({ base: { display: 'flex', color: 'red.300' } })
@@ -1297,9 +1299,8 @@ describe('compiler', () => {
     `
 
     const code = await fold({}, source, 'src/static-composition.tsx')
-    const written = /const cls = "([^"]+)"/.exec(withoutMergeCodes(code))?.[1]
-    expect(written?.split(' ').sort()).toEqual(['c_blue.500', 'd_flex'])
-    expect(code).not.toContain('cx(badge()')
+    expect(code).toContain('_r-0-')
+    expect(code).toContain('c_blue.500')
   })
 
   test('static composition lowers a finite dynamic recipe to a StyleSet lookup', async () => {
@@ -1325,7 +1326,7 @@ describe('compiler', () => {
     await expect(Promise.resolve().then(() => buildEnd?.call({} as never, undefined as never))).resolves.toBeUndefined()
   })
 
-  test('the compiler removes a recipe decision table when cx makes every leaf identical', async () => {
+  test('the compiler reports a recipe in cx even when a utility overrides it', async () => {
     const plugin = plugins({
       cwd,
       reportSummary: false,
@@ -1344,10 +1345,10 @@ describe('compiler', () => {
       join(cwd, 'src/static-composition-dynamic-cx.tsx'),
     )
 
-    expect(result?.code).not.toContain('cvaMap(')
-    expect(withoutMergeCodes(result?.code)).toContain('=> "c_blue.500"')
-    expect(result?.code).toContain('c_blue.500')
-    await expect(Promise.resolve().then(() => buildEnd?.call({} as never, undefined as never))).resolves.toBeUndefined()
+    expect(result?.code).toContain('cvaMap(')
+    await expect(Promise.resolve().then(() => buildEnd?.call({} as never, undefined as never))).rejects.toThrow(
+      /cannot merge recipe/,
+    )
   })
 
   // Compaction belongs to the core `hash` option, which applies to every build path rather

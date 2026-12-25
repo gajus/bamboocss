@@ -27,7 +27,7 @@ describe('the typography preset, compiled', () => {
     expect(result.skipped).toEqual([])
     expect(result.folded.length).toBeGreaterThanOrEqual(2)
     // A size known only at run time is a lookup in a map of every state, built at compile time.
-    expect(result.code).toContain('cvaMap(')
+    expect(result.code).toContain('cvaJoin(')
 
     const css = fixture.getStyleSetCss()
     for (const { className } of result.folded) {
@@ -70,20 +70,11 @@ describe('the typography preset, compiled', () => {
 
   // The same key, merged by `cx`, so only the override ships for it — a heading of its own too,
   // which the recipe styles with the others.
-  test('takes an override of an element, written as the recipe writes it', () => {
-    const { foldStyleSets } = fixtureWith()
-    const [call] = foldStyleSets(
-      `import { prose } from 'styled-system/recipes'
+  test('rejects an attempted cx override of the prose recipe', () => {
+    const result = fixtureWith().foldStyleSets(`import { prose } from 'styled-system/recipes'
 import { css, cx } from 'styled-system/css'
-export const article = cx(prose(), css({ '& a': { color: 'red.500' }, '& h2': { color: 'red.500' } }))
-`,
-    ).folded
-
-    expect(call!.className).toContain('[&_a]:c_red.500')
-    expect(call!.className).not.toContain('[&_a]:c_prose.link')
-    expect(call!.className).toContain('[&_h2]:c_red.500')
-    expect(call!.className).not.toContain('[&_h2]:c_prose.heading')
-    expect(call!.className).toContain('[&_h3]:c_prose.heading')
+export const article = cx(prose(), css({ '& a': { color: 'red.500' } }))`)
+    expect(result.skipped).toContainEqual(expect.objectContaining({ reason: 'recipe-composition' }))
   })
 
   test('writes its color tokens for light and dark', () => {

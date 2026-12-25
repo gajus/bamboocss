@@ -1,4 +1,4 @@
-import { cva, cx } from '@/styled-system/css'
+import { cva } from '@/styled-system/css'
 import type { JSX } from 'react'
 
 const styles = cva({
@@ -27,5 +27,5 @@ const styles = cva({
 export const Code = (props: React.ComponentProps<'code'>): JSX.Element => {
   const { className = '', ...rest } = props
   const hasLineNumbers = 'data-line-numbers' in props
-  return <code className={cx(styles({ hasLineNumbers }), className)} dir="ltr" {...rest} />
+  return <code className={[styles({ hasLineNumbers }), className].filter(Boolean).join(' ')} dir="ltr" {...rest} />
 }

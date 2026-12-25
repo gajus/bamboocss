@@ -128,13 +128,15 @@ describe('in a `cx()` composing a recipe chosen at runtime', () => {
     expect(
       skipsOf(
         withImport(`${badge}\nexport const f = (tone) => cx(badge({ tone }), css({ _hovr: { color: 'blue.300' } }))`),
-      ),
+      ).filter(({ reason }) => reason !== 'recipe-composition'),
     ).toEqual([{ name: 'css', reason: 'unknown-condition', detail }])
   })
 
   test('by the recipe call, when the recipe holds it', () => {
     expect(
-      skipsOf(withImport(`${broken}\nexport const f = (tone) => cx(broken({ tone }), css({ color: 'blue.300' }))`)),
+      skipsOf(
+        withImport(`${broken}\nexport const f = (tone) => cx(broken({ tone }), css({ color: 'blue.300' }))`),
+      ).filter(({ reason }) => reason !== 'recipe-composition'),
     ).toEqual([
       { name: 'broken', reason: 'unknown-condition', detail },
       { name: 'cva', reason: 'unknown-condition', detail },

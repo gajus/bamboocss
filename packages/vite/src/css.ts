@@ -767,7 +767,7 @@ export const bamboocssCss = (options: BambooCssPluginOptions): Plugin => {
 
       let graphAtomHashes: Set<string> | undefined
       if (activeBuilder.context) {
-        activeBuilder.context.encoder.atomizeObservedRecipes()
+        session.recipeLayer = activeBuilder.context.config.layers?.recipes ?? 'recipes'
         // Captured before baseline/staticCss generation. Graph atoms can be removed when no
         // transformed module emits them; explicit staticCss atoms remain outside this set and
         // continue to act as a safelist.
@@ -775,7 +775,8 @@ export const bamboocssCss = (options: BambooCssPluginOptions): Plugin => {
       }
 
       // The whole stylesheet, so it carries the `@layer` order statement itself.
-      const css = activeBuilder.toCss({ layerParams: true })
+      const recipeClasses = new Set<string>()
+      const css = activeBuilder.toCss({ layerParams: true, recipeClasses })
       if (session.selectorReport && command === 'build')
         session.selectorReport.origins = activeBuilder.getAtomOrigins?.()
       atomOrigins = devSourcemap ? activeBuilder.getAtomOrigins?.() : undefined
@@ -784,6 +785,7 @@ export const bamboocssCss = (options: BambooCssPluginOptions): Plugin => {
       session.viewTransitionClasses.clear()
       if (graphAtomHashes && activeBuilder.context) {
         const decoder = activeBuilder.context.decoder.collect(activeBuilder.context.encoder)
+        for (const name of recipeClasses) session.prunableClasses.add(name)
         for (const atom of decoder.atomic) {
           if (graphAtomHashes.has(atom.hash)) session.prunableClasses.add(atom.className)
         }

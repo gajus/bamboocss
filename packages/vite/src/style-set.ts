@@ -1,23 +1,10 @@
-import type { Context } from '@bamboocss/core'
-import {
-  atomKey,
-  compact,
-  createMergeCss,
-  filterBaseConditions,
-  mergeProps,
-  normalizeStyleObject,
-} from '@bamboocss/shared'
+import { componentClass, type Context } from '@bamboocss/core'
+import { atomKey, createMergeCss, filterBaseConditions, mergeProps, normalizeStyleObject } from '@bamboocss/shared'
 import type { Dict } from '@bamboocss/types'
 import { createCssContext, type RuntimeCss } from './runtime-css'
 import { createConditionCheck } from './unknown-condition'
 
-/**
- * The build-time meaning of a recipe, before any class name is allocated.
- *
- * Recipe names and source files are deliberately absent. They select a style set; they are
- * not part of a declaration's identity. Keeping this shape beside the Vite fold lets the
- * compiler merge a recipe with `css()` before either is materialised as a class string.
- */
+/** Recipe input shared by the fragment lookup compiler and its selection tests. */
 export interface StyleSetRecipeConfig {
   base?: Dict
   variants?: Record<string, Record<string, unknown>>
@@ -40,27 +27,13 @@ export interface StaticStyleSetCompiler {
    * gives the declarations composing them all at once does.
    */
   composeCxKeys(keys: ReadonlySet<string>, ...styles: Dict[]): Dict
-  /** Resolve one recipe selection to authored styles. */
-  resolveRecipe(config: StyleSetRecipeConfig, selection?: Dict, slot?: string): Dict | undefined
-  /**
-   * The fragments `resolveRecipe` merges for one selection, in the order it merges them, each with
-   * its place: 0 for the base, then one per variant in the config's order, then one per compound.
-   */
-  recipeFragments(config: StyleSetRecipeConfig, selection?: Dict, slot?: string): RecipeFragment[] | undefined
-  /** A style set as merging reads it: mixins written out, shorthands resolved, nullish leaves dropped. */
-  normalize(styles: Dict): Dict
+  componentClass(position: number, styles: Dict): string
   /** The merge key of each declaration a style set holds, property and conditions, as `composeCx` keys them. */
   mergeKeys(styles: Dict): string[]
   /** Allocate the ordinary globally shared utility atoms for a style set. */
   className(...styles: Dict[]): string
   /** Allocate a compact class for a non-atomic compiler surface such as `viewTransition()`. */
   allocateClassString(className: string): string
-}
-
-/** One style fragment a recipe selection merges, and its place in the merge. @see StaticStyleSetCompiler.recipeFragments */
-export interface RecipeFragment {
-  place: number
-  styles: Dict
 }
 
 const isRecord = (value: unknown): value is Dict => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -72,36 +45,6 @@ interface Declaration {
   value: unknown
 }
 
-/** A compound selector matches only through variant classes the recipe actually emits. */
-const matchesCompound = (
-  compound: Record<string, unknown>,
-  selection: Dict,
-  variants: StyleSetRecipeConfig['variants'],
-) => {
-  for (const [key, expected] of Object.entries(compound)) {
-    if (key === 'css') continue
-    const declared = variants?.[key]
-    const selected = selection[key]
-    // The named-rule representation has no class for an absent or undeclared value, so a
-    // compound selector requiring it can never match. Preserve that behavior when replacing
-    // the selector with a complete StyleSet; this also makes static and finite-miss paths agree.
-    if (selected == null || !declared || !Object.hasOwn(declared, String(selected))) return false
-    const alternatives = Array.isArray(expected) ? expected : [expected]
-    // Variant classes are named through property-key coercion. A boolean `false` selection
-    // and a compound value written as `'false'` therefore select the same CSS conjunction.
-    if (!alternatives.some((value) => value != null && String(selected) === String(value))) return false
-  }
-  return true
-}
-
-/**
- * Resolve the style fragments one recipe call contributes, in emitted-rule precedence.
- *
- * This intentionally rejects conditional variant *selections*. A scalar selects a style
- * object; an object such as `{ base: 'sm', md: 'lg' }` selects several objects under
- * conditions and needs a separate lowering. Returning `undefined` rejects that call instead
- * of silently compiling only one branch.
- */
 export const createStaticStyleSetCompiler = (
   ctx: Context,
   runtimeCss: RuntimeCss,
@@ -226,55 +169,15 @@ export const createStaticStyleSetCompiler = (
     return composed
   }
 
-  const recipeFragments = (config: StyleSetRecipeConfig, input: Dict = {}, slot?: string) => {
-    const slots = Array.isArray(config.slots) ? config.slots : undefined
-    if (Boolean(slots) !== Boolean(slot)) return undefined
-    if (slot && !slots?.includes(slot)) return undefined
-
-    const selection = { ...(config.defaultVariants ?? {}), ...compact(input) }
-    if (Object.values(selection).some((value) => isRecord(value))) return undefined
-
-    const fragments: RecipeFragment[] = []
-    const take = (place: number, candidate: unknown) => {
-      if (!isRecord(candidate)) return
-      const styles = slot ? candidate[slot] : candidate
-      if (isRecord(styles)) fragments.push({ place, styles })
-    }
-
-    take(0, config.base)
-
-    // Recipe rules are emitted in declaration order, and later variant axes therefore win
-    // when two selected axes write the same property. A call site's object-key order never
-    // changes that CSS precedence. Resolve in the config's order as well, so replacing those
-    // rules with one complete StyleSet is behavior-preserving and an opaque props object does
-    // not make precedence depend on how a caller happened to construct it.
-    const variants = Object.keys(config.variants ?? {})
-    variants.forEach((variant, index) => {
-      const value = selection[variant]
-      if (value == null) return
-      take(1 + index, config.variants?.[variant]?.[String(value)])
-    })
-
-    ;(config.compoundVariants ?? []).forEach((compound, index) => {
-      if (!isRecord(compound) || !matchesCompound(compound, selection, config.variants)) return
-      take(1 + variants.length + index, compound.css)
-    })
-
-    return fragments
-  }
-
-  const resolveRecipe = (config: StyleSetRecipeConfig, input: Dict = {}, slot?: string): Dict | undefined => {
-    const fragments = recipeFragments(config, input, slot)
-    return fragments && compose(...fragments.map((fragment) => fragment.styles))
-  }
-
   return {
     compose,
     composeCx,
     composeCxKeys: (keys, ...styles) => composeDeclarations(prepare(styles), keys),
-    resolveRecipe,
-    recipeFragments,
-    normalize: (styles) => normalizeStyleObject(prepare([styles])[0]!, cssContext),
+    componentClass: (position, styles) => {
+      // Validate selected fragments, including those imported from another module.
+      runtimeCss(...prepare([styles]))
+      return componentClass(ctx.utility.prefix, position, styles)
+    },
     mergeKeys: (styles) => declarationsOf(prepare([styles])[0]!).map((declaration) => declaration.key),
     className: (...styles) => runtimeCss(...prepare(styles)),
     allocateClassString,

@@ -202,12 +202,16 @@ const keepReachable = (
   { used, prune = true, lost }: { used: ReadonlySet<string>; prune?: boolean; lost: Set<string> },
 ) => {
   const prunable = new Set([...session.prunableClasses].map(bare))
-  const isUtilityRule = (rule: postcss.Rule) => {
+  const isCompiledRule = (rule: postcss.Rule) => {
     let parent = rule.parent as postcss.Node | undefined
     while (parent) {
       if (parent.type === 'atrule') {
         const atRule = parent as postcss.AtRule
-        if (atRule.name === 'layer' && atRule.params === session.utilityLayer) return true
+        if (
+          atRule.name === 'layer' &&
+          (atRule.params === session.utilityLayer || atRule.params === session.recipeLayer)
+        )
+          return true
       }
       parent = parent.parent as postcss.Node | undefined
     }
@@ -218,7 +222,7 @@ const keepReachable = (
   // required-class check below must never see a class solely from a removed selector.
   const present = new Set<string>()
   root.walkRules((rule) => {
-    if (!isUtilityRule(rule)) return
+    if (!isCompiledRule(rule)) return
 
     // Decided per selector, not per rule.
     //

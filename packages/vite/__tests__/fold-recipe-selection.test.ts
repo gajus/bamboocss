@@ -86,33 +86,28 @@ const field = sva({
 export const root = (tone, size) => field({ tone, size }).root
 export const icon = (tone, size) => field({ tone, size }).icon
 export const slots = (tone, size) => field({ tone, size })
-export const composed = (tone, size) => cx(field({ tone, size }).root, css({ color: 'blue.500' }))
 export const rootOf = (props) => field(props).root
 export const slotsOf = (props) => field(props)
 export const literalRoot = [${literals.map((call) => `${call}.root`).join(', ')}]
 export const literalIcon = [${literals.map((call) => `${call}.icon`).join(', ')}]
 export const literalSlots = [${literals.join(', ')}]
-export const literalComposed = [${literals.map((call) => `cx(${call}.root, css({ color: 'blue.500' }))`).join(', ')}]
 export const literalDefault = field()
 `
   const { result, code, module } = compileAndRun(source, [
     'root',
     'icon',
     'slots',
-    'composed',
     'rootOf',
     'slotsOf',
     'literalRoot',
     'literalIcon',
     'literalSlots',
-    'literalComposed',
     'literalDefault',
   ])
 
-  // `overlapping` is a call inside a `cx()`, compiled with it rather than on its own.
   test('compiles every call, the dynamic ones to a lookup', () => {
     expect(result.skipped.filter(({ reason }) => reason !== 'overlapping')).toEqual([])
-    expect(code).toContain('cvaMap(')
+    expect(code).toMatch(/cva(?:Map|Join)\(/)
   })
 
   test.each(rows.map((row, index) => [describeRow(names, row), row, index] as const))(
@@ -122,7 +117,6 @@ export const literalDefault = field()
       expect(module.root(...values), '.root').toBe(module.literalRoot[index])
       expect(module.icon(...values), '.icon').toBe(module.literalIcon[index])
       expect(module.slots(...values), 'the slot object').toEqual(module.literalSlots[index])
-      expect(module.composed(...values), '.root inside cx()').toBe(module.literalComposed[index])
       expect(module.rootOf(propsOf(names, row)), '.root of a props object').toBe(module.literalRoot[index])
       expect(module.slotsOf(propsOf(names, row)), 'the slot object of a props object').toEqual(
         module.literalSlots[index],
@@ -162,7 +156,7 @@ export const literalDefault = badge()
 
   test('compiles every call, the dynamic ones to a lookup', () => {
     expect(result.skipped).toEqual([])
-    expect(code).toContain('cvaMap(')
+    expect(code).toMatch(/cva(?:Map|Join)\(/)
   })
 
   test.each(rows.map((row, index) => [describeRow(names, row), row, index] as const))(

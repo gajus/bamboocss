@@ -10,7 +10,7 @@ describe('config slot recipes', () => {
     )
 
     const call = result.folded.find((entry) => entry.kind === 'class')
-    expect(call?.className).toBe(fixture.runtimeCss({ display: 'flex', alignItems: 'center', gap: '2' }))
+    expect(call?.className).toBe(fixture.componentClass(0, { display: 'flex', alignItems: 'center', gap: '2' }))
     expect(call?.className).not.toContain('checkbox')
 
     const css = fixture.getStyleSetCss()
@@ -88,7 +88,11 @@ export const root = card().root
     )
     const whole = JSON.parse(/export const whole = (\{.*\})/.exec(result.code)![1]!) as Record<string, string>
     expect(Object.keys(whole)).toEqual(['root', 'label', 'icon'])
-    expect(withoutMergeCodes(Object.values(whole))).toEqual(['c_red', 'fs_lg', 'w_4'])
+    expect(Object.values(whole)).toEqual([
+      fixture.componentClass(0, { color: 'red' }),
+      [fixture.componentClass(0, { fontSize: 'sm' }), fixture.componentClass(1, { fontSize: 'lg' })].join(' '),
+      fixture.componentClass(2, { width: '4' }),
+    ])
 
     const css = fixture.getStyleSetCss()
     for (const className of Object.values(whole)) {

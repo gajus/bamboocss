@@ -1,4 +1,3 @@
-import { withoutMergeCodes } from '@bamboocss/fixture'
 import { describe, expect, test } from 'vitest'
 import { cascadeOrder } from '../../core/__tests__/cascade-oracle'
 import { createFoldFixture } from './fixture'
@@ -30,11 +29,10 @@ const colorWhileDarkAndActive = (files: Array<[string, string]>) => {
   for (const [path, code] of files) {
     classes = fixture.foldStyleSets(code, path).code.match(/export const A = "([^"]*)"/)?.[1] ?? classes
   }
-  expect(withoutMergeCodes(classes)).toBe('dark:c_white [&[data-active]]:c_red')
-
-  // Both rules apply while dark and active, and only these two write color: the later wins.
-  const ranking = cascadeOrder(fixture.getStyleSetCss()).color!.filter((selector) => /c_(white|red)/.test(selector))
-  return ranking.at(-1)!.match(/c_(white|red)/)![1]
+  expect(classes).toMatch(/^_r-0-\w+$/)
+  const ranking = cascadeOrder(fixture.getStyleSetCss()).color!.filter((selector) => selector.includes(classes))
+  expect(ranking.length).toBeGreaterThanOrEqual(2)
+  return ranking.at(-1)!.includes('data-active') ? 'red' : 'white'
 }
 
 describe('a recipe’s conditions that rank alike', () => {

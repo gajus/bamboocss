@@ -813,11 +813,8 @@ describe('the atoms a runtime join of compiled calls puts on one element', () =>
       `${RECIPES}export const f = (tone, size) => cx(badge({ tone }), chip({ size }))\n`,
     )
 
-    expect(result.skipped).toContainEqual(expect.objectContaining({ name: 'cx', reason: 'dynamic' }))
-    expect(result.joinGroups).toEqual([
-      atomsOf(fixture, { color: 'gray.500' }, { color: 'red.500' }, { padding: '2' }, { padding: '4' }),
-    ])
-    expect(result.joinedClassNames, 'nothing joined with a class it cannot see').toBe(undefined)
+    expect(result.skipped).toContainEqual(expect.objectContaining({ name: 'cx', reason: 'recipe-composition' }))
+    expect(result.joinGroups).toBeUndefined()
   })
 
   test('more combinations than the call is compiled to, its bindings read where they are declared', () => {
@@ -841,6 +838,6 @@ describe('the atoms a runtime join of compiled calls puts on one element', () =>
       `${RECIPES}export const f = (tone, size, props) => cx(badge({ tone }), chip({ size }), props.className)\n`,
     )
     expect(opaque.joinGroups).toBe(undefined)
-    expect(opaque.joinedClassNames, 'kept in the entry sheet instead').toBeDefined()
+    expect(opaque.skipped).toContainEqual(expect.objectContaining({ reason: 'recipe-composition' }))
   })
 })

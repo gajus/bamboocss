@@ -31,6 +31,36 @@ const ownership = planOf([
 ])
 
 describe('splitting the sheet per chunk', () => {
+  test('route recipes retain their cascade position when the entry has no recipe rules left', () => {
+    const session = sessionHolding(['baseRule', 'variantRule', 'utility'])
+    session.recipeLayer = 'components'
+    const input =
+      '@layer components{.baseRule{color:red;display:flex}.variantRule{color:blue}}@layer utilities{.utility{color:green}}:root{--made-with-bamboo:🌱}'
+    const plan = planOf(
+      [
+        ['baseRule', 'a.js'],
+        ['variantRule', 'a.js'],
+      ],
+      { together: ['baseRule variantRule'] },
+    )
+    const result = splitStaticCss(input, session, plan)
+    expect(result.css).not.toContain('baseRule')
+    expect(result.css).toContain('@layer components;')
+    expect(result.chunks.get('a.js')).toContain('@layer components,utilities;')
+    expect(result.chunks.get('a.js')).toContain(
+      '@layer components{.baseRule{color:red;display:flex}.variantRule{color:blue}}',
+    )
+    expect(withoutMoved(input, session, result.moved)).toBe(result.css)
+  })
+
+  test('a variant cannot move past a competing base that stays in the entry', () => {
+    const input = '@layer recipes{.baseRule{color:red}.variantRule{color:blue}}:root{--made-with-bamboo:🌱}'
+    const plan = planOf([['variantRule', 'a.js']], { together: ['baseRule variantRule'] })
+    const result = splitStaticCss(input, sessionHolding(['baseRule', 'variantRule']), plan)
+    expect(result.css).toBe(input)
+    expect(result.moved.size).toBe(0)
+  })
+
   test('moves each owned rule under its at-rule chain, and keeps the rest', () => {
     const split = splitStaticCss(sheet, session(), ownership)
     const { css, chunks } = split

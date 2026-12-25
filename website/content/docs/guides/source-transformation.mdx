@@ -1,6 +1,6 @@
 ---
 title: Source compilation
-description: How Bamboo compiles style APIs to shared atoms and rejects runtime styling.
+description: How Bamboo compiles utilities and component recipes and rejects runtime styling.
 ---
 
 The Vite integration is a compiler, not an optional optimization. It runs in development and production, and Bamboo
@@ -14,49 +14,22 @@ export const title = css({ display: 'flex', color: 'red.300' })
 export const title = '_Fg8Gj5:d_flex _Btm_AK:c_red.300'
 ```
 
-The virtual stylesheet contains the two shared declaration atoms. A second `css()` call or any recipe selecting either
-declaration reuses the same class and rule.
+The virtual stylesheet contains the two shared declaration atoms. Other `css()` calls reuse them.
 
 ## Why compilation is mandatory
 
-A runtime fallback would cost two things:
-
-- one unresolved call would retain the generated style engine and its lookup tables;
-- recipe-specific classes would stop declarations such as `display: flex` from being shared with other recipes or
-  `css()` calls.
-
-Instead, every style-producing call must be compiled, or the build fails; the generated `css()` / `cva()` throw if they
-run at all, so a missed call cannot silently ship the engine. This makes JavaScript removal, global CSS deduplication,
-and graph-based CSS pruning reliable rather than best-effort.
+Bamboo erases recipe definitions and compiles styling calls. A call the compiler cannot resolve fails the build. The
+generated helpers throw if an uncompiled style call reaches the browser.
 
 ## The compiled representation
 
-Recipe identity is not style identity. The compiler resolves a recipe selection to authored declarations, merges them in
-recipe order, and only then allocates global atoms.
+`css()` and patterns emit atomic classes in `utilities`. Recipes emit component classes in `recipes`. A base with
+several declarations uses one class. Each selected variant and matching compound adds a class when it contributes
+styles. Slot recipes apply the same rules to each slot.
 
-```tsx
-const row = cva({ base: { display: 'flex' } })
-
-export const fromRecipe = row()
-export const fromCss = css({ display: 'flex' })
-```
-
-Both values contain the same class for `display: flex`, and the stylesheet contains that rule once. The source filename,
-recipe variable, configured recipe name, slot name, and call site do not enter the declaration identity.
-
-The production CSS emitter:
-
-1. converts observed recipe declarations to utility atoms;
-2. omits the recipe layer and all named recipe rules;
-3. keeps explicit `staticCss` atoms as a safelist;
-4. removes source-graph atoms no transformed module can emit;
-5. names classes using the configured [`hash`](/docs/references/config#hash) setting; and
-6. hashes the final CSS bytes after pruning.
-
-Development uses the same atoms and naming setting. Class names are readable in development and hashed in production by
-default; `hash: true` hashes them in development too, and `hash: false` keeps them readable in production, for markup
-written by hand. Development keeps the full extracted atom set and hot-replaces the virtual stylesheet when source
-changes.
+Development and production use this representation. Production prunes unreachable rules while preserving explicit
+`staticCss` entries. Recipe classes have compact names in both modes. The [`hash` setting](/docs/references/config#hash)
+controls utility names.
 
 ## What compiles
 
@@ -93,8 +66,8 @@ with `cx()`.
 
 ### Inline `cva()` and `sva()` recipes
 
-The recipe declaration is extracted and erased from the transformed module. Static selections resolve directly to shared
-atoms:
+The recipe declaration is extracted and erased from the transformed module. Static selections resolve directly to
+component classes.
 
 ```tsx
 const badge = cva({
@@ -110,30 +83,12 @@ const badge = cva({
 badge({ tone: 'quiet' })
 ```
 
-When a declared variant axis is chosen at runtime, Bamboo enumerates its finite state space at build time. Each leaf is
-a complete, precedence-correct StyleSet, and a small `cvaMap` decision table selects among those precompiled class
-strings. The style config and recipe engine do not ship, and each table is built once, not on every render.
+For a runtime selection, Bamboo creates a lookup for each dynamic axis and checks the conditions of each compound. The
+number of entries grows with the declared values and compound tests. Even overlapping properties need no table of
+combinations. The compiler imports `cvaMap` or `cvaJoin` from `virtual:bamboo/compiled`, so the tables and their readers
+come from the same release.
 
-```tsx
-export const className = (tone) => badge({ tone })
-// becomes a cvaMap lookup whose leaves are complete shared class strings
-```
-
-Compiled code imports `cvaMap` from `virtual:bamboo/compiled`, which the Vite plugin serves, never from a
-`styled-system`. The table and the function reading it therefore come from the same Bamboo release, even when the recipe
-belongs to a workspace package whose own `styled-system` another release generated.
-
-`undefined` remains distinct from `null` and unknown values so defaults behave correctly. Compound variants are resolved
-in every leaf. Slot recipes can return either one selected slot or a precompiled slot object.
-
-Variants that style declarations of their own are decided apart. A recipe whose `size` sets the padding and whose `tone`
-sets the color compiles to one small table per variant, joined into the same class string the whole recipe names, rather
-than one table over every combination. Such a call reads `cvaJoin`, which joins each selection's string once. Variants
-are decided together where they write the same property or into the same condition, such as both setting styles under
-`_hover`, where both override the base, or where a compound variant names them. Recipes with few states keep one table.
-
-The Cartesian product of the variants decided together is bounded by `maxRecipeStates` (65,536 by default). Make axes
-static, split an unusually large recipe, or raise the bound deliberately when a recipe exceeds it.
+`undefined` selects the default. `null` and unknown values skip that axis. A compound can match only declared values.
 
 Spreads, computed selection keys, unresolved recipe configs, and reflective reads such as `recipe.config` are rejected.
 `recipe.splitVariantProps(props)` is compiled to a `splitProps` call, imported from `virtual:bamboo/compiled` as
@@ -164,11 +119,12 @@ along or read by a key known only at runtime, the object keeps its recipes, and 
 
 ### Config recipes
 
-Config recipes use the same lowering as inline recipes. Static selections become literal atom strings; scalar variant
-props become a finite `cvaMap` decision table; config slot recipes become precompiled slot objects. Responsive or
-conditional values belong inside the recipe's style declarations, not in a runtime variant selection.
+Config recipes use the same lowering as inline recipes. Put responsive or conditional values inside the declarations.
 
 ### `cx()`
+
+Passing a recipe result or a selected slot to `cx()` produces a `recipe-composition` error. See
+[recipe classes and overrides](/docs/concepts/merging-styles#recipe-classes-and-overrides).
 
 When every Bamboo style argument and external class literal is statically analyzable, `cx()` is resolved semantically:
 the compiler merges the StyleSets before allocating classes, removes overridden declarations, and preserves literal

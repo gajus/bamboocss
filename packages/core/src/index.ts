@@ -1,6 +1,7 @@
 import * as messages from './messages'
 export { Breakpoints } from './breakpoints'
 export { Conditions } from './conditions'
+export { componentClass } from './component-recipe'
 export { Context } from './context'
 export { FileMatcher } from './file-matcher'
 export type { DeadImport, ImportResult } from './file-matcher'

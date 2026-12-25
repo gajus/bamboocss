@@ -1,3 +1,4 @@
+import { componentClass } from '@bamboocss/core'
 import { withoutMergeCodes } from '@bamboocss/fixture'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -437,14 +438,14 @@ describe('a dependent the edit does not actually change', () => {
     await fold(file, recipe('red.300'))
     const initial = await foldModule(consumer, useRecipe)
     expect(withoutMergeCodes(typeof initial === 'object' && initial !== null ? initial.code : initial)).toContain(
-      '"c_red.300"',
+      JSON.stringify(componentClass('', 0, { color: 'red.300' })),
     )
 
     await change(file)
     await fold(file, recipe('blue.500'))
     const updated = await foldModule(consumer, useRecipe)
     expect(withoutMergeCodes(typeof updated === 'object' && updated !== null ? updated.code : updated)).toContain(
-      '"c_blue.500"',
+      JSON.stringify(componentClass('', 0, { color: 'blue.500' })),
     )
   }, 60_000)
 })
@@ -611,14 +612,14 @@ export const d = (s: string) => badge({ size: s })
       writeFileSync(DEPENDENCY, `export const shared = { color: 'red.300' }\nexport const sizes = ${variants}\n`)
     }
     const SMALL = `{ sm: { padding: '2' } }`
-    const BIG = `{ sm: { padding: '2' }, lg: { padding: '8' }, md: { padding: '4' } }`
+    const BIG = `{ sm: { boxShadow: '0 0 0 2px {colors.red.300/35}' } }`
 
     writeSizes(SMALL)
     writeFileSync(CONSUMER, source)
     await start()
     expect(withoutMergeCodes(await foldFile(CONSUMER, source))).toContain('"c_red.300"')
 
-    // The dependency grows a variant axis past the limit. The consumer is untouched, and its
+    // The dependency introduces an invalid token reference. The consumer is untouched, and its
     // compile throws.
     writeSizes(BIG)
     await changeFile(DEPENDENCY)

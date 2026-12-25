@@ -1,7 +1,6 @@
 'use client'
 
 import { SessionStore } from '@/lib/session-store'
-import { cx } from '@/styled-system/css'
 import { nextraTabs } from '@/styled-system/recipes'
 import { Tabs as ArkTabs } from '@ark-ui/react/tabs'
 import * as React from 'react'
@@ -21,7 +20,7 @@ export const Tabs = (props: React.PropsWithChildren<{ items: string[] }>) => {
     <ArkTabs.Root
       value={value}
       onValueChange={(e) => tabsStore.setValue(storageKey, e.value)}
-      className={cx('docs-scrollbar', nextraTabs())}
+      className={['docs-scrollbar', nextraTabs()].join(' ')}
     >
       <ArkTabs.List>
         {items.map((item, index) => {

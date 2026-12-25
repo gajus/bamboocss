@@ -55,8 +55,7 @@ export default defineConfig({ plugins: [bamboocss(), react()] })
   `@import` does not reach it, and a build that compiles classes without it fails.
 - `/// <reference types="@bamboocss/vite/client" />` beside `vite/client` lets TypeScript accept that import.
 - `"prepare": "bamboo codegen"` keeps the `styled-system` types current for the editor and `tsc`.
-- The stylesheet declares its own layers, `@layer reset, base, tokens, utilities;`. Do not write that line, and do not
-  look for a `recipes` layer: there is none.
+- The virtual stylesheet declares `@layer reset, base, tokens, recipes, utilities;`. Import it once.
 
 ## The compile contract
 
@@ -104,24 +103,24 @@ const panel = css({ width: 'var(--panel-width)', md: { width: '100%' } })
   `const styles = { button: cva(…) }`, called as `styles.button(…)`, while nothing else reads the object.
 - A responsive variant selection, `button({ size: { base: 'sm', md: 'lg' } })`, is rejected. Write the condition inside
   the variant's styles.
-- Each variant chosen at runtime multiplies the states the build enumerates. Past `maxRecipeStates` (65,536, a
-  `bamboocss()` option) the call fails: make an axis static or split the recipe.
+- Each dynamic variant axis selects its own component class. Matching compound variants add classes independently.
 - `token()` needs a literal path. ``token(`colors.${tone}.500`)`` fails; make the set a recipe variant.
 - `keyframes()` needs stops known at build time: its name is a hash of them.
 - `staticCss` safelists classes for markup Bamboo never reads (CMS HTML, a class name assembled at runtime). It does not
   make a rejected call compile.
 - A file that calls Bamboo has to be inside `include`. One outside fails as "outside the CSS extraction graph".
 
-| Reason              | What to change                                                                                       |
-| ------------------- | ---------------------------------------------------------------------------------------------------- |
-| `dynamic`           | A value, spread, key, choice or helper the compiler will not guess. The line names it and where.     |
-| `recipe-call`       | A recipe selection it cannot enumerate: a spread, a computed key, a responsive object.               |
-| `raw-call`          | A `.raw()` call. Write a style object as a plain object; call a pattern or recipe for its class.     |
-| `runtime-binding`   | A Bamboo import read rather than called, usually an erased recipe aliased, passed on or re-exported. |
-| `unresolved-token`  | A `token()` path that names no token. Default one that may: `token(path) ?? '#fff'`.                 |
-| `unknown-condition` | A nested key that is neither a property nor a condition: `_hovr`, or `svg` written without `&`.      |
-| `unsupported-kind`  | A recognised API used in a shape whose result is not a class.                                        |
-| `compile-failed`    | The module threw. Read the error logged above it.                                                    |
+| Reason               | What to change                                                                                       |
+| -------------------- | ---------------------------------------------------------------------------------------------------- |
+| `dynamic`            | A value, spread, key, choice or helper the compiler will not guess. The line names it and where.     |
+| `recipe-composition` | A recipe or slot passed to `cx()`. Apply it directly or join an external class explicitly.           |
+| `recipe-call`        | A recipe selection it cannot enumerate: a spread, a computed key, a responsive object.               |
+| `raw-call`           | A `.raw()` call. Write a style object as a plain object; call a pattern or recipe for its class.     |
+| `runtime-binding`    | A Bamboo import read rather than called, usually an erased recipe aliased, passed on or re-exported. |
+| `unresolved-token`   | A `token()` path that names no token. Default one that may: `token(path) ?? '#fff'`.                 |
+| `unknown-condition`  | A nested key that is neither a property nor a condition: `_hovr`, or `svg` written without `&`.      |
+| `unsupported-kind`   | A recognised API used in a shape whose result is not a class.                                        |
+| `compile-failed`     | The module threw. Read the error logged above it.                                                    |
 
 Not failures: `not-imported` (a local function with the same name), `overlapping` (inside another compiled call), and a
 `cx()` joining a class it cannot see (`opaque-composition`).
@@ -166,21 +165,18 @@ Not failures: `not-imported` (a local function with the same name), `overlapping
 ## Composition
 
 - `css(a, b)` merges style objects, and the later value wins per property.
-- `cx()` of calls the compiler can see merges them at build time, so the later argument wins:
-  `cx(button({ size: 'sm' }), css({ bg: 'red.500' }))` overrides the recipe's `bg`. It merges by property and
-  conditions, as at runtime: a later plain `padding` replaces the base padding and keeps an earlier `md` one, where
-  `css(a, b)` would replace the whole value.
-- A class the compiler cannot see, such as a forwarded `className`, is merged at runtime: of two Bamboo classes setting
-  one property under the same conditions, the later argument wins, so `cx(styles, className)` lets the caller override.
-  A class Bamboo did not name is only joined. The merge compares property and conditions only: `paddingTop` passed
-  against a component's `padding` is ranked by the cascade.
+- `cx()` merges utilities by property and condition. The last matching utility wins. A later base padding leaves an
+  earlier `md` padding intact. External classes pass through unchanged.
+- Never pass a recipe result or slot to `cx()`. Apply it directly to `className`. If you forward an external class, join
+  it with a space. Normal utilities override normal recipes regardless of string order. Prefer a variant for choices the
+  component controls.
 - At the same condition a longhand beats its shorthand, whatever the order: `css({ paddingTop: '2' }, { padding: '4' })`
   keeps the top at `2`. Override the property that was set.
 - A recipe component splits its variant props off and passes the rest through:
 
 ```tsx
 import type { ComponentProps } from 'react'
-import { cva, cx, type RecipeVariantProps } from '../styled-system/css'
+import { cva, type RecipeVariantProps } from '../styled-system/css'
 
 const button = cva({
   base: { display: 'inline-flex', alignItems: 'center', rounded: 'md' },
@@ -192,7 +188,7 @@ type ButtonProps = RecipeVariantProps<typeof button> & ComponentProps<'button'>
 
 export const Button = (props: ButtonProps) => {
   const [variantProps, rest] = button.splitVariantProps(props)
-  return <button {...rest} className={cx(button(variantProps), props.className)} />
+  return <button {...rest} className={[button(variantProps), props.className].filter(Boolean).join(' ')} />
 }
 ```
 
@@ -204,8 +200,7 @@ export const Button = (props: ButtonProps) => {
 - Don't write Tailwind class strings, JSX style props, `styled`, `<Box>`, `<Stack>`, `createStyleContext`, template
   literal styles (`` css`color: red` ``), or anything from `styled-system/jsx`. None of it exists.
 - Don't edit `styled-system/`. It is generated.
-- Don't assert on generated class names in tests. They are opaque atoms, and a production build hashes them while the
-  dev server does not. Select by role or a `data-*` attribute.
+- Don't assert on generated class names in tests. Select by role or a `data-*` attribute.
 - Don't add `!important` to win a cascade fight.
 
 ## When styles don't apply

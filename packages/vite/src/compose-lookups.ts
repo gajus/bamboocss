@@ -1,12 +1,9 @@
 import type { Dict } from '@bamboocss/types'
 import { MAX_CX_COMBINATIONS } from './combinations'
-import type { DynamicStyleMap } from './fold-recipe'
 import type { StaticStyleSetCompiler } from './style-set'
 
 interface Part {
   styleSet?: Dict
-  styleMap?: DynamicStyleMap
-  mapHelperName?: string
   lookup?: Dict[]
 }
 
@@ -25,11 +22,10 @@ export const composeLookups = <T extends Part>(
   const axes: Dict[][] = []
   const selectors: string[] = []
   const limit = Math.min(maxStates ?? MAX_CX_COMBINATIONS, MAX_CX_COMBINATIONS)
-  // A dictionary's states are known without walking anything: over the budget, no recipe's are walked.
+  // Check the budget before allocating classes for the dictionary entries.
   let lookupStates = 1
   for (const part of parts) if (part.lookup) lookupStates *= part.lookup.length + 1
   if (lookupStates > limit) return undefined
-  let states = 1
   for (const part of parts) {
     if (part.styleSet) {
       axes.push([part.styleSet])
@@ -42,22 +38,15 @@ export const composeLookups = <T extends Part>(
       const names = part.lookup.map((style) => compiler.className(style))
       selectors.push(`[${ref(JSON.stringify(names))}.indexOf(${source(part)}) + 1]`)
       styles = [{}, ...part.lookup]
-    } else {
-      const recipe = part.styleMap?.choices()
-      if (!recipe || !part.mapHelperName) return undefined
-      selectors.push(`[${part.mapHelperName}([${recipe.expressions.join(', ')}], ${ref(recipe.indices)})]`)
-      styles = recipe.styles
-    }
-    states *= styles.length
-    // Even a recipe that reduces to one leaf can have an effectful selector.
-    if (states > limit || selectors.length > MAX_CX_COMBINATIONS) return undefined
+    } else return undefined
+
     axes.push(styles)
   }
 
   // Enumerate in argument order, with the last selector changing fastest.
   const leaves: string[] = []
-  for (let i = 0; i < states; i++) {
-    let stride = states
+  for (let i = 0; i < lookupStates; i++) {
+    let stride = lookupStates
     const selected = axes.map((axis) => {
       stride /= axis.length
       return axis[Math.floor(i / stride) % axis.length]!

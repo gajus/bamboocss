@@ -136,7 +136,7 @@ const MobileNavDrawer = (props: MobileNavDrawerProps) => {
       <Dialog.Backdrop className={classes.backdrop} />
       <Dialog.Positioner className={classes.positioner}>
         <Dialog.Content className={classes.content}>
-          <div className={cx(classes.body, 'scroll-area')}>{children}</div>
+          <div className={[classes.body, 'scroll-area'].join(' ')}>{children}</div>
           <Dialog.CloseTrigger className={classes.closeTrigger}>
             <div className={center({ width: '5', height: '5', color: 'fg' })}>
               <Icon icon="Close" className={css({ width: '1em', height: 'auto' })} />

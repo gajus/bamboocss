@@ -56,7 +56,7 @@ a chat bubble that sets its own font size scales the whole article with it:
 
 ```tsx
 <aside className={css({ fontSize: 'sm' })}>
-  <article className={cx(prose(), css({ fontSize: 'inherit' }))} />
+  <article className={[prose(), css({ fontSize: 'inherit' })].join(' ')} />
 </aside>
 ```
 
@@ -128,18 +128,17 @@ Two custom properties on the root set the rhythm. `--prose-leading` is the line 
 and larger blocks are multiples of the flow, so changing it moves the whole article together:
 
 ```tsx
-<article className={cx(prose(), css({ '--prose-leading': '[1.5]', '--prose-flow': '[1em]' }))} />
+<article className={[prose(), css({ '--prose-leading': '[1.5]', '--prose-flow': '[1em]' })].join(' ')} />
 ```
 
 The property names follow the recipe's `name`, so a preset created with `name: 'article'` uses `--article-flow`.
 
 ## Override a style
 
-Override through the wrapper, with the key the recipe writes the element under — `& h2`, `& a`, `& code` — and `cx`
-merges your style over the recipe's for that key:
+Apply an additional utility class on the wrapper. Normal utilities override recipe styles in the cascade.
 
 ```tsx
-<article className={cx(prose(), css({ maxW: '4xl', '& h2': { color: 'blue.700' } }))} />
+<article className={[prose(), css({ maxW: '4xl', '& h2': { color: 'blue.700' } })].join(' ')} />
 ```
 
 Each element has a key of its own, so an override of one heading leaves the others as the recipe styles them. A class on

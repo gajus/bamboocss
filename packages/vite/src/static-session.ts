@@ -170,6 +170,7 @@ export interface BundledModules {
 /** Shared state between the build-time fold and the virtual CSS module. */
 export interface StaticCompilationSession {
   /** Resolved CSS layer name that carries generated atomic utilities. */
+  recipeLayer: string
   utilityLayer: string
   /** First call sites, recorded only for the optional entry sheet report. */
   selectorReport?: { root: string; origins?: ReadonlyMap<string, AtomOrigin> }
@@ -405,6 +406,7 @@ export interface StaticCompilationSession {
 
 export const createStaticCompilationSession = (): StaticCompilationSession => {
   const session: StaticCompilationSession = {
+    recipeLayer: 'recipes',
     utilityLayer: 'utilities',
     sourcemap: false,
     cssLoaded: false,

@@ -7,8 +7,8 @@ description: Bamboo is build-time, type-safe, zero-runtime CSS-in-JS
 
 Because it's [very fast](https://jantimon.github.io/css-in-js-bench/).
 
-Bamboo's Vite integration [compiles](/docs/guides/source-transformation) each style call into globally shared
-declaration atoms:
+Bamboo's Vite integration [compiles](/docs/guides/source-transformation) style calls into atomic utilities and component
+classes.
 
 ```tsx
 // you write
@@ -21,9 +21,8 @@ const title = cva({ variants: { weight: { bold: { fontWeight: 'bold' }, normal: 
 <div className={cvaMap(/* finite precompiled class leaves */)}>Title</div>
 ```
 
-Recipe names and files do not enter atom identity, so identical declarations from `css()`, `cva()`, `sva()`, and config
-recipes produce one CSS rule. Recipe declarations are erased, finite runtime variant choices become small decision
-tables, and any open runtime style value fails compilation rather than falling back to a runtime engine.
+Bamboo compiles `css()` to shared utility atoms. Recipes use one component class for each nonempty base, selected
+variant and matching compound. The compiler erases recipe definitions and turns runtime choices into small tables.
 
 Bamboo [fails](/docs/concepts/build-diagnostics) the build when a call names a pattern or token that does not exist:
 
@@ -104,7 +103,7 @@ Get familiar with the core features and concepts in Bamboo.
   <Card
     arrow
     title="Recipes"
-    description="Create typed style variants that compile to shared utility atoms"
+    description="Create typed style variants that compile to component classes"
     href="/docs/concepts/recipes"
   />
   <Card

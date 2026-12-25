@@ -11,7 +11,9 @@ export type RecipeSelection<T extends RecipeVariantRecord> = keyof any extends k
       [K in keyof T]?: StringToBoolean<keyof T[K]> | undefined
     }
 
-export type RecipeVariantFn<T extends RecipeVariantRecord> = (props?: RecipeSelection<T>) => string
+export type RecipeClass = string & { readonly __bambooRecipe: true }
+
+export type RecipeVariantFn<T extends RecipeVariantRecord> = (props?: RecipeSelection<T>) => RecipeClass
 
 /**
  * Extract the variant as optional props from a `cva` function.
@@ -69,8 +71,7 @@ export interface RecipeDefinition<T extends RecipeVariantRecord = RecipeVariantR
    * Required for a recipe declared in `theme.recipes`, where it is the key it is declared
    * under. Optional for an inline `cva`.
    *
-   * The Vite compiler ignores this field when allocating declaration atoms: recipe identity
-   * is not style identity, so identical declarations share one class across recipes.
+   * The Vite compiler names component classes by fragment content and cascade position.
    */
   className?: string | undefined
   /**
@@ -136,7 +137,7 @@ export type SlotRecipeVariantRecord<S extends string> = Record<any, Record<any, 
  */
 export type SlotRecipeVariantFn<S extends string, T extends RecipeVariantRecord> = (
   props?: RecipeSelection<T>,
-) => Record<S, string>
+) => Record<S, RecipeClass>
 
 /**
  * A slot recipe as a compiled build allows it: call it, or split its variant props. See
@@ -165,8 +166,7 @@ export interface SlotRecipeDefinition<
    * Required for a recipe declared in `theme.slotRecipes`, where it is the key it is
    * declared under. Optional for an inline `sva`.
    *
-   * The Vite compiler ignores this field when allocating declaration atoms: recipe and slot
-   * identity do not enter generated class names.
+   * The Vite compiler names component classes by fragment content and cascade position.
    */
   className?: string | undefined
   /**
@@ -181,7 +181,7 @@ export interface SlotRecipeDefinition<
    * Accepted and ignored.
    *
    * Older extraction-only releases scoped a slot's variant styles with `@scope` rules anchored
-   * at the slots named here. The Vite compiler returns complete atoms for every selected slot
+   * at the slots named here. The Vite compiler returns component classes for every selected slot
    * and emits no `@scope`, so this has no effect on output; it is still accepted so existing
    * configs keep loading.
    *

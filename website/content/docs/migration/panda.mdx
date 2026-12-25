@@ -9,8 +9,8 @@ moves as written. The work is in the packages, the config, the build setup and t
 ## What stays the same
 
 - `css`, `cva`, `sva`, `cx` and the pattern functions keep their names and signatures. Under Vite they compile at build
-  time, and recipe selections share declaration atoms with `css()` ([below](#vite-compiles-recipes-to-shared-atoms)).
-- Recipes, variants, compound variants and default variants. Slot recipes compile to one atom string per selected slot
+  time, and recipes produce [component classes](#vite-compiles-recipes-to-component-classes).
+- Recipes, variants, compound variants and default variants. Slot recipes compile to one class string per selected slot
   ([below](#vite-compiles-slot-selections-directly)).
 - Tokens, semantic tokens, conditions, breakpoints, themes, `staticCss` and cascade layers.
 - The config shape, apart from the keys below. A config that still sets one fails the build and names the edit to make:
@@ -149,21 +149,11 @@ A static selection becomes a literal object, and a finite runtime selection a lo
 names, slot names, `scopeRoots` and DOM shape do not enter the selectors, so portals need no CSS scoping. Generated atom
 names are opaque: if application CSS or tests need a slot selector, add a stable `data-slot` attribute.
 
-## Vite compiles recipes to shared atoms
+## Vite compiles recipes to component classes
 
-With `@bamboocss/vite`, `cva()` and `sva()` are compile-time declarations. A selected recipe resolves to its styles and
-shares declaration atoms with every other recipe and `css()` call:
-
-```js
-cva({ base: { padding: '4' }, variants: { size: { sm: { fontSize: 'sm' } } } })
-// panda:  'p_4 fs_sm'
-// bamboo: compact global atoms for padding:4 and fontSize:sm
-```
-
-The recipe name, source file and `className` do not enter declaration identity. For analyzable `cx(recipe(), css())`,
-Bamboo composes the styles in argument order before allocating classes, so overrides do not depend on stylesheet order.
-Finite runtime axes become a lookup whose leaves already include matching compound variants. The recipe config and
-recipe-specific selectors do not ship, and Bamboo has no extraction-only runtime recipe mode.
+Bamboo creates one class per nonempty base, selected variant and matching compound for each slot. Apply recipe results
+directly. To support an external class, join the strings explicitly. Normal utility declarations override normal recipe
+declarations through the cascade. `cx()` rejects recipe classes.
 
 ## Things that are easy to miss
 
@@ -180,7 +170,7 @@ recipe-specific selectors do not ship, and Bamboo has no extraction-only runtime
   // bamboo
   const Button = (props: ButtonProps) => {
     const [variantProps, rest] = buttonRecipe.splitVariantProps(props)
-    return <button {...rest} className={cx(buttonRecipe(variantProps), props.className)} />
+    return <button {...rest} className={[buttonRecipe(variantProps), props.className].filter(Boolean).join(' ')} />
   }
   ```
 

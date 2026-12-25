@@ -118,7 +118,7 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
     } = {},
   ) => compile(code, filePath, reportSurvivors, undefined, true, solid, exportBindings)
 
-  /** Fold recipes to globally shared utility atoms, as the strict production compiler does. */
+  /** Fold recipes to grouped component classes, as the strict production compiler does. */
   const foldStyleSets = (code: string, filePath = FILE_PATH, maxRecipeStates?: number): FoldResult =>
     compile(code, filePath, false, maxRecipeStates)
 
@@ -145,9 +145,8 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
 
   /** CSS backing the classes emitted by `foldStyleSets`. */
   const getStyleSetCss = () => {
-    ctx.encoder.atomizeObservedRecipes()
     const sheet = ctx.createSheet()
-    ctx.appendParserCss(sheet)
+    ctx.staticCss.process({}, sheet, { componentRecipes: true })
     return ctx.getCss(sheet)
   }
 
@@ -162,6 +161,7 @@ export const createFoldFixture = (userConfig?: Parameters<typeof createContext>[
     getCss,
     getStyleSetCss,
     runtimeCss,
+    componentClass: styleCompiler.componentClass,
     pathOf,
   }
 }

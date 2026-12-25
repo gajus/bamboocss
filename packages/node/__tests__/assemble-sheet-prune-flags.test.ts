@@ -39,7 +39,6 @@ const createContext = (config: Config) => {
       ...config,
       prune: { tokens: true, keyframes: true, ...config.prune },
     },
-    encoder: { atomizeObservedRecipes: () => calls.push('atomize') },
     createSheet: () => sheet,
     parseFiles: () => ({ files: [], results: [] }),
     appendLayerParams: () => {},
@@ -66,25 +65,24 @@ const run = (config: Config) => {
 
 describe('assembleExtractedSheet prune flags', () => {
   test('both passes run by default', () => {
-    expect(run({})).toEqual(['atomize', 'tokens', 'keyframes'])
+    expect(run({})).toEqual(['tokens', 'keyframes'])
   })
 
   test('disabling both still drops the @property registrations', () => {
-    expect(run({ prune: { tokens: false, keyframes: false } })).toEqual(['atomize', 'properties'])
+    expect(run({ prune: { tokens: false, keyframes: false } })).toEqual(['properties'])
   })
 
   test('prune.keyframes alone still prunes keyframes', () => {
-    expect(run({ prune: { tokens: false, keyframes: true } })).toEqual(['atomize', 'properties', 'keyframes'])
+    expect(run({ prune: { tokens: false, keyframes: true } })).toEqual(['properties', 'keyframes'])
   })
 
   test('prune.tokens alone does not prune keyframes', () => {
-    expect(run({ prune: { tokens: true, keyframes: false } })).toEqual(['atomize', 'tokens'])
+    expect(run({ prune: { tokens: true, keyframes: false } })).toEqual(['tokens'])
   })
 
   test('preflight.prune is a third independent switch', () => {
-    expect(run({ preflight: { prune: true } })).toEqual(['atomize', 'tokens', 'preflight', 'keyframes'])
+    expect(run({ preflight: { prune: true } })).toEqual(['tokens', 'preflight', 'keyframes'])
     expect(run({ preflight: { prune: true }, prune: { tokens: false, keyframes: false } })).toEqual([
-      'atomize',
       'properties',
       'preflight',
     ])

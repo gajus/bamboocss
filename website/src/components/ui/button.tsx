@@ -1,4 +1,4 @@
-import { cva, cx, type RecipeVariantProps } from '@/styled-system/css'
+import { cva, type RecipeVariantProps } from '@/styled-system/css'
 
 const buttonRecipe = cva({
   base: {
@@ -137,5 +137,5 @@ type ButtonProps = RecipeVariantProps<typeof buttonRecipe> & React.ComponentProp
 
 export const Button = (props: ButtonProps) => {
   const [variantProps, rest] = buttonRecipe.splitVariantProps(props)
-  return <button {...rest} className={cx(buttonRecipe(variantProps), props.className)} />
+  return <button {...rest} className={[buttonRecipe(variantProps), props.className].filter(Boolean).join(' ')} />
 }

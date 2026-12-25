@@ -14,7 +14,8 @@ describe('generate recipes', () => {
     expect(recipeJs(fixtureDefaults)).toMatchInlineSnapshot(`
       [
         {
-          "dts": "import type { DistributiveOmit, Pretty } from '../types/system-types';
+          "dts": "import type { RecipeClass } from '../types/recipe';
+      import type { DistributiveOmit, Pretty } from '../types/system-types';
 
       interface TextStyleVariant {
         size: "h1" | "h2"
@@ -29,7 +30,7 @@ describe('generate recipes', () => {
       export interface TextStyleRecipe {
         
         __type: TextStyleVariantProps
-        (props?: TextStyleVariantProps): string
+        (props?: TextStyleVariantProps): RecipeClass
         splitVariantProps<Props extends TextStyleVariantProps>(props: Props): [TextStyleVariantProps, Pretty<DistributiveOmit<Props, keyof TextStyleVariantProps>>]
       }
 
@@ -47,7 +48,8 @@ describe('generate recipes', () => {
           "name": "text-style",
         },
         {
-          "dts": "import type { DistributiveOmit, Pretty } from '../types/system-types';
+          "dts": "import type { RecipeClass } from '../types/recipe';
+      import type { DistributiveOmit, Pretty } from '../types/system-types';
 
       interface TooltipStyleVariant {
         
@@ -62,7 +64,7 @@ describe('generate recipes', () => {
       export interface TooltipStyleRecipe {
         
         __type: TooltipStyleVariantProps
-        (props?: TooltipStyleVariantProps): string
+        (props?: TooltipStyleVariantProps): RecipeClass
         splitVariantProps<Props extends TooltipStyleVariantProps>(props: Props): [TooltipStyleVariantProps, Pretty<DistributiveOmit<Props, keyof TooltipStyleVariantProps>>]
       }
 
@@ -80,7 +82,8 @@ describe('generate recipes', () => {
           "name": "tooltip-style",
         },
         {
-          "dts": "import type { DistributiveOmit, Pretty } from '../types/system-types';
+          "dts": "import type { RecipeClass } from '../types/recipe';
+      import type { DistributiveOmit, Pretty } from '../types/system-types';
 
       interface CardStyleVariant {
         rounded: boolean
@@ -95,7 +98,7 @@ describe('generate recipes', () => {
       export interface CardStyleRecipe {
         
         __type: CardStyleVariantProps
-        (props?: CardStyleVariantProps): string
+        (props?: CardStyleVariantProps): RecipeClass
         splitVariantProps<Props extends CardStyleVariantProps>(props: Props): [CardStyleVariantProps, Pretty<DistributiveOmit<Props, keyof CardStyleVariantProps>>]
       }
 
@@ -113,7 +116,8 @@ describe('generate recipes', () => {
           "name": "card-style",
         },
         {
-          "dts": "import type { DistributiveOmit, Pretty } from '../types/system-types';
+          "dts": "import type { RecipeClass } from '../types/recipe';
+      import type { DistributiveOmit, Pretty } from '../types/system-types';
 
       interface ButtonStyleVariant {
         /**
@@ -135,7 +139,7 @@ describe('generate recipes', () => {
       export interface ButtonStyleRecipe {
         
         __type: ButtonStyleVariantProps
-        (props?: ButtonStyleVariantProps): string
+        (props?: ButtonStyleVariantProps): RecipeClass
         splitVariantProps<Props extends ButtonStyleVariantProps>(props: Props): [ButtonStyleVariantProps, Pretty<DistributiveOmit<Props, keyof ButtonStyleVariantProps>>]
       }
 
@@ -153,7 +157,8 @@ describe('generate recipes', () => {
           "name": "button-style",
         },
         {
-          "dts": "import type { DistributiveOmit, Pretty } from '../types/system-types';
+          "dts": "import type { RecipeClass } from '../types/recipe';
+      import type { DistributiveOmit, Pretty } from '../types/system-types';
 
       interface CheckboxVariant {
         /**
@@ -171,7 +176,7 @@ describe('generate recipes', () => {
       export interface CheckboxRecipe {
         __slot: CheckboxSlot
         __type: CheckboxVariantProps
-        (props?: CheckboxVariantProps): Pretty<Record<CheckboxSlot, string>>
+        (props?: CheckboxVariantProps): Pretty<Record<CheckboxSlot, RecipeClass>>
         splitVariantProps<Props extends CheckboxVariantProps>(props: Props): [CheckboxVariantProps, Pretty<DistributiveOmit<Props, keyof CheckboxVariantProps>>]
       }
 
@@ -189,7 +194,8 @@ describe('generate recipes', () => {
           "name": "checkbox",
         },
         {
-          "dts": "import type { DistributiveOmit, Pretty } from '../types/system-types';
+          "dts": "import type { RecipeClass } from '../types/recipe';
+      import type { DistributiveOmit, Pretty } from '../types/system-types';
 
       interface BadgeVariant {
         size: "sm"
@@ -205,7 +211,7 @@ describe('generate recipes', () => {
       export interface BadgeRecipe {
         __slot: BadgeSlot
         __type: BadgeVariantProps
-        (props?: BadgeVariantProps): Pretty<Record<BadgeSlot, string>>
+        (props?: BadgeVariantProps): Pretty<Record<BadgeSlot, RecipeClass>>
         splitVariantProps<Props extends BadgeVariantProps>(props: Props): [BadgeVariantProps, Pretty<DistributiveOmit<Props, keyof BadgeVariantProps>>]
       }
 

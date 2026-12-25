@@ -9,7 +9,7 @@ import { expect, test, vi } from 'vitest'
 import { bamboocss } from '../src/plugin'
 
 test('only pages using a shared child selector link it, and the report identifies the ones left in the entry', async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'bamboo-selector-report-')))
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'bamboo-selector-report-')))
   const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
   try {
     const write = (file: string, text: string) => writeFileSync(join(root, file), text)

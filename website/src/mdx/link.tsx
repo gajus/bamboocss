@@ -4,13 +4,17 @@ import { css, cx } from '@/styled-system/css'
 
 const EXTERNAL_HREF_REGEX = /https?:\/\//
 
+// Set in the colour of text and marked by the underline alone. A page here can hold twenty links,
+// and twenty words in a second colour is a page that is hard to read.
 const styles = css({
-  color: 'link',
-  fontWeight: 'medium',
-  textUnderlineOffset: '2px',
+  color: 'fg',
   textDecorationLine: 'underline',
-  textDecorationThickness: 'from-font',
-  textUnderlinePosition: 'from-font',
+  textDecorationThickness: '1px',
+  textDecorationColor: 'accent/50',
+  textUnderlineOffset: '4px',
+  transitionProperty: 'text-decoration-color',
+  transitionDuration: '150ms',
+  _hover: { textDecorationColor: 'accent' },
 })
 
 export const Link = ({ href = '', className, ...props }: AnchorProps) => (

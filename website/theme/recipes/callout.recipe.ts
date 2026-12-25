@@ -12,79 +12,50 @@ export const calloutRecipe = defineRecipe({
   jsx: ['Callout'],
   base: parts({
     root: {
-      overflowX: 'auto',
       mt: '6',
       display: 'flex',
+      gap: '3',
       borderRadius: 'lg',
       borderWidth: '1px',
-      py: '2',
+      borderColor: 'border.muted',
+      bg: 'bg.subtle',
+      py: '3',
       px: '4',
     },
     icon: {
-      userSelect: 'none',
-      mixin: 'xl',
-      pe: '2',
-      fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol"',
+      // As tall as the first line, so the icon centres on it whatever the text runs to.
+      display: 'flex',
+      alignItems: 'center',
+      height: '1.75rem',
+      flexShrink: '0',
+      _icon: { boxSize: '4' },
     },
     content: {
-      width: '100%',
+      flex: '1',
       minWidth: 0,
       lineHeight: '1.75rem',
-      // Prose reads at normal contrast. The tint on the root is left to carry the
-      // callout's type through the border and the icon, rather than recolouring a
-      // paragraph the reader still has to read.
-      color: 'fg',
+      // Prose reads at normal contrast. The icon and the edge are left to carry the
+      // callout's type, rather than recolouring a paragraph the reader still has to read.
+      color: 'fg.prose',
     },
   }),
   variants: {
     type: {
+      // A note is an aside, so it takes the surface of one. Only what can cost the reader
+      // something is allowed to tint it: a page of tinted boxes warns about nothing.
       default: parts({
-        root: {
-          borderColor: 'orange.100',
-          bg: 'orange.50',
-          color: 'orange.800',
-          _dark: {
-            borderColor: 'rgb(251 146 60 / 0.3)', // opacity modifier
-            bg: 'rgb(251 146 60 / 0.08)',
-            color: 'orange.300',
-          },
-        },
-      }),
-      error: parts({
-        root: {
-          borderColor: 'red.100',
-          bg: 'red.50',
-          color: 'red.800',
-          _dark: {
-            borderColor: 'rgb(248 113 113 / 0.3)',
-            bg: 'rgb(248 113 113 / 0.08)',
-            color: 'red.200',
-          },
-        },
+        icon: { color: 'accent', _icon: { boxSize: '3' } },
       }),
       info: parts({
-        root: {
-          borderColor: 'blue.100',
-          bg: 'blue.50',
-          color: 'blue.800',
-          _dark: {
-            borderColor: 'rgb(191 219 254 / 0.3)',
-            bg: 'rgb(96 165 250 / 0.08)',
-            color: 'blue.200',
-          },
-        },
+        icon: { color: 'status.info' },
       }),
       warning: parts({
-        root: {
-          borderColor: 'yellow.100',
-          bg: 'yellow.50',
-          color: 'yellow.800',
-          _dark: {
-            borderColor: 'rgb(254 240 138 / 0.3)',
-            bg: 'rgb(250 204 21 / 0.08)',
-            color: 'yellow.200',
-          },
-        },
+        root: { borderColor: 'status.warning/30', bg: 'status.warning/6' },
+        icon: { color: 'status.warning' },
+      }),
+      error: parts({
+        root: { borderColor: 'status.error/30', bg: 'status.error/6' },
+        icon: { color: 'status.error' },
       }),
     },
   },

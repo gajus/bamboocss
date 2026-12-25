@@ -11,29 +11,25 @@ export const globalCss = defineGlobalStyles({
     // moves with it, which is why the page felt uniformly cramped rather than
     // obviously wrong in any one place.
     fontSize: '1em',
-    '--nextra-primary-hue': '212deg',
     // Defined here, not on `main`. The navbar sizes itself from this and is
     // `position: fixed`, so `main` has to reserve exactly as much -- and the two are
     // siblings, so a value set on `main` is invisible to the navbar. It silently fell
     // back to 4rem while `main` reserved less, leaving anything directly in `main`
     // tucked under the bar.
-    '--navbar-height': '4.5rem',
+    '--navbar-height': '3.75rem',
+    // The inset of the page and of the navbar over it, so the logo and the text share an edge.
+    '--gutter': { base: '1.25rem', md: '1.5rem' },
     // Where the three columns start. One value so they cannot drift apart.
-    '--content-top': 'calc(var(--navbar-height) + 2rem)',
-    scrollPaddingTop: 'calc(var(--navbar-height) + 1rem)',
+    '--content-top': 'calc(var(--navbar-height) + 2.5rem)',
+    scrollPaddingTop: 'calc(var(--navbar-height) + 1.5rem)',
   },
-  ':root': {
-    '--color-primary-50-hue': '97%',
-    '--color-primary-100-hue': '94%',
-    '--color-primary-200-hue': '86%',
-    '--color-primary-300-hue': '77%',
-    '--color-primary-400-hue': '66%',
-    '--color-primary-500-hue': '50%',
-    '--color-primary-600-hue': '45%',
-    '--color-primary-700-hue': '39%',
-    '--color-primary-750-hue': '35%',
-    '--color-primary-800-hue': '32%',
-    '--color-primary-900-hue': '24%',
+  // Without this the browser draws its own scrollbars and form controls for a light page.
+  'html.dark': {
+    colorScheme: 'dark',
+  },
+  '::selection': {
+    bg: 'brand',
+    color: 'black',
   },
   body: {
     bg: 'bg',
@@ -45,8 +41,8 @@ export const globalCss = defineGlobalStyles({
     outline: 'none',
     _focusVisible: {
       outline: '2px',
-      outlineColor: 'blue.400',
-      outlineOffset: '1px',
+      outlineColor: 'accent',
+      outlineOffset: '2px',
       outlineStyle: 'solid',
     },
   },
@@ -112,19 +108,13 @@ export const globalCss = defineGlobalStyles({
     '& .line': {
       px: 4,
       '&.highlighted': {
-        bg: 'hsl(var(--nextra-primary-hue), 100%, 45%, 0.15)',
-        color: 'hsl(var(--nextra-primary-hue), 100%, 45%, 0.5)',
-        shadow: '2px 0 currentColor inset',
+        bg: 'accent.subtle',
+        shadow: 'inset 2px 0 token(colors.accent)',
       },
       '& .highlighted': {
-        rounded: 'md',
-        bg: 'hsl(var(--nextra-primary-hue), 100%, 32%, 0.1)',
-        shadow: '0 0 0 2px rgba(0,0,0,.3)',
-        shadowColor: 'hsl(var(--nextra-primary-hue), 100%, 32%, 0.1)',
-        _dark: {
-          bg: 'hsl(var(--nextra-primary-hue), 100%, 77%, 0.1)',
-          shadowColor: 'hsl(var(--nextra-primary-hue), 100%, 77%, 0.1)',
-        },
+        rounded: 'sm',
+        bg: 'accent.subtle',
+        shadow: '0 0 0 2px token(colors.accent.subtle)',
       },
     },
   },
@@ -141,22 +131,6 @@ export const globalCss = defineGlobalStyles({
     textDecoration: 'var(--shiki-dark-text-decoration)',
   },
   pre: {
-    '& code': {
-      display: 'grid',
-      minW: 'full',
-      // `'0'`, not `'none'`: `border-radius: none` is not css, so this declaration was dropped
-      // and the inline-code rounding leaked into fenced blocks.
-      rounded: '0',
-      border: 'none',
-      bg: 'transparent!',
-      p: '0!',
-      mixin: 'sm',
-      lineHeight: '1.25rem',
-      color: 'currentcolor',
-      _dark: {
-        bg: 'transparent!',
-      },
-    },
     'html[data-word-wrap] &': {
       wordBreak: 'break-word',
       whiteSpace: 'pre-wrap',

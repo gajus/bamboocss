@@ -32,10 +32,27 @@ export const mixins = defineMixins({
     },
   },
 
-  offShadow: {
+  /**
+   * One segment of a stalk. The logo draws bamboo as stacked segments with a joint between them,
+   * and the sidebar and the table of contents hang off the same stalk: each entry carries its own
+   * length of it, and the 2px left free at either end is the joint.
+   */
+  segment: {
     value: {
-      border: '3px solid var(--shadow-color, black)',
-      boxShadow: '4px 4px 0px 0px var(--shadow-color, black)',
+      position: 'relative',
+      _before: {
+        content: '""',
+        position: 'absolute',
+        insetInlineStart: '0',
+        insetBlock: '2px',
+        w: '2px',
+        rounded: 'full',
+        bg: 'border.muted',
+        transitionProperty: 'background-color',
+        transitionDuration: '200ms',
+      },
+      // The segment is drawn over the start edge of a focus ring, so it becomes that edge.
+      _focusVisible: { _before: { bg: 'accent' } },
     },
   },
 })

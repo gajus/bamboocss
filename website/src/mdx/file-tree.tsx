@@ -25,32 +25,24 @@ interface FileProps {
 const Tree = ({ children }: { children: React.ReactNode }) => (
   <div
     className={css({
-      marginTop: 6,
+      display: 'flex',
+      flexDirection: 'column',
+      mt: '6',
+      px: '4',
+      py: '3',
+      borderWidth: '1px',
+      borderColor: 'border.muted',
+      borderRadius: 'lg',
+      bg: 'bg.subtle',
       userSelect: 'none',
-      mixin: 'sm',
-      color: 'gray.800',
-      _dark: {
-        color: 'gray.300',
-        _hover: {
-          pt: 0,
-          color: 'gray.50',
-        },
-      },
+      fontFamily: 'mono',
+      fontSize: '0.8125rem',
+      lineHeight: '1.25rem',
+      color: 'fg.muted',
+      _icon: { color: 'fg.subtle', flexShrink: '0' },
     })}
   >
-    <div
-      className={css({
-        display: 'inline-flex',
-        flexDirection: 'column',
-        borderRadius: 'lg',
-        borderWidth: '1px',
-        px: 4,
-        py: 2,
-        _dark: { borderColor: 'rgb(38 38 38 / 1)' },
-      })}
-    >
-      {children}
-    </div>
+    {children}
   </div>
 )
 
@@ -60,7 +52,7 @@ function Ident() {
   return (
     <>
       {[...Array(indent)].map((_, i) => (
-        <span className={css({ display: 'inline-block', width: '5px' })} key={i} />
+        <span className={css({ display: 'inline-block', width: '5' })} key={i} />
       ))}
     </>
   )
@@ -93,7 +85,8 @@ const Folder = memo<FolderProps>(({ label, name, open, children, defaultOpen = f
           cursor: 'pointer',
           alignItems: 'center',
           py: 1,
-          _hover: { opacity: 0.6 },
+          color: 'fg',
+          _hover: { color: 'accent' },
         })}
       >
         <Ident />
@@ -111,7 +104,7 @@ const Folder = memo<FolderProps>(({ label, name, open, children, defaultOpen = f
             }
           />
         </svg>
-        <span className={css({ ml: 1 })}>{label ?? name}</span>
+        <span className={css({ ml: 2 })}>{label ?? name}</span>
       </a>
       {isFolderOpen && (
         <ul>
@@ -124,7 +117,7 @@ const Folder = memo<FolderProps>(({ label, name, open, children, defaultOpen = f
 Folder.displayName = 'Folder'
 
 const File = memo<FileProps>(({ label, name, active }) => (
-  <li className={cx(css({ display: 'flex', listStyle: 'none' }), active && css({ color: 'primary.600' }))}>
+  <li className={cx(css({ display: 'flex', listStyle: 'none' }), active && css({ color: 'accent' }))}>
     <a
       className={css({
         display: 'inline-flex',
@@ -144,7 +137,7 @@ const File = memo<FileProps>(({ label, name, active }) => (
           d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5.586a1 1 0 0 1 .707.293l5.414 5.414a1 1 0 0 1 .293.707V19a2 2 0 0 1-2 2Z"
         />
       </svg>
-      <span className={css({ ml: 1 })}>{label ?? name}</span>
+      <span className={css({ ml: 2 })}>{label ?? name}</span>
     </a>
   </li>
 ))

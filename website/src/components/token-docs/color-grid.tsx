@@ -27,7 +27,12 @@ export const ColorGridToken = (props: ColorGridTokenProps) => {
   const { copied, copy } = useClipboard({ value: token.value })
   return (
     <div className={flex({ align: 'center', gap: '8px', cursor: 'pointer' })} onClick={copy}>
-      <div className={center({ size: '8', rounded: 'sm' })} style={{ background: token.extensions.varRef }} />
+      {/* The value itself, not its variable: a build drops the variables no style reads, and most
+          of these exist only to be shown here. */}
+      <div
+        className={center({ size: '8', rounded: 'sm', boxShadow: 'inset 0 0 0 1px token(colors.white/10)' })}
+        style={{ background: token.value }}
+      />
       <div>
         <div className={css({ fontWeight: 'medium' })}>{token.extensions.prop}</div>
         <div className={colorTokenValue({ copied })}>{token.value}</div>
@@ -44,7 +49,7 @@ const colorTokenValue = cva({
     copied: {
       true: {
         opacity: '1',
-        color: 'green.500',
+        color: 'status.success',
       },
     },
   },

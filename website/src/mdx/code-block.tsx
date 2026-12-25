@@ -1,5 +1,6 @@
 import { css, cx } from '@/styled-system/css'
 import { flex } from '@/styled-system/patterns'
+import { CodeFrame } from './code-frame'
 
 interface CodeBlockProps {
   title: string
@@ -15,36 +16,26 @@ export const CodeBlock = (props: CodeBlockProps) => {
   const resolvedLang = extLang !== lang ? extLang : lang
 
   return (
-    <div
-      {...rest}
-      data-lang={lang}
-      className={css({
-        spaceY: '0!',
-        marginY: '1.6em',
-        rounded: '10px',
-        '& pre.shiki': {
-          roundedTop: '0!',
-          roundedBottom: 'lg!',
-          shadow: 'none!',
-        },
-      })}
-    >
+    <CodeFrame {...rest} hasHeader data-lang={lang}>
       <div
         className={flex({
           align: 'center',
-          gap: '8px',
-          bg: 'bg.muted',
-          px: '4',
-          py: '3',
-          roundedTop: 'lg',
+          gap: '2',
+          h: '10',
+          ps: '4',
+          pe: '12',
           borderBottomWidth: '1px',
+          borderColor: 'border.muted',
+          color: 'fg.muted',
+          fontFamily: 'mono',
+          fontSize: '0.8125rem',
         })}
       >
         {resolvedLang && <CodeLangIcon type={resolvedLang} />}
-        <p className={css({ mixin: 'sm', fontFamily: 'mono' })}>{title}</p>
+        <span className={css({ truncate: true })}>{title}</span>
       </div>
       {children}
-    </div>
+    </CodeFrame>
   )
 }
 
@@ -54,7 +45,7 @@ interface CodeLangIconProps {
   type: CodeLang | (string & {})
 }
 
-const svgStyle = css({ boxSize: '1em', fontSize: 'md' })
+const svgStyle = css({ boxSize: '3.5', flexShrink: '0', color: 'fg.subtle' })
 const Svg = (props: React.ComponentProps<'svg'>) => <svg {...props} className={cx(svgStyle, props.className)} />
 
 const CodeLangIcon = (props: CodeLangIconProps) => {

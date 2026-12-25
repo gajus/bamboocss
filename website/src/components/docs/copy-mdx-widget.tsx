@@ -38,7 +38,10 @@ const CopyPageButton = (props: { doc: DocsPage }) => {
 
   return (
     <Button onClick={clipboard.copy} size="xs" color="neutral">
-      {clipboard.copied ? <LuCheck /> : <BsMarkdown />} Copy Page
+      {clipboard.copied ? <LuCheck className={css({ color: 'status.success' })} /> : <BsMarkdown />}
+      <span>
+        Copy<span className={css({ display: { base: 'none', sm: 'inline' } })}> page</span>
+      </span>
     </Button>
   )
 }
@@ -73,7 +76,7 @@ const ActionMenu = (props: { doc: DocsPage }) => {
   return (
     <Menu.Root lazyMount positioning={{ placement: 'bottom-end' }}>
       <Menu.Trigger asChild className={css({ borderStartRadius: '0' })}>
-        <Button size="icon" color="neutral">
+        <Button size="icon" color="neutral" aria-label="More ways to read this page">
           <LuChevronDown />
         </Button>
       </Menu.Trigger>
@@ -83,11 +86,12 @@ const ActionMenu = (props: { doc: DocsPage }) => {
           <Menu.Content
             className={css({
               minW: '200px',
-              bg: 'bg',
+              bg: 'bg.subtle',
               p: '1',
               borderWidth: '1px',
               outline: '0',
-              borderRadius: 'md',
+              borderRadius: 'lg',
+              boxShadow: 'lg',
             })}
           >
             {items.map((item) => (
@@ -98,20 +102,19 @@ const ActionMenu = (props: { doc: DocsPage }) => {
                 className={flex({
                   align: 'center',
                   cursor: 'pointer',
-                  gap: '2',
-                  px: '2',
-                  py: '1',
-                  minH: '8',
-                  mixin: 'sm',
-                  fontWeight: 'medium',
-                  textDecoration: 'underline',
-                  textDecorationColor: 'border',
-                  textUnderlineOffset: '4px',
+                  gap: '2.5',
+                  px: '2.5',
+                  h: '8',
+                  fontSize: '0.8125rem',
+                  color: 'fg.muted',
+                  // Inside the menu's 8px corner less its 4px of padding.
+                  borderRadius: 'sm',
                   _icon: {
-                    boxSize: '3',
+                    boxSize: '3.5',
                   },
                   _highlighted: {
                     bg: 'bg.muted',
+                    color: 'fg',
                   },
                 })}
               >

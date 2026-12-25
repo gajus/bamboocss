@@ -1,29 +1,28 @@
 import { defineTokens } from '@bamboocss/dev'
 
-const makePrimaryColor = (l: number) => {
-  return {
-    value: `hsl(var(--nextra-primary-hue) 100% ${l}%)`,
-  }
-}
-
 export const colors = defineTokens.colors({
   current: { value: 'currentColor' },
   dark: { value: '#111' },
   black: { value: '#000' },
   white: { value: '#fff' },
-  primary: {
-    50: makePrimaryColor(97),
-    100: makePrimaryColor(94),
-    200: makePrimaryColor(86),
-    300: makePrimaryColor(77),
-    400: makePrimaryColor(66),
-    500: makePrimaryColor(50),
-    600: makePrimaryColor(45),
-    700: makePrimaryColor(39),
-    750: makePrimaryColor(35),
-    800: makePrimaryColor(32),
-    900: makePrimaryColor(24),
-  } as any,
+  // The yellow the logo is drawn in, so the interface and the mark are one yellow.
+  brand: { value: '#F6E458' },
+  // The site's own neutrals: the brand hue at a trace of chroma, so the greys and the yellow
+  // read as one palette.
+  ink: {
+    50: { value: '#fbfaf8' },
+    100: { value: '#f1f0ec' },
+    200: { value: '#dbd9d3' },
+    300: { value: '#c0beb6' },
+    400: { value: '#a5a39b' },
+    500: { value: '#848279' },
+    600: { value: '#525049' },
+    700: { value: '#383731' },
+    800: { value: '#292823' },
+    850: { value: '#201f1c' },
+    900: { value: '#181815' },
+    950: { value: '#11110f' },
+  },
   gray: {
     50: { value: '#f9fafb' },
     100: { value: '#f3f4f6' },

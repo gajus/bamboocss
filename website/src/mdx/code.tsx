@@ -3,17 +3,13 @@ import type { JSX } from 'react'
 
 const styles = cva({
   base: {
-    borderWidth: '1px',
-    borderColor: {
-      base: 'rgba(0, 0, 0, 0.04)',
-      _dark: 'rgba(255, 255, 255, 0.1)',
-    },
-    bg: { base: 'rgba(0, 0, 0, 0.03)', _dark: 'rgba(255, 255, 255, 0.1)' },
+    bg: 'bg.muted',
+    color: 'fg',
     overflowWrap: 'break-word',
     fontFamily: 'mono',
-    borderRadius: 'md',
-    py: '0',
-    fontSize: '0.9em',
+    borderRadius: 'sm',
+    py: '0.15em',
+    fontSize: '0.875em',
   },
   variants: {
     hasLineNumbers: {

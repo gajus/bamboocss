@@ -2,10 +2,10 @@
 
 import { Badge } from '@/components/ui/badge'
 import { docsNavigation, type NavItem } from '@/docs.config'
-import { ChevronDownIcon, ChevronRightIcon } from '@/icons'
+import { ChevronRightIcon } from '@/icons'
 import { css } from '@/styled-system/css'
 import { flex } from '@/styled-system/patterns'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { LuArrowUpRight } from 'react-icons/lu'
 import { Link, useLocation } from 'react-router'
 
@@ -22,9 +22,40 @@ interface Props {
   slug?: string
 }
 
+const linkStyles = css({
+  mixin: 'segment',
+  display: 'flex',
+  alignItems: 'center',
+  gap: '2',
+  ps: '4',
+  pe: '3',
+  py: '1.5',
+  fontSize: 'sm',
+  lineHeight: '1.25rem',
+  color: 'fg.muted',
+  transitionProperty: 'color',
+  transitionDuration: '150ms',
+  // The default focus ring draws outside the box, and the sidebar is its own scroll container,
+  // which would clip the outer half of it.
+  outlineOffset: '-2px',
+  _icon: { boxSize: '3', color: 'fg.subtle' },
+  _hover: {
+    color: 'fg',
+    _before: { bg: 'border.strong' },
+  },
+  // A filled block here made navigation the loudest thing on the page.
+  // The marker and a weight change carry it instead.
+  _current: {
+    color: 'fg',
+    fontWeight: 'medium',
+    _before: { bg: 'accent' },
+  },
+})
+
 export function Sidebar({ slug: currentSlug }: Props) {
   const { pathname } = useLocation()
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set())
+  // What the reader opened or closed by hand. A section they have not touched follows the page.
+  const [toggledSections, setToggledSections] = useState<Record<string, boolean>>({})
 
   // Use the sidebar structure from config
   const sidebarStructure: SidebarItem[] =
@@ -41,117 +72,71 @@ export function Sidebar({ slug: currentSlug }: Props) {
       })),
     })) || []
 
-  const toggleSection = (slug: string) => {
-    setExpandedSections((prev) => {
-      const next = new Set(prev)
-      if (next.has(slug)) {
-        next.delete(slug)
-      } else {
-        next.add(slug)
-      }
-      return next
-    })
-  }
-
   const isActive = (slug: string) => {
-    return pathname === `/docs/${slug}` || currentSlug === slug
+    return pathname.replace(/\/$/, '') === `/docs/${slug}` || currentSlug === slug
   }
 
-  const isSectionActive = (section: SidebarItem) => {
-    return section.children?.some((child) => isActive(child.slug)) || false
-  }
+  const activeSection = sidebarStructure.find((section) =>
+    section.children?.some((child) => isActive(child.slug)),
+  )?.slug
+
+  // Arriving at a page always shows where it is, even in a section closed earlier.
+  useEffect(() => {
+    if (!activeSection) return
+    setToggledSections((previous) => {
+      const { [activeSection]: _, ...rest } = previous
+      return rest
+    })
+  }, [pathname, activeSection])
 
   return (
-    <nav className={flex({ direction: 'column', gap: '1' })}>
+    <nav aria-label="Documentation" className={flex({ direction: 'column', gap: '1' })}>
       {sidebarStructure.map((section) => {
-        const isExpanded = expandedSections.has(section.slug) || isSectionActive(section)
-        const ChevronIcon = isExpanded ? ChevronDownIcon : ChevronRightIcon
+        const isExpanded = toggledSections[section.slug] ?? section.slug === activeSection
 
         return (
           <div key={section.slug}>
             <button
-              onClick={() => toggleSection(section.slug)}
+              type="button"
+              aria-expanded={isExpanded}
+              onClick={() => setToggledSections((previous) => ({ ...previous, [section.slug]: !isExpanded }))}
               className={css({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 w: 'full',
-                px: 3,
-                py: 2,
-                rounded: 'md',
-                fontWeight: 'semibold',
+                py: '1.5',
+                fontWeight: 'medium',
                 fontSize: 'sm',
+                lineHeight: '1.25rem',
                 color: 'fg',
-                transitionProperty: 'background',
-                transitionDuration: '200ms',
-                _hover: {
-                  bg: 'bg.subtle',
-                },
-                // The default focus ring draws 2px outside the box; flush against the
-                // sidebar's own scroll container (overflow-y: auto, no left padding),
-                // that outer half gets clipped. Drawing it inset keeps the ring inside
-                // bounds that are already visible.
                 outlineOffset: '-2px',
                 cursor: 'pointer',
+                _icon: {
+                  boxSize: '3.5',
+                  color: 'fg.subtle',
+                  transitionProperty: 'rotate, color',
+                  transitionDuration: '200ms',
+                },
+                _hover: { _icon: { color: 'fg' } },
+                _expanded: { _icon: { rotate: '90deg' } },
               })}
             >
-              <span className={flex({ align: 'center', gap: '8px' })}>
+              <span className={flex({ align: 'center', gap: '2' })}>
                 <span>{section.title}</span>
-                {section.tag && <Badge variant="solid">{section.tag}</Badge>}
+                {section.tag && <Badge>{section.tag}</Badge>}
               </span>
-              {section.children && <ChevronIcon className={css({ w: '4', h: '4', color: 'fg.muted' })} />}
+              {section.children && <ChevronRightIcon />}
             </button>
 
             {isExpanded && section.children && (
-              <div
-                className={flex({
-                  direction: 'column',
-                  gap: '0',
-                  mt: '1',
-                  // Hairline the children hang off, so a section reads as one group and
-                  // the active marker has something to sit on.
-                  ms: '3',
-                  borderInlineStartWidth: '1px',
-                  borderColor: 'border.muted',
-                })}
-              >
+              <div className={flex({ direction: 'column', mt: '0.5', mb: '3' })}>
                 {section.children.map((item) => {
-                  const linkStyles = css({
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '2',
-                    // Sits on the rail: the 2px marker replaces the rail's own 1px, so
-                    // the negative margin keeps the text from shifting when it appears.
-                    ms: '-1px',
-                    ps: '4',
-                    pe: '3',
-                    py: '1.5',
-                    borderInlineStartWidth: '2px',
-                    borderColor: 'transparent',
-                    mixin: 'sm',
-                    color: 'fg.muted',
-                    fontWeight: 'normal',
-                    transitionProperty: 'color, border-color',
-                    transitionDuration: '150ms',
-                    _hover: {
-                      color: 'fg',
-                      borderColor: 'border',
-                    },
-                    // A filled block here made navigation the loudest thing on the page.
-                    // The marker and a weight change carry it instead.
-                    _current: {
-                      color: 'fg',
-                      fontWeight: 'medium',
-                      borderColor: 'accent',
-                    },
-                  })
-
                   if (item.external) {
                     return (
                       <a
                         key={item.slug}
                         href={item.href || item.slug}
-                        data-current={isActive(item.slug) || undefined}
                         target="_blank"
                         rel="noopener noreferrer"
                         className={linkStyles}
@@ -170,7 +155,7 @@ export function Sidebar({ slug: currentSlug }: Props) {
                       className={linkStyles}
                     >
                       <span>{item.title}</span>
-                      {item.tag && <Badge variant="solid">{item.tag}</Badge>}
+                      {item.tag && <Badge>{item.tag}</Badge>}
                     </Link>
                   )
                 })}

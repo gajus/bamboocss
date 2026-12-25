@@ -13,6 +13,7 @@ import type { ShikiTransformer } from 'shiki'
 import { visit } from 'unist-util-visit'
 import { defineCollection, defineConfig, s } from 'velite'
 import { flattenToc } from './src/lib/flatten-toc'
+import { bambooDark } from './theme/code-theme'
 
 function remarkCodeTitle() {
   return (tree: any, file: any) => {
@@ -122,7 +123,7 @@ export default defineConfig({
           ],
           themes: {
             light: 'github-light',
-            dark: 'github-dark',
+            dark: bambooDark,
           },
           defaultColor: false,
         },

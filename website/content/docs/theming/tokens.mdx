@@ -37,8 +37,9 @@ export default defineConfig({
 })
 ```
 
-> ⚠️ A token's value must be nested in an object with a `value` key, which leaves room for properties like
-> `description`.
+<Callout type="warning">
+  A token's value must be nested in an object with a `value` key, which leaves room for properties like `description`.
+</Callout>
 
 Then use them in your styles:
 
@@ -112,7 +113,7 @@ export default defineConfig({
 })
 ```
 
-> ⚠️ Semantic token values, too, must be nested in an object with a `value` key.
+<Callout type="warning">Semantic token values, too, must be nested in an object with a `value` key.</Callout>
 
 A semantic token can also change with [conditions](/docs/concepts/conditional-styles), such as light and dark mode:
 
@@ -136,8 +137,10 @@ export default defineConfig({
 })
 ```
 
-> NOTE 🚨: The conditions used in semantic tokens must be an at-rule or parent selector
-> [condition](/docs/concepts/conditional-styles#reference).
+<Callout type="warning">
+  The conditions used in semantic tokens must be an at-rule or parent selector
+  [condition](/docs/concepts/conditional-styles#reference).
+</Callout>
 
 A token whose only conditional value is `_osDark` folds its `base` and `_osDark` pair into a single `light-dark()`
 declaration instead of a `@media (prefers-color-scheme: dark)` block, and `color-scheme: light dark` is declared on

@@ -7,7 +7,7 @@ export const Radii = () => {
     <div className={grid({ columns: 3, gap: '8', fontSize: 'sm' })}>
       {defaultBorderRadius.map((token) => (
         <div key={token.name} className={flex({ direction: 'column', gap: '8px' })}>
-          <div className={center({ size: '8', bg: 'pink.200' })} style={{ borderRadius: token.value }} />
+          <div className={center({ size: '16', bg: 'accent' })} style={{ borderRadius: token.value }} />
           <div>
             <p className={css({ fontWeight: 'medium' })}>{token.extensions.prop}</p>
             <p>

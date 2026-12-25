@@ -1,5 +1,29 @@
 # @bamboocss/node
 
+## 2.0.2
+
+### Patch Changes
+
+- 8c4e975: Prune design tokens in projects where one unrelated value kept them all. In one production application, the
+  page's stylesheet went from 647 token declarations to 424.
+  - Bamboo no longer reads its own `outdir` as source when `include` covers it. The generated tokens module names the
+    variable of every token.
+  - A value that is only called `token`, such as a credential or `session.token`, no longer counts as a token reference.
+    It still does where it is called or comes from an import.
+  - An `import()` or `require()` of a path the build cannot read no longer keeps every token.
+
+- Updated dependencies [8c4e975]
+- Updated dependencies [8c4e975]
+  - @bamboocss/types@2.0.2
+  - @bamboocss/core@2.0.2
+  - @bamboocss/generator@2.0.2
+  - @bamboocss/config@2.0.2
+  - @bamboocss/logger@2.0.2
+  - @bamboocss/plugin-svelte@2.0.2
+  - @bamboocss/plugin-vue@2.0.2
+  - @bamboocss/reporter@2.0.2
+  - @bamboocss/shared@2.0.2
+
 ## 2.0.1
 
 ### Patch Changes

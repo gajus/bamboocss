@@ -27,9 +27,9 @@ const buttonRecipe = cva({
         },
       },
       outline: {
-        borderRadius: 'sm',
+        borderRadius: 'md',
         borderWidth: '1px',
-        borderColor: 'border',
+        borderColor: 'border.muted',
       },
     },
 
@@ -77,26 +77,29 @@ const buttonRecipe = cva({
         },
       },
       neutral: {
-        bg: 'bg',
+        bg: 'transparent',
+        color: 'fg.muted',
+        cursor: 'pointer',
         _hover: {
-          bg: 'bg.subtle',
+          bg: 'bg.muted',
+          color: 'fg',
         },
       },
     },
 
     size: {
       icon: {
-        minW: '6',
-        minH: '6',
-        gap: '2',
-        px: '2',
-        py: '2',
+        boxSize: '8',
+        _icon: { boxSize: '3.5' },
       },
       xs: {
-        mixin: 'sm',
-        gap: '2',
-        px: '4',
-        py: '2',
+        h: '8',
+        gap: '1.5',
+        px: '3',
+        fontSize: '0.8125rem',
+        fontWeight: 'medium',
+        lineHeight: '1',
+        _icon: { boxSize: '3.5' },
       },
       sm: {
         mixin: 'lg',

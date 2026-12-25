@@ -1,11 +1,11 @@
 import { sva } from '@/styled-system/css'
 
 export const drawerSlotRecipe = sva({
-  slots: ['backdrop', 'positioner', 'content', 'body', 'closeTrigger'],
+  slots: ['backdrop', 'positioner', 'content', 'body'],
   className: 'chakra-drawer',
   base: {
     backdrop: {
-      bg: 'blackAlpha.500',
+      bg: 'black/70',
       pos: 'fixed',
       insetInlineStart: 0,
       top: 0,
@@ -53,15 +53,10 @@ export const drawerSlotRecipe = sva({
       },
     },
     body: {
-      px: '4',
-      py: '4',
+      px: 'var(--gutter)',
+      py: '5',
       flex: '1',
       overflow: 'auto',
-    },
-    closeTrigger: {
-      pos: 'absolute',
-      top: '3',
-      insetEnd: '3',
     },
   },
 

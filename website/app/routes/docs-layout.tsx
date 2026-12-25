@@ -6,12 +6,7 @@ export default function DocsLayout() {
   return (
     <>
       <Navbar />
-      <main
-        className={css({
-          pt: 'var(--navbar-height)',
-          pb: '32',
-        })}
-      >
+      <main className={css({ pt: 'var(--navbar-height)' })}>
         <Outlet />
       </main>
     </>

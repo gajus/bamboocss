@@ -9,16 +9,17 @@ import { docsConfig } from '@/docs.config'
 import { GithubIcon, MenuIcon } from '@/icons'
 import { useMatchMedia } from '@/lib/use-match-media'
 import { css, cx } from '@/styled-system/css'
-import { center } from '@/styled-system/patterns'
+import { center, flex } from '@/styled-system/patterns'
 import { navbar } from '@/styled-system/recipes'
 import { Icon } from '@/theme/icons'
 import { Dialog, useDialog } from '@ark-ui/react/dialog'
 import { useEffect } from 'react'
+import { LuX } from 'react-icons/lu'
 import { useLocation } from 'react-router'
 
 const classes = {
-  link: css({ mixin: 'sm' }),
   active: css({
+    color: 'fg',
     fontWeight: 'medium',
   }),
   inactive: css({
@@ -26,6 +27,8 @@ const classes = {
     _hover: { color: 'fg' },
   }),
 }
+
+const logoSize = { width: 112, height: 28 }
 
 export const Navbar = () => {
   const { pathname } = useLocation()
@@ -41,15 +44,14 @@ export const Navbar = () => {
             data-scope="navbar"
             data-part="logo-link"
             href={typeof docsConfig.logoUrl === 'string' ? docsConfig.logoUrl : '/'}
-            className={css({
-              _hover: { opacity: 0.75 },
-            })}
+            aria-label={docsConfig.title}
+            className={css({ color: 'fg' })}
           >
-            <Icon icon="LogoWithText" />
+            <Icon icon="LogoWithText" {...logoSize} />
           </Anchor>
         ) : (
           <div data-scope="navbar" data-part="logo-link">
-            <Icon icon="LogoWithText" />
+            <Icon icon="LogoWithText" {...logoSize} />
           </div>
         )}
 
@@ -79,10 +81,16 @@ export const Navbar = () => {
           <Anchor
             data-scope="navbar"
             data-part="project-link"
+            aria-label="GitHub"
             className={css({
-              p: 2,
-              color: 'currentColor',
-              _icon: { width: '4' },
+              p: '2',
+              // Optical: brings the mark itself, not its hit area, to the edge of the page.
+              me: { lg: '-2' },
+              color: 'fg.muted',
+              transitionProperty: 'color',
+              transitionDuration: '150ms',
+              _hover: { color: 'fg' },
+              _icon: { boxSize: '4.5' },
             })}
             href={docsConfig.docsRepositoryBase}
             newWindow
@@ -98,9 +106,7 @@ export const Navbar = () => {
             </button>
           }
         >
-          <div className={css({ pt: '8' })}>
-            <Sidebar slug={pathname} />
-          </div>
+          <Sidebar slug={pathname} />
         </MobileNavDrawer>
       </nav>
     </div>
@@ -135,13 +141,29 @@ const MobileNavDrawer = (props: MobileNavDrawerProps) => {
       <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
       <Dialog.Backdrop className={classes.backdrop} />
       <Dialog.Positioner className={classes.positioner}>
-        <Dialog.Content className={classes.content}>
+        <Dialog.Content aria-label="Navigation" className={classes.content}>
+          {/* The same row as the navbar underneath, so the logo and the button that opened this
+              stay where they were. */}
+          <div
+            className={flex({
+              align: 'center',
+              justify: 'space-between',
+              flexShrink: '0',
+              h: 'var(--navbar-height)',
+              px: 'var(--gutter)',
+              borderBottomWidth: '1px',
+              borderColor: 'border.muted',
+            })}
+          >
+            <Icon icon="LogoWithText" {...logoSize} />
+            <Dialog.CloseTrigger
+              aria-label="Close menu"
+              className={center({ boxSize: '9', me: '-2', color: 'fg', cursor: 'pointer', _icon: { boxSize: '5' } })}
+            >
+              <LuX />
+            </Dialog.CloseTrigger>
+          </div>
           <div className={[classes.body, 'scroll-area'].join(' ')}>{children}</div>
-          <Dialog.CloseTrigger className={classes.closeTrigger}>
-            <div className={center({ width: '5', height: '5', color: 'fg' })}>
-              <Icon icon="Close" className={css({ width: '1em', height: 'auto' })} />
-            </div>
-          </Dialog.CloseTrigger>
         </Dialog.Content>
       </Dialog.Positioner>
     </Dialog.RootProvider>

@@ -1,6 +1,7 @@
 'use client'
 import { dialogSlotRecipe } from '@/components/ui/dialog'
-import { ChevronRightIcon } from '@/icons'
+import { SearchIcon } from '@/icons'
+import { docsNavigationEntries } from '@/lib/docs-navigation'
 import { useMatchMedia } from '@/lib/use-match-media'
 import { Code } from '@/mdx/code'
 import { css, cx } from '@/styled-system/css'
@@ -13,11 +14,10 @@ import { createMarkdownRenderer } from 'fumadocs-core/content/md'
 import type { SortedResult } from 'fumadocs-core/search'
 import { useDocsSearch } from 'fumadocs-core/search/client'
 import { staticClient } from 'fumadocs-core/search/client/orama-static'
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { LuHash } from 'react-icons/lu'
 import rehypeRaw from 'rehype-raw'
 import { useNavigate } from 'react-router'
-import { center, flex } from 'styled-system/patterns'
 
 // Result `content` is Markdown with a literal `<mark>` around each matched term
 // (fumadocs-core's own highlighting) — rehype-raw + allowDangerousHtml let that survive the
@@ -49,24 +49,23 @@ interface Item {
   // so `url` alone collides; `result.id` (page_id + index) never does.
   value: string
   url: string
-  breadcrumbs: string[]
+  section?: string
   type: SortedResult['type']
 }
 
-// `breadcrumbs` only arrives on page-level results (see `SharedIndex` — it's built from the
-// page tree, which this site doesn't generate). Deriving the same "Docs / Category" shape from
-// the URL for every result means a heading or text match still says which section it's from.
-const deriveBreadcrumbs = (result: SortedResult): string[] => {
-  if (result.breadcrumbs?.length) return result.breadcrumbs
-  const [category] = result.url.replace(/^\/docs\//, '').split(/[#/]/)
-  return category ? ['Docs', category.charAt(0).toUpperCase() + category.slice(1)] : ['Docs']
+// The sidebar's name for the section a page is in. Results arrive grouped, each page followed by
+// the headings and text that matched inside it, so the page's own row is the one that says it.
+const getSection = (result: SortedResult): string | undefined => {
+  if (result.type !== 'page') return undefined
+  const slug = result.url.replace(/^\/docs\//, '').replace(/#.*$/, '')
+  return docsNavigationEntries.find((page) => page.url === slug)?.category
 }
 
 const toItem = (result: SortedResult): Item => ({
   label: result.content,
   value: result.id,
   url: result.url,
-  breadcrumbs: deriveBreadcrumbs(result),
+  section: getSection(result),
   type: result.type,
 })
 
@@ -75,12 +74,22 @@ const toItem = (result: SortedResult): Item => ({
 // single call with a runtime-picked field, since that's an open style value it can't resolve
 // to a finite class set (see "Dynamic styling" in the docs).
 const resultContentStyles = {
-  page: css({ minW: '0', fontWeight: 'semibold', color: 'fg' }),
-  // Icon sits at insetInlineStart 5 (20px) and is 3.5 (14px) wide, ending at 34px — ps needs to
-  // clear that with room to spare, not just match it, or the glyph touches the text.
-  heading: css({ minW: '0', ps: '10', fontWeight: 'semibold', color: 'fg' }),
-  text: css({ minW: '0', ps: '4', fontWeight: 'normal', color: 'fg.muted' }),
+  page: css({
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    gap: '4',
+    py: '2',
+    fontWeight: 'medium',
+    color: 'fg',
+  }),
+  heading: css({ mixin: 'segment', display: 'flex', gap: '2', ps: '4', py: '1.5', color: 'fg' }),
+  text: css({ mixin: 'segment', ps: '4', py: '1.5', color: 'fg.muted' }),
 }
+
+// On the text alone, not the row: a clamp hides what overflows its padding box, so the third line
+// would show through the padding of a row that clamped itself.
+const labelStyles = css({ lineClamp: '2' })
 
 // The default `<mark>` is a solid yellow block; underline the match instead so it reads as an
 // emphasis on the text rather than a highlighter stroke over it.
@@ -92,25 +101,20 @@ const markStyles = css({
   },
 })
 
-const railStyles = css({
-  position: 'absolute',
-  insetInlineStart: '3',
-  insetBlock: '0',
-  w: '1px',
-  bg: 'border',
+const hashIconStyles = css({
+  flexShrink: '0',
+  boxSize: '3.5',
+  mt: '3px',
+  color: 'fg.subtle',
 })
 
-// Wraps just the content line (not the breadcrumb row above it), so the icon can center on
-// that line specifically via top: 50% — self-adjusting to font-size/line-height, unlike a fixed
-// pixel offset measured against one rendering.
-const contentWrapStyles = css({ position: 'relative' })
-
-const hashIconStyles = css({
-  position: 'absolute',
-  insetInlineStart: '5',
-  top: '50%',
-  transform: 'translateY(-50%)',
-  boxSize: '3.5',
+const keyStyles = css({
+  px: '1.5',
+  me: '1.5',
+  fontFamily: 'body',
+  lineHeight: '1.25rem',
+  rounded: 'sm',
+  bg: 'bg.muted',
   color: 'fg.muted',
 })
 
@@ -124,6 +128,8 @@ export const CommandMenu = (props: Props) => {
   })
 
   const results = query.data && query.data !== 'empty' ? query.data : []
+  // An empty query and one still running are not a search that found nothing.
+  const hasNoResults = !query.isLoading && Array.isArray(query.data) && query.data.length === 0
   const filteredItems = useMemo(() => results.slice(0, limit).map(toItem), [results, limit])
 
   const navigate = useNavigate()
@@ -144,7 +150,7 @@ export const CommandMenu = (props: Props) => {
       <Portal>
         <Dialog.Backdrop className={dialogStyles.backdrop} />
         <Dialog.Positioner className={dialogStyles.positioner}>
-          <Dialog.Content className={dialogStyles.content}>
+          <Dialog.Content aria-label="Search the docs" className={dialogStyles.content}>
             <Combobox.Root
               open
               disableLayer
@@ -167,28 +173,25 @@ export const CommandMenu = (props: Props) => {
             >
               <Combobox.Control
                 className={css({
-                  zIndex: '1',
-                  borderBottomStyle: 'solid',
-                  borderBottomWidth: '1px',
-                  borderColor: 'border',
-                  flex: 'none',
-                  alignItems: 'center',
-                  padding: '0 1rem',
                   display: 'flex',
-                  position: 'relative',
+                  alignItems: 'center',
+                  gap: '3',
+                  px: '4',
+                  _icon: { boxSize: '4', flexShrink: '0', color: 'fg.subtle' },
                 })}
               >
+                <SearchIcon aria-hidden />
                 <Combobox.Input
                   className={css({
                     appearance: 'none',
-                    height: '3.5rem',
-                    background: 'transparent',
-                    flex: 'auto',
+                    flex: '1',
                     minWidth: '0',
-                    marginLeft: '.75rem',
-                    marginRight: '1rem',
+                    height: '3.25rem',
+                    background: 'transparent',
+                    color: 'fg',
                     fontSize: '1rem',
                     outline: '0',
+                    _placeholder: { color: 'fg.subtle' },
                   })}
                 />
               </Combobox.Control>
@@ -196,69 +199,97 @@ export const CommandMenu = (props: Props) => {
                 className={cx(
                   'scroll-area',
                   css({
-                    p: '1',
-                    scrollPaddingTop: '1rem',
-                    scrollPaddingBottom: '1rem',
                     overflow: 'auto',
-                    maxH: '68vh',
+                    maxH: '60vh',
                     overscrollBehavior: 'contain',
-                    borderRadius: 'lg',
-                    width: '100%',
-                    maxWidth: '47.375rem',
-                    minHeight: '0',
-                    bg: 'bg',
-                    flexDirection: 'column',
-                    margin: '0 auto',
-                    display: 'flex',
+                    scrollPaddingBlock: '2',
+                    outline: '0',
                   }),
                 )}
               >
-                <Combobox.List>
-                  {collection.items.length === 0 && (
-                    <div className={center({ p: '3', minH: '40' })}>
-                      <div className={css({ color: 'fg.muted', mixin: 'sm' })}>
-                        No results found for <strong>{search}</strong>
-                      </div>
-                    </div>
-                  )}
+                {hasNoResults && (
+                  <p
+                    role="status"
+                    className={css({
+                      px: '4',
+                      py: '10',
+                      borderTopWidth: '1px',
+                      borderColor: 'border.muted',
+                      textAlign: 'center',
+                      overflowWrap: 'anywhere',
+                      color: 'fg.muted',
+                    })}
+                  >
+                    No results for <strong className={css({ color: 'fg', fontWeight: 'medium' })}>{search}</strong>
+                  </p>
+                )}
+                <Combobox.List
+                  className={css({
+                    p: '2',
+                    borderTopWidth: '1px',
+                    borderColor: 'border.muted',
+                    _empty: { display: 'none' },
+                  })}
+                >
                   {collection.items.map((item) => (
                     <Combobox.Item
                       key={item.value}
                       item={item}
                       persistFocus
                       className={css({
-                        position: 'relative',
-                        height: 'auto',
-                        px: '2.5',
-                        py: '2',
-                        rounded: 'lg',
+                        px: '2',
+                        rounded: 'md',
+                        cursor: 'pointer',
                         _highlighted: {
-                          bg: 'bg.main',
+                          bg: 'bg.muted',
                         },
                       })}
                     >
-                      <div className={flex({ align: 'center', gap: '1', mixin: 'xs', color: 'fg.muted', mb: '1' })}>
-                        {item.breadcrumbs.map((crumb, index) => (
-                          <Fragment key={index}>
-                            {index > 0 && <ChevronRightIcon className={css({ boxSize: '3' })} />}
-                            <span>{crumb}</span>
-                          </Fragment>
-                        ))}
-                      </div>
-
-                      {item.type !== 'page' && <div aria-hidden className={railStyles} />}
-
-                      <div className={contentWrapStyles}>
+                      <div className={cx(markStyles, resultContentStyles[item.type])}>
                         {item.type === 'heading' && <LuHash aria-hidden className={hashIconStyles} />}
-
-                        <div className={cx(markStyles, resultContentStyles[item.type])}>
+                        <span className={labelStyles}>
                           <mdRenderer.Markdown components={mdComponents}>{item.label}</mdRenderer.Markdown>
-                        </div>
+                        </span>
+                        {item.section && (
+                          <span
+                            className={css({
+                              flexShrink: '0',
+                              fontSize: 'xs',
+                              fontWeight: 'normal',
+                              color: 'fg.subtle',
+                            })}
+                          >
+                            {item.section}
+                          </span>
+                        )}
                       </div>
                     </Combobox.Item>
                   ))}
                 </Combobox.List>
               </Combobox.Content>
+              <div
+                aria-hidden
+                className={css({
+                  display: { base: 'none', sm: 'flex' },
+                  gap: '5',
+                  px: '4',
+                  py: '2.5',
+                  borderTopWidth: '1px',
+                  borderColor: 'border.muted',
+                  fontSize: 'xs',
+                  color: 'fg.subtle',
+                })}
+              >
+                <span>
+                  <kbd className={keyStyles}>↑↓</kbd>Move
+                </span>
+                <span>
+                  <kbd className={keyStyles}>↵</kbd>Open
+                </span>
+                <span>
+                  <kbd className={keyStyles}>Esc</kbd>Close
+                </span>
+              </div>
             </Combobox.Root>
           </Dialog.Content>
         </Dialog.Positioner>

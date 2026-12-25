@@ -1,28 +1,28 @@
-import { css } from '@/styled-system/css'
+import { LeafIcon } from '@/icons'
 import { callout as calloutRecipe } from '@/styled-system/recipes'
-import { InformationCircleIcon } from '@/icons'
+import { LuInfo, LuOctagonAlert, LuTriangleAlert } from 'react-icons/lu'
 
-const TypeToEmoji = {
-  default: '💡',
-  error: '🚫',
-  info: <InformationCircleIcon className={css({ mt: 1 })} />,
-  warning: '⚠️',
+const TypeToIcon = {
+  default: LeafIcon,
+  error: LuOctagonAlert,
+  info: LuInfo,
+  warning: LuTriangleAlert,
 }
 
-type CalloutType = keyof typeof TypeToEmoji
+type CalloutType = keyof typeof TypeToIcon
 
 type Props = {
   type?: CalloutType
-  emoji?: React.ReactNode
   children: React.ReactNode
 }
 
 export const Callout = (props: Props) => {
-  const { children, type = 'default', emoji = TypeToEmoji[type] } = props
+  const { children, type = 'default' } = props
+  const Icon = TypeToIcon[type]
   return (
     <div data-scope="callout" data-part="root" className={calloutRecipe({ type })}>
       <div data-scope="callout" data-part="icon">
-        {emoji}
+        <Icon aria-hidden />
       </div>
       <div data-scope="callout" data-part="content">
         {children}

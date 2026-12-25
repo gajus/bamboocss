@@ -1,66 +1,27 @@
-import { docsNavigation, type NavItem } from '@/docs.config'
-import { ChevronRightIcon } from '@/icons'
-import { css } from '@/styled-system/css'
-import { flex } from '@/styled-system/patterns'
+import { docsNavigationEntries, type DocsNavigationEntry } from '@/lib/docs-navigation'
+import { css, cx } from '@/styled-system/css'
+import { grid } from '@/styled-system/patterns'
+import { LuArrowLeft, LuArrowRight } from 'react-icons/lu'
 import { Link } from 'react-router'
-
-interface PaginationItem {
-  title: string
-  url: string
-  category: string
-}
 
 interface Props {
   slug: string
 }
 
-// Flatten navigation to get all pages in order
-function flattenNavigation(items: NavItem[], prefix = '', category = ''): PaginationItem[] {
-  const result: PaginationItem[] = []
-
-  for (const item of items) {
-    // Skip external links
-    if (item.external) continue
-
-    // Determine the current category
-    const currentCategory = category || item.title
-
-    // If item has a URL and no children, add it as a page
-    if (item.url && !item.items) {
-      const url = prefix ? `${prefix}/${item.url}` : item.url
-      result.push({ title: item.title, url, category: currentCategory })
-    }
-
-    // Recursively process child items
-    if (item.items) {
-      const currentPrefix = item.url ? (prefix ? `${prefix}/${item.url}` : item.url) : prefix
-      // Pass the category down - if this is a top-level section, use its title as category
-      const categoryToPass = !prefix && item.url ? item.title : currentCategory
-      result.push(...flattenNavigation(item.items, currentPrefix, categoryToPass))
-    }
-  }
-
-  return result
-}
-
 function getPagination(currentSlug: string): {
-  prev?: PaginationItem
-  next?: PaginationItem
+  prev?: DocsNavigationEntry
+  next?: DocsNavigationEntry
 } {
-  const allPages = flattenNavigation(docsNavigation.items || [])
-
   // Find exact match - the slug should match the page URL exactly
-  const currentIndex = allPages.findIndex((page) => {
-    return page.url === currentSlug
-  })
+  const currentIndex = docsNavigationEntries.findIndex((page) => page.url === currentSlug)
 
   if (currentIndex === -1) {
     return {}
   }
 
   return {
-    prev: currentIndex > 0 ? allPages[currentIndex - 1] : undefined,
-    next: currentIndex < allPages.length - 1 ? allPages[currentIndex + 1] : undefined,
+    prev: docsNavigationEntries[currentIndex - 1],
+    next: docsNavigationEntries[currentIndex + 1],
   }
 }
 
@@ -71,43 +32,63 @@ export const Pagination = ({ slug }: Props) => {
     return null
   }
 
+  // Ruled off rather than boxed. It is the last thing on the page, and a box here reads as one
+  // more card wherever a page ends in cards.
   return (
-    <div className={flex({ align: 'center', justify: 'space-between', mt: '12', gap: '4' })}>
-      {prev ? <PagationLink item={prev} type="prev" /> : <div className={css({ flex: '1' })} />}
-      {next ? <PagationLink item={next} type="next" /> : <div className={css({ flex: '1' })} />}
-    </div>
+    <nav
+      aria-label="Previous and next page"
+      className={grid({ columns: 2, gap: '6', mt: '20', pt: '6', borderTopWidth: '1px', borderColor: 'border.muted' })}
+    >
+      {prev && <PaginationLink item={prev} type="prev" />}
+      {next && <PaginationLink item={next} type="next" />}
+    </nav>
   )
 }
 
-interface PagationLinkProps {
-  item: PaginationItem
+interface PaginationLinkProps {
+  item: DocsNavigationEntry
   type: 'prev' | 'next'
 }
 
-const PagationLink = (props: PagationLinkProps) => {
+const linkStyles = css({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '1',
+  minW: '0',
+  rounded: 'sm',
+})
+
+const placement = {
+  prev: css({ gridColumn: '1', alignItems: 'flex-start' }),
+  next: css({ gridColumn: '2', alignItems: 'flex-end', textAlign: 'end' }),
+}
+
+const PaginationLink = (props: PaginationLinkProps) => {
   const { item, type } = props
   return (
-    <Link
-      to={`/docs/${item.url}`}
-      className={css({
-        flex: '1',
-        display: 'flex',
-        alignItems: 'center',
-        gap: '3',
-        p: '4',
-        rounded: 'lg',
-        borderWidth: '1px',
-        cursor: 'pointer',
-        color: 'fg.muted',
-        _icon: { boxSize: '4', flexShrink: '0' },
-      })}
-    >
-      {type === 'prev' && <ChevronRightIcon className={css({ transform: 'rotate(180deg)' })} />}
-      <div className={css({ textAlign: 'start', minW: '0', flex: '1' })}>
-        <div className={css({ mixin: 'sm', mb: '1' })}>{item.category}</div>
-        <div className={css({ fontWeight: 'medium', color: 'fg', truncate: true })}>{item.title}</div>
-      </div>
-      {type === 'next' && <ChevronRightIcon />}
+    <Link to={`/docs/${item.url}`} rel={type} className={cx('group', linkStyles, placement[type])}>
+      <span className={css({ fontSize: '0.8125rem', lineHeight: '1.25rem', color: 'fg.subtle' })}>{item.category}</span>
+      <span
+        className={css({
+          display: 'flex',
+          alignItems: 'center',
+          gap: '2',
+          maxW: 'full',
+          fontWeight: 'medium',
+          color: 'fg',
+          _icon: {
+            boxSize: '4',
+            flexShrink: '0',
+            color: { base: 'fg.subtle', _groupHover: 'accent' },
+            transitionProperty: 'color',
+            transitionDuration: '150ms',
+          },
+        })}
+      >
+        {type === 'prev' && <LuArrowLeft aria-hidden />}
+        <span className={css({ truncate: true })}>{item.title}</span>
+        {type === 'next' && <LuArrowRight aria-hidden />}
+      </span>
     </Link>
   )
 }

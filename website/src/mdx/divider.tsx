@@ -1,9 +1,9 @@
 import { css } from '@/styled-system/css'
 
 const styles = css({
-  my: '8',
+  my: '10',
   h: '1px',
-  bg: { base: 'rgb(229 229 229 / 0.7)', _dark: 'rgb(219 234 254 / 0.1)' },
+  bg: 'border.muted',
 })
 
 export const Divider = (props: React.ComponentProps<'hr'>) => <hr className={styles} {...props} />

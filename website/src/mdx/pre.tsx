@@ -1,37 +1,45 @@
-import { cva } from '@/styled-system/css'
+'use client'
 
-const preStyles = cva({
-  base: {
-    position: 'relative',
-    mt: { base: '6', _first: '0' },
-    bg: 'bg.muted!',
-    overflowX: 'auto',
-    rounded: 'xl',
-    contain: 'paint',
-    maxH: '640px',
-    '& code[data-language] .line': {
-      px: '4',
-    },
-  },
-  variants: {
-    hasFilename: {
-      true: {
-        pt: '12',
-        pb: '4',
-      },
-      false: {
-        py: '4',
-      },
-    },
+import { css, cx } from '@/styled-system/css'
+import { useRef } from 'react'
+import { CodeFrame, CopyButton, useHasFrameHeader } from './code-frame'
+
+const styles = css({
+  position: 'relative',
+  py: '4',
+  bg: 'transparent!',
+  overflowX: 'auto',
+  contain: 'paint',
+  maxH: '640px',
+  // Drawn inside, because the frame around it clips whatever is drawn outside.
+  outlineOffset: '-2px',
+  // `Code` styles every `code` for running text. That is a recipe, which outranks global styles
+  // but not these, so this is the place to undo it.
+  '& code': {
+    display: 'grid',
+    minW: 'full',
+    p: '0',
+    rounded: '0',
+    bg: 'transparent',
+    color: 'fg.prose',
+    fontSize: '0.875rem',
+    // At 20px a config object reads as one block; 24px lets each line stand.
+    lineHeight: '1.5rem',
   },
 })
 
 export const Pre = (props: React.ComponentProps<'pre'>) => {
-  const { className = '', ...rest } = props
-  return (
-    <pre
-      className={[preStyles({ hasFilename: false }), 'scroll-area', className].filter(Boolean).join(' ')}
-      {...rest}
-    />
+  const { className, ...rest } = props
+  const ref = useRef<HTMLPreElement>(null)
+  const hasHeader = useHasFrameHeader()
+
+  const code = (
+    <>
+      <pre {...rest} ref={ref} className={cx(styles, 'scroll-area', className)} />
+      {/* Blank lines are written out as one space so they keep their height; drop it again. */}
+      <CopyButton getText={() => (ref.current?.textContent ?? '').replace(/^ $/gm, '').trimEnd()} />
+    </>
   )
+
+  return hasHeader ? code : <CodeFrame>{code}</CodeFrame>
 }

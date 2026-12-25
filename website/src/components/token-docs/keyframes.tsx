@@ -11,7 +11,8 @@ export const Keyframes = () => {
             <div
               className={center({
                 size: '12',
-                bg: 'pink.200',
+                rounded: 'sm',
+                bg: 'accent',
               })}
               style={{ animationDuration: '1s', animationIterationCount: 'infinite', animationName: keyframe }}
             />

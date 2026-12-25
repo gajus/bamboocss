@@ -6,168 +6,56 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import scrollIntoView from 'scroll-into-view-if-needed'
 
-interface HeadingState {
-  index: number
-  aboveHalfViewport: boolean
-  insideHalfViewport: boolean
-  isActive: boolean
-}
-
-function useTocState(data: BambooPageData['toc']) {
-  const [headingStates, setHeadingStates] = useState<Record<string, HeadingState>>({})
-  const observerRef = useRef<IntersectionObserver | null>(null)
+/**
+ * The sections on screen, as a range of `data`. Everything before `start` is behind the reader.
+ *
+ * Read off where the headings are rather than observed as they cross the screen: a jump, by the
+ * End key or a link, goes past headings that never cross it.
+ */
+function useReadingRange(data: BambooPageData['toc']) {
+  const [range, setRange] = useState({ start: 0, end: 0 })
 
   useEffect(() => {
-    // Re-run per page: the route component persists across client-side navigation, so without
-    // `data` in the dependency array this only ever observes the first page's headings — every
-    // page visited after that shows no active heading at all, however far you scroll.
-    setHeadingStates({})
+    let frame = 0
 
-    // Get all headings
-    const elements = Array.from(document.querySelectorAll('article h2, article h3, article h4')).filter((el) => el.id)
-
-    if (elements.length === 0) return
-
-    // Create a map of elements to their ids and indices
-    const elementMap = new Map()
-    elements.forEach((el, index) => {
-      elementMap.set(el, [el.id, index])
-    })
-
-    // Clean up existing observer before creating a new one
-    if (observerRef.current) {
-      observerRef.current.disconnect()
-      observerRef.current = null
+    const update = () => {
+      frame = 0
+      // Where a heading lands when it is linked to. Once all of it is above that, it is passed.
+      const top = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)
+      const bottom = window.innerHeight * 0.8
+      const headings = data.map(({ id }) => document.getElementById(id)?.getBoundingClientRect())
+      const passed = headings.findLastIndex((rect) => rect && rect.bottom <= top) + 1
+      const end = headings.findLastIndex((rect) => rect && rect.top < bottom) + 1
+      // With no heading on screen the reader is inside the last one passed.
+      const start = end > passed ? passed : Math.max(passed - 1, 0)
+      setRange((range) => (range.start === start && range.end === end ? range : { start, end }))
     }
 
-    // Set up intersection observer with sophisticated tracking
-    observerRef.current = new IntersectionObserver(
-      (entries) => {
-        setHeadingStates((prevStates) => {
-          const newStates = { ...prevStates }
+    const schedule = () => {
+      frame ||= requestAnimationFrame(update)
+    }
 
-          // Update states based on intersection entries
-          for (const entry of entries) {
-            if (entry?.rootBounds && elementMap.has(entry.target)) {
-              const [id, index] = elementMap.get(entry.target)
-              const aboveHalfViewport =
-                entry.boundingClientRect.y + entry.boundingClientRect.height <=
-                entry.rootBounds.y + entry.rootBounds.height
-              const insideHalfViewport = entry.intersectionRatio > 0
-
-              newStates[id] = {
-                index,
-                aboveHalfViewport,
-                insideHalfViewport,
-                isActive: false,
-              }
-            }
-          }
-
-          // Determine which headings should be active
-          const activeIds = new Set<string>()
-
-          // First, mark all visible headings as active
-          for (const id in newStates) {
-            newStates[id].isActive = false
-
-            if (newStates[id].insideHalfViewport) {
-              activeIds.add(id)
-            }
-          }
-
-          // If no headings are visible, find the most relevant one
-          if (activeIds.size === 0) {
-            let fallbackId = ''
-            let largestIndexAboveViewport = -1
-
-            // Look for the last heading that passed above the viewport
-            for (const id in newStates) {
-              if (newStates[id].aboveHalfViewport && newStates[id].index > largestIndexAboveViewport) {
-                largestIndexAboveViewport = newStates[id].index
-                fallbackId = id
-              }
-            }
-
-            // If still no heading found and we're near the bottom, activate the last heading
-            if (!fallbackId) {
-              const isNearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 100
-
-              if (isNearBottom) {
-                const allIds = Object.keys(newStates)
-                if (allIds.length > 0) {
-                  fallbackId = allIds.reduce((maxId, id) => (newStates[id].index > newStates[maxId].index ? id : maxId))
-                }
-              }
-            }
-
-            if (fallbackId) {
-              activeIds.add(fallbackId)
-            }
-          }
-
-          // Mark all active headings
-          for (const id of activeIds) {
-            if (newStates[id]) {
-              newStates[id].isActive = true
-            }
-          }
-
-          return newStates
-        })
-      },
-      {
-        rootMargin: '0px 0px -20%',
-        threshold: [0, 0.1],
-      },
-    )
-
-    elements.forEach((el) => observerRef.current?.observe(el))
+    // Reports once when it starts, then whenever content arriving late moves the headings.
+    const observer = new ResizeObserver(schedule)
+    observer.observe(document.body)
+    window.addEventListener('scroll', schedule, { passive: true })
 
     return () => {
-      if (observerRef.current) {
-        observerRef.current.disconnect()
-        observerRef.current = null
-      }
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      window.removeEventListener('scroll', schedule)
     }
   }, [data])
 
-  useEffect(() => {
-    // Find the active heading for auto-scrolling TOC
-    const activeId = Object.keys(headingStates).find((id) => headingStates[id]?.isActive)
-    if (!activeId) return
+  return range
+}
 
-    // Use requestAnimationFrame to ensure DOM is ready
-    requestAnimationFrame(() => {
-      const anchor = document.querySelector(`li > a[href="#${activeId}"]`)
-
-      if (anchor) {
-        // Find the scrollable container (parent with overflow-y auto)
-        const scrollContainer = anchor.closest('.scroll-area')
-
-        if (scrollContainer) {
-          scrollIntoView(anchor, {
-            behavior: 'smooth',
-            block: 'center',
-            inline: 'center',
-            scrollMode: 'if-needed',
-            boundary: scrollContainer,
-          })
-        }
-      }
-    })
-  }, [headingStates])
-
-  return {
-    isCurrent: (id: string) => headingStates[id]?.isActive || false,
-    onLinkClick: (e: React.MouseEvent<HTMLAnchorElement>, id: string) => {
-      e.preventDefault()
-      const element = document.getElementById(id)
-      if (element) {
-        element.scrollIntoView({ behavior: 'smooth' })
-        window.history.pushState(null, '', `#${id}`)
-      }
-    },
+const onLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, id: string) => {
+  e.preventDefault()
+  const element = document.getElementById(id)
+  if (element) {
+    element.scrollIntoView({ behavior: 'smooth' })
+    window.history.pushState(null, '', `#${id}`)
   }
 }
 
@@ -177,7 +65,22 @@ export interface TocProps {
 
 export const Toc = (props: TocProps) => {
   const { data } = props
-  const { isCurrent, onLinkClick } = useTocState(data)
+  const { start, end } = useReadingRange(data)
+  const listRef = useRef<HTMLUListElement>(null)
+
+  // Keeps the current section in view in a list long enough to scroll.
+  useEffect(() => {
+    const item = listRef.current?.children[start]
+    const boundary = item?.closest('.scroll-area')
+    if (!item || !boundary) return
+    scrollIntoView(item, {
+      behavior: 'smooth',
+      block: 'center',
+      inline: 'center',
+      scrollMode: 'if-needed',
+      boundary,
+    })
+  }, [start])
 
   if (data.length === 0) {
     return null
@@ -186,16 +89,17 @@ export const Toc = (props: TocProps) => {
   const classes = tocRecipe()
 
   return (
-    <nav className={classes.root} aria-label="Table of contents">
+    <nav aria-label="Table of contents">
       <h3 className={classes.title}>On this page</h3>
-      <ul>
-        {data.map((item) => (
+      <ul ref={listRef}>
+        {data.map((item, index) => (
           <li key={item.id} className={classes.item}>
             <Link
               to={`#${item.id}`}
-              // 12px clears the rail; depth indents from there.
-              style={{ paddingInlineStart: 12 + item.depth * 12 }}
-              data-current={isCurrent(item.id) || undefined}
+              // 16px clears the stalk; depth indents from there.
+              style={{ paddingInlineStart: 16 + item.depth * 12 }}
+              data-current={(index >= start && index < end) || undefined}
+              data-passed={index < start || undefined}
               className={classes.link}
               onClick={(e) => onLinkClick(e, item.id)}
             >
@@ -209,46 +113,40 @@ export const Toc = (props: TocProps) => {
 }
 
 const tocRecipe = sva({
-  slots: ['root', 'title', 'link', 'item'],
+  slots: ['title', 'link', 'item'],
   base: {
-    root: {
-      // The rail each entry hangs off, so the active marker has something to sit on
-      // and the list reads as one column rather than free-floating text.
-      borderInlineStartWidth: '1px',
-      borderColor: 'border.muted',
-    },
     title: {
-      // Matches the entries' 12px inset so the heading lines up with them off the rail.
-      ps: '3',
-      mixin: 'sm',
+      fontSize: 'sm',
+      lineHeight: '1.25rem',
       fontWeight: 'medium',
-      letterSpacing: 'tight',
-      mb: '3',
+      color: 'fg',
+      mb: '2.5',
     },
     item: {
       scrollMarginY: '6',
       scrollPaddingY: '6',
     },
     link: {
-      // Block-level and pulled onto the rail: the 2px marker covers the rail's 1px, so
-      // the label does not move when an entry becomes current.
-      display: 'flex',
-      ms: '-1px',
-      borderInlineStartWidth: '2px',
-      borderColor: 'transparent',
-      mixin: 'sm',
+      mixin: 'segment',
+      display: 'block',
+      py: '1',
+      fontSize: '0.8125rem',
+      lineHeight: '1.25rem',
       color: 'fg.subtle',
-      py: '1.5',
-      transitionProperty: 'color, border-color',
+      transitionProperty: 'color',
       transitionDuration: '150ms',
+      outlineOffset: '-2px',
       _hover: {
         color: 'fg',
-        borderColor: 'border',
+      },
+      // The stalk grows with the reader: sections already passed keep a dimmed segment, so the
+      // list answers how far along the page is as well as where.
+      '&[data-passed]': {
+        _before: { bg: 'accent.muted' },
       },
       _current: {
         color: 'fg',
-        fontWeight: 'medium',
-        borderColor: 'accent',
+        _before: { bg: 'accent' },
       },
     },
   },

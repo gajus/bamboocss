@@ -1,34 +1,16 @@
-import { cva, type RecipeVariantProps } from '@/styled-system/css'
+import { css, cx } from '@/styled-system/css'
 
-const badgeRecipe = cva({
-  base: {
-    fontWeight: 'medium',
-    fontSize: '11px',
-    px: '1',
-    ms: '2',
-    rounded: 'sm',
-  },
-  variants: {
-    variant: {
-      outline: {
-        borderWidth: '1px',
-        bg: 'bg',
-        color: 'fg',
-      },
-      solid: {
-        bg: 'primary.600',
-        color: 'white',
-      },
-    },
-  },
-  defaultVariants: {
-    variant: 'outline',
-  },
+const styles = css({
+  px: '1.5',
+  py: '1px',
+  fontSize: '11px',
+  fontWeight: 'medium',
+  lineHeight: '1rem',
+  rounded: 'sm',
+  bg: 'accent.subtle',
+  color: 'accent',
 })
 
-type BadgeProps = RecipeVariantProps<typeof badgeRecipe> & React.ComponentProps<'span'>
-
-export const Badge = (props: BadgeProps) => {
-  const [variantProps, rest] = badgeRecipe.splitVariantProps(props)
-  return <span {...rest} className={[badgeRecipe(variantProps), props.className].filter(Boolean).join(' ')} />
-}
+export const Badge = ({ className, ...props }: React.ComponentProps<'span'>) => (
+  <span {...props} className={cx(styles, className)} />
+)

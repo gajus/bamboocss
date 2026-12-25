@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 
 export function NotFound() {
   return (
-    <div className={css({ bg: 'yellow.300', color: 'black', height: 'dvh' })}>
+    <div className={css({ bg: 'brand', color: 'black', minH: 'dvh', display: 'grid', placeItems: 'center' })}>
       <div className={container({ py: '20', textAlign: 'center' })}>
         <div className={flex({ direction: 'column', align: 'center', gap: '8px' })}>
           <h1 className={css({ mixin: 'bamboo.h1', fontWeight: 'bold' })}>404</h1>

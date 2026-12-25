@@ -1,49 +1,48 @@
+import { SearchIcon } from '@/icons'
 import { css, cx } from '@/styled-system/css'
 import { useEffect, useState } from 'react'
-import { SearchIcon } from '@/icons'
-import { center } from '@/styled-system/patterns'
 
 const styles = {
-  container: css({
-    position: 'relative',
+  // One control at both sizes: a labelled field where there is room, its icon alone where there
+  // is not. The shortcut hint is inside the button, so a click on it opens the search as well.
+  button: css({
     display: 'flex',
     alignItems: 'center',
-    color: 'fg',
-    minW: { sm: '200px' },
+    justifyContent: { base: 'center', sm: 'flex-start' },
+    gap: '2',
+    h: '9',
+    w: { base: '9', sm: '60' },
+    ps: { sm: '3' },
+    pe: { sm: '2' },
+    rounded: 'md',
+    borderWidth: { sm: '1px' },
+    borderColor: 'border.muted',
+    bg: { sm: 'bg.subtle' },
+    color: 'fg.muted',
+    fontSize: 'sm',
+    lineHeight: '1.25rem',
+    cursor: 'pointer',
+    transitionProperty: 'color, border-color',
+    transitionDuration: '150ms',
+    _hover: { color: 'fg', borderColor: 'border.strong' },
+    _icon: { boxSize: { base: '4.5', sm: '4' }, flexShrink: '0' },
   }),
 
-  input: css({
-    flex: '1',
-    appearance: 'none',
-    textAlign: 'start',
-    color: 'fg.muted',
-    rounded: 'lg',
-    py: '2',
-    ps: '3',
-    pe: '12',
-    transition: 'shadow',
-    mixin: 'sm',
-    lineHeight: 'tight',
-    bg: 'bg.muted',
-  }),
+  label: css({ srOnly: { base: true, sm: false }, flex: '1', textAlign: 'start' }),
 
   kbd: css({
-    transition: 'opacity',
-    position: 'absolute',
-    my: '1.5',
-    userSelect: 'none',
-    insetEnd: '1.5',
-    height: '5',
-    rounded: 'sm',
-    bg: { base: 'white', _dark: 'rgb(17 17 17 / 0.2)' },
-    color: 'gray.500',
+    display: { base: 'none', sm: 'block' },
     px: '1.5',
-    fontFamily: 'mono',
-    fontSize: '10px',
+    fontFamily: 'body',
+    fontSize: '0.6875rem',
     fontWeight: 'medium',
-    borderWidth: '1px',
-    alignItems: 'center',
+    lineHeight: '1.25rem',
+    rounded: 'sm',
+    bg: 'bg.muted',
+    color: 'fg.muted',
     opacity: 0,
+    transitionProperty: 'opacity',
+    transitionDuration: '150ms',
     '&[data-mounted]': {
       opacity: 1,
     },
@@ -54,26 +53,13 @@ export const SearchButton = (props: React.ComponentProps<'button'>) => {
   const { className, ...rest } = props
   const key = useCommandOrControl()
   return (
-    <>
-      <div className={cx(styles.container, css({ smDown: { display: 'none' } }))}>
-        <button spellCheck={false} className={cx(className, styles.input)} {...rest}>
-          Search docs...
-        </button>
-        <kbd data-mounted={!!key || undefined} className={styles.kbd}>
-          {key}
-        </kbd>
-      </div>
-      <button
-        {...rest}
-        className={center({
-          boxSize: '7',
-          sm: { display: 'none' },
-          _icon: { boxSize: '5' },
-        })}
-      >
-        <SearchIcon />
-      </button>
-    </>
+    <button type="button" {...rest} className={cx(styles.button, className)}>
+      <SearchIcon aria-hidden />
+      <span className={styles.label}>Search docs</span>
+      <kbd aria-hidden data-mounted={!!key || undefined} className={styles.kbd}>
+        {key}
+      </kbd>
+    </button>
   )
 }
 

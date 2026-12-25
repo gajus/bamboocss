@@ -129,8 +129,10 @@ export default defineConfig({
 })
 ```
 
-> ⚠️ Don't spread `defaultPresets` in that second case: it holds the original `@bamboocss/preset-base`, which puts
-> `float` back. See [which presets are included](/docs/customization/presets#which-bamboo-presets-will-be-included-).
+<Callout type="warning">
+  Don't spread `defaultPresets` in that second case: it holds the original `@bamboocss/preset-base`, which puts `float`
+  back. See [which presets are included](/docs/customization/presets#which-bamboo-presets-will-be-included-).
+</Callout>
 
 ## Minimal setup
 

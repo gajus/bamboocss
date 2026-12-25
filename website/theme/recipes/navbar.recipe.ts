@@ -37,35 +37,31 @@ export const navbarRecipe = defineRecipe({
       zIndex: -1,
       h: 'full',
       w: 'full',
-      bg: 'bg.surface',
+      bg: 'bg',
       // A hairline rather than a drop shadow. The shadow was tuned for a light page
       // and is invisible on a dark one, so the bar had no edge at all where it met
       // the content scrolling under it.
       borderBottomWidth: '1px',
       borderColor: 'border.muted',
       _supportsBackdrop: {
-        backdropFilter: 'blur(8px)',
-        backgroundColor: 'rgba(255, 255, 255, 0.85) !important',
-        _dark: {
-          backgroundColor: 'hsla(0,0%,7%,.8) !important',
-        },
+        backdropFilter: 'blur(12px)',
+        bg: 'bg/80',
       },
     },
     nav: {
       mx: 'auto',
       display: 'flex',
-      h: 'var(--navbar-height, 4rem)',
+      h: 'var(--navbar-height)',
       maxW: '90rem',
       alignItems: 'center',
       justifyContent: 'flex-end',
       gap: '2',
-      pl: 'max(env(safe-area-inset-left),1.5rem)',
-      pr: 'max(env(safe-area-inset-right),1.5rem)',
+      pl: 'max(env(safe-area-inset-left),var(--gutter))',
+      pr: 'max(env(safe-area-inset-right),var(--gutter))',
     },
     logoLink: {
       display: 'flex',
       alignItems: 'center',
-      _hover: { opacity: 0.75 },
       marginEnd: 'auto',
     },
     menuLink: {

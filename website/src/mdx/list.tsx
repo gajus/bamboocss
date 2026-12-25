@@ -4,7 +4,9 @@ const listStyles = cva({
   base: {
     '--margin': 'spacing.6',
     mt: { base: 'var(--margin)', _first: '0' },
-    ms: '6',
+    ps: '5',
+    lineHeight: '1.75rem',
+    '& > li::marker': { color: 'fg.subtle' },
     // Remove or reduce mt for nested lists: target ul/ol within ul/ol
     '& ul, & ol': {
       '--margin': 'spacing.2',
@@ -14,6 +16,7 @@ const listStyles = cva({
     type: {
       ol: {
         listStyleType: 'decimal',
+        fontVariantNumeric: 'tabular-nums',
       },
       ul: {
         listStyleType: 'disc',
@@ -31,5 +34,5 @@ export function OrderedList(props: React.ComponentProps<'ol'>) {
 }
 
 export function ListItem(props: React.ComponentProps<'li'>) {
-  return <li className={css({ my: '2' })} {...props} />
+  return <li className={css({ my: '2', ps: '1', textWrap: 'pretty' })} {...props} />
 }

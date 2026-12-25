@@ -20,15 +20,18 @@ const styles = cva({
     // `fg`, not the gray ramp. gray.100 is #f3f4f6 against neutral.50's #fafafa --
     // cool enough that headings read faintly blue over neutral body copy.
     color: 'fg',
+    textWrap: 'balance',
   },
   variants: {
     tag: {
-      h1: { mt: '2', fontSize: '4xl', fontWeight: 'bold' },
-      h2: { mt: '12', fontSize: '3xl' },
-      h3: { mt: '10', fontSize: '2xl' },
-      h4: { mt: '8', fontSize: 'xl' },
-      h5: { mt: '8', fontSize: 'lg' },
-      h6: { mt: '8', fontSize: 'base' },
+      // Well under the 40px title, which an h2 at 30px used to compete with, and far enough from
+      // each other that a heading's level can be read without counting.
+      h1: { mt: '2', fontSize: '4xl', lineHeight: '1.2' },
+      h2: { mt: '14', fontSize: '1.625rem', lineHeight: '2rem', letterSpacing: '-0.02em' },
+      h3: { mt: '10', fontSize: 'xl', lineHeight: '1.75rem', letterSpacing: '-0.015em' },
+      h4: { mt: '8', fontSize: 'lg', lineHeight: '1.5rem' },
+      h5: { mt: '8', fontSize: 'base' },
+      h6: { mt: '8', fontSize: 'sm' },
     },
   },
 })

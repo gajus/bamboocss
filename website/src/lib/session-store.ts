@@ -21,7 +21,7 @@ export class SessionStore<T = Record<string, any>> {
     return sessionStorage.getItem(this.storageKey)
   }
 
-  private parse = (value: string | null | undefined): T => {
+  parse = (value: string | null | undefined): T => {
     let data = {} as T
     try {
       if (value) data = JSON.parse(value)
@@ -63,9 +63,5 @@ export class SessionStore<T = Record<string, any>> {
 
   getServerSnapshot = (): undefined => {
     return undefined
-  }
-
-  getParsedSnapshot = (): T => {
-    return this.parse(this.getSnapshot())
   }
 }

@@ -279,7 +279,9 @@ overrides a normal recipe declaration in a later chunk. Utility sublayers also p
 
 When source order matters, Bamboo keeps competing declarations together. For example, if a base recipe and a variant
 both set the same property at equal specificity, their order stays the same whichever route loads first. This can keep a
-variant in the entry sheet alongside a shared base. Independent properties can still move.
+variant in the entry sheet alongside a shared base. Independent properties can still move. Two values of one variant
+axis cannot both style the same element in a single call. If a route alone needs one of those values, its rule can load
+with that route even when another value sets the same property.
 
 Use `cx()` when joining **utilities** so the compiler can see which classes can appear together. A template literal or
 `clsx` can hide that relationship.

@@ -1056,7 +1056,7 @@ describe.sequential('vite plugin, real rebuild', () => {
       expect(transformCalls, 'the Bamboo-compiled entry took Rollup’s cached transform path').toBe(1)
       expect(error?.message).toContain('cached transform metadata')
       expect(error?.message).toContain(JSON.stringify(slash(staleEntry)))
-      expect(error?.message).toContain('version 1; expected schema version 12')
+      expect(error?.message).toContain('version 1; expected schema version 13')
       expect(error?.message).toContain('cached JavaScript may still name CSS classes whose rules would be dropped')
       expect(error?.message).toContain('Restart Vite to invalidate its in-memory transform cache')
     } finally {
@@ -1087,7 +1087,7 @@ describe.sequential('vite plugin, real rebuild', () => {
           throw new Error('test fixture could not observe Bamboo transform metadata')
         }
         expect(artifact).toMatchObject({
-          version: 12,
+          version: 13,
           classNames: [expect.stringMatching(new RegExp(`^_[\\w-]{6}:w_\\[${width.replace('.', '\\.')}\\]$`))],
           integrity: expect.any(String),
         })
@@ -1171,7 +1171,7 @@ describe.sequential('vite plugin, real rebuild', () => {
       expect(transformCalls, 'the altered Bamboo entry took Rollup’s cached transform path').toBe(1)
       expect(error?.message).toContain('cached transform metadata')
       expect(error?.message).toContain(JSON.stringify(slash(integrityEntry)))
-      expect(error?.message).toContain('schema version 12 integrity check')
+      expect(error?.message).toContain('schema version 13 integrity check')
       expect(error?.message).toContain('cached JavaScript may still name CSS classes whose rules would be dropped')
       expect(error?.message).toContain('Restart Vite to invalidate its in-memory transform cache')
     } finally {
@@ -1212,7 +1212,7 @@ describe.sequential('vite plugin, real rebuild', () => {
           throw new Error('test fixture could not observe Bamboo transform metadata')
         }
         expect(artifact).toMatchObject({
-          version: 12,
+          version: 13,
           classNames: [expect.stringMatching(new RegExp(`^_[\\w-]{6}:w_\\[${width.replace('.', '\\.')}\\]$`))],
           integrity: expect.any(String),
         })
@@ -6403,14 +6403,14 @@ describe.sequential('per-route stylesheets', () => {
     async (_, maxRecipeStates) => {
       const widths = { badge: 'width', chip: 'height' }
       const { entryCss, routeSheets } = await buildRecipeJoin(build, widths, maxRecipeStates)
-      // Both widths belong to the same dynamic selection. The splitter
-      // conservatively keeps competing properties with the shared rule.
-      for (const width of ['701.1px', '701.2px']) {
-        expect(entryCss).toContain(width)
-        for (const sheet of routeSheets) expect(sheet).not.toContain(width)
+      // The two widths are alternatives on the same axis. Only the
+      // shared width stays, even though the route also writes width.
+      expect(entryCss).toContain('701.1px')
+      for (const sheet of routeSheets) expect(sheet).not.toContain('701.1px')
+      for (const value of ['701.2px', '702.1px']) {
+        expect(entryCss).not.toContain(value)
+        expect(routeSheets.filter((sheet) => sheet.includes(value))).toHaveLength(1)
       }
-      expect(entryCss).not.toContain('702.1px')
-      expect(routeSheets.filter((sheet) => sheet.includes('702.1px'))).toHaveLength(1)
     },
     60_000,
   )

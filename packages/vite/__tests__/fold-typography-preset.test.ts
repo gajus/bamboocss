@@ -27,7 +27,7 @@ describe('the typography preset, compiled', () => {
     expect(result.skipped).toEqual([])
     expect(result.folded.length).toBeGreaterThanOrEqual(2)
     // A size known only at run time is a lookup in a map of every state, built at compile time.
-    expect(result.code).toContain('cvaJoin(')
+    expect(result.code).toContain('cvaPick(')
 
     const css = fixture.getStyleSetCss()
     for (const { className } of result.folded) {

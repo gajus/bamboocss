@@ -15,9 +15,9 @@ produce atomic utilities. `cva()` and `sva()` group declarations into component 
 const title = cva({ variants: { weight: { bold: { fontWeight: 'bold' }, normal: { fontWeight: 'normal' } } } })
 <div className={title({ weight: active ? 'bold' : 'normal' })}>Title</div>
 
-// the bundle gets
+// compiled output, with illustrative class names
 <div className="_Ocpc8R:fs_lg _0vvNua:fw_bold">Title</div>
-<div className={cvaMap(/* finite precompiled class leaves */)}>Title</div>
+<div className={active ? '_r-1-1ypdvze0rla' : '_r-1-1isyenv0n59'}>Title</div>
 ```
 
 The Vite compiler rejects style calls it cannot analyze. Dynamic `cx()` merges utility classes at runtime. The last

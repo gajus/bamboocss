@@ -183,7 +183,14 @@ export interface FoldSpan {
   end: number
 }
 
+export interface FoldVariantChoice {
+  /** JavaScript literal spellings, ordered true then false when test is present. */
+  values: string[]
+  test?: string
+}
+
 export interface FoldSelectionProperty {
+  choice?: FoldVariantChoice
   key: string
   shorthand: boolean
   literal?: unknown

@@ -60,10 +60,11 @@ const compileAndRun = (source: string, exports: string[]) => {
   const { js } = generateCx(fixture.ctx as never)
   const helpers = new Function(js.replace(/export\s*\{[^}]*\}/, 'return { cx }'))()
   const code = result.code.replace(/^import .*$/gm, '').replaceAll('export const ', 'const ')
-  const module = new Function('cx', 'cvaMap', 'cvaJoin', `${code}\nreturn { ${exports.join(', ')} }`)(
+  const module = new Function('cx', 'cvaMap', 'cvaJoin', 'cvaPick', `${code}\nreturn { ${exports.join(', ')} }`)(
     helpers.cx,
     compiledRuntime.cvaMap,
     compiledRuntime.cvaJoin,
+    compiledRuntime.cvaPick,
   )
   return { result, code, module: module as Record<string, any> }
 }
@@ -296,4 +297,102 @@ export const literalSlots = [${literals.join(', ')}]
       expect(module.root(...values), '.root').toBe(module.literalSlots[index].root)
     },
   )
+})
+
+describe('finite recipe selections', () => {
+  const head = `import { cva, sva } from 'styled-system/css'
+const badge = cva({ base:{ display:'flex' },
+  variants:{tone:{a:{color:'red'},b:{color:'blue'},c:{color:'green'},null:{color:'pink'},undefined:{color:'yellow'}}},
+  defaultVariants:{tone:'a'}
+})
+`
+  test('one closed test selects finished strings, runs once and needs no lookup helper', () => {
+    const { code, module } = compileAndRun(
+      head +
+        `
+export const choose = read => badge({tone: read() ? 'a' : 'b'})
+export const same = read => badge({tone: read() ? 'b' : 'b'})
+export const empty = flag => badge({tone:flag ? undefined : null})
+export const strings = flag => badge({tone:flag ? 'undefined' : 'null'})
+export const expected = [badge(),badge({tone:'b'}),badge({tone:null}),badge({tone:'undefined'}),badge({tone:'null'})]
+`,
+      ['choose', 'same', 'empty', 'strings', 'expected'],
+    )
+    expect(code).not.toMatch(/cva(?:Map|Join|Pick)\(/)
+    let reads = 0
+    expect(module.choose(() => ++reads)).toBe(module.expected[0])
+    expect(module.same(() => ++reads)).toBe(module.expected[1])
+    expect(reads).toBe(2)
+    expect(module.empty(true)).toBe(module.expected[0])
+    expect(module.empty(false)).toBe(module.expected[2])
+    expect(module.strings(true)).toBe(module.expected[3])
+    expect(module.strings(false)).toBe(module.expected[4])
+  })
+
+  test('a top-level test cannot become a call on the preceding line', () => {
+    const { module } = compileAndRun(
+      head +
+        `
+export const seen = []
+badge({tone: seen.push('ran') ? 'a' : 'b'})
+`,
+      ['seen'],
+    )
+    expect(module.seen).toEqual(['ran'])
+  })
+
+  test('a shadowed undefined or an open arm leaves the full axis reachable', () => {
+    const { module } = compileAndRun(
+      head +
+        `
+export const choose=(flag,undefined)=>badge({tone: flag ? undefined : 'a'})
+export const expected=badge({tone:'c'})
+`,
+      ['choose', 'expected'],
+    )
+    expect(module.choose(true, 'c')).toBe(module.expected)
+  })
+
+  test('boolean tests can select a whole slot record with matching compounds', () => {
+    const { code, module } = compileAndRun(
+      `import { sva } from 'styled-system/css'
+const item = sva({slots:['root','text'],base:{root:{display:'grid'}},
+  variants:{active:{true:{text:{color:'red'}},false:{text:{color:'blue'}}}},
+  compoundVariants:[{active:true,css:{root:{padding:'2'}}}]})
+export const choose = n => item({active:n>0})
+export const expected = [item({active:false}),item({active:true})]
+`,
+      ['choose', 'expected'],
+    )
+    expect(code).not.toContain('__bambooLookup')
+    expect(module.choose(0)).toEqual(module.expected[0])
+    expect(module.choose(1)).toEqual(module.expected[1])
+    expect(module.choose(1)).not.toBe(module.choose(1))
+  })
+
+  test('one-axis selectors share their initialization and fall back when shadowed', () => {
+    const { module, code } = compileAndRun(
+      head +
+        `
+export const pick = tone=>badge({tone})
+export const again = props=>badge(props)
+export const shadowed = (tone,cvaPick)=>badge({tone})
+export const expected = [badge(),badge({tone:'b'}),badge({tone:null})]
+`,
+      ['pick', 'again', 'shadowed', 'expected'],
+    )
+    expect(code.match(/cvaPick\(/g)).toHaveLength(1)
+    for (const [value, index] of [
+      [undefined, 0],
+      ['b', 1],
+      [null, 2],
+      ['__proto__', 2],
+      ['constructor', 2],
+      ['toString', 2],
+    ] as const) {
+      expect(module.pick(value)).toBe(module.expected[index])
+      expect(module.again({ tone: value })).toBe(module.expected[index])
+      expect(module.shadowed(value, null)).toBe(module.expected[index])
+    }
+  })
 })

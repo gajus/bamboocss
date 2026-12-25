@@ -100,3 +100,43 @@ test('a slot result inside a nested cx is a compile error', () => {
     export const f = (on) => join('external',[on && field().root])`)
   expect(result.skipped).toContainEqual(expect.objectContaining({ name: 'cx', reason: 'recipe-composition' }))
 })
+
+test('only reachable variants and compound rules survive the production CSS pass', async () => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'bamboo-finite-')))
+  try {
+    writeFileSync(
+      join(root, 'bamboo.config.mjs'),
+      "export default {include:['./entry.ts'], outdir:'styled-system',preflight:false}",
+    )
+    writeFileSync(
+      join(root, 'entry.ts'),
+      `
+import 'virtual:bamboo.css'
+import {cva} from './styled-system/css'
+const button=cva({base:{display:'flex'},variants:{
+ tone:{a:{width:'[701px]'},b:{width:'[702px]'},c:{width:'[703px]'},d:{width:'[704px]'}},
+ size:{sm:{height:'[705px]'},lg:{height:'[706px]'}}},
+ defaultVariants:{tone:'a'},
+ compoundVariants:[{tone:'c',size:'sm',css:{height:'[707px]'}},{tone:['b','d'],size:'lg',css:{height:'[708px]'}}]})
+export const choose=(read,size)=>button({tone:read() ? 'b' : size==='sm' ? undefined : null,size})
+`,
+    )
+    const { module: client, css } = await bundle(root, false)
+    const { module: server } = await bundle(root, true)
+    for (const n of [701, 702, 705, 706, 708]) expect(css).toContain(n + 'px')
+    for (const n of [703, 704, 707]) expect(css).not.toContain(n + 'px')
+    for (const flag of [true, false])
+      for (const size of ['lg', 'sm']) {
+        let reads = 0
+        const cls = client.choose(() => {
+          reads++
+          return flag
+        }, size)
+        expect(reads).toBe(1)
+        expect(cls).toBe(server.choose(() => flag, size))
+        expect(cls.split(' ')).toHaveLength(size === 'sm' ? 3 : flag ? 4 : 2)
+      }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

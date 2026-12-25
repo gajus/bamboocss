@@ -122,6 +122,15 @@ interface Selector {
 // Distinct from every utility sublayer, even when the configured layer names change.
 const COMPONENT_LAYER = '@recipes'
 
+const utilityKey = (name: string) => (name.includes(':') ? name.slice(0, name.indexOf(':')) : undefined)
+
+// Within one recipe invocation, an element gets at most one class per
+// position. Two different ancestors may each style the same descendant,
+// so that proof applies only to the element carrying the class itself.
+// See componentClass in core for the position encoded in a recipe name.
+const recipePosition = (name: string, reach: string) =>
+  reach === '' ? /(?:^|-)_r-([a-z0-9]+)-[a-z0-9]{11}$/.exec(name)?.[1] : undefined
+
 /** Read compiled selectors and the layers they stand in. */
 const createReader = (session: StaticCompilationSession) => {
   const prunable = new Set([...session.prunableClasses].map(bare))
@@ -446,7 +455,7 @@ const placeUnits = (root: postcss.Root, plan: SplitPlan, reader: Reader) => {
         const each = byProperty.get(property) ?? byProperty.set(property, []).get(property)!
         const declaration = `${property}:${value}`
         for (const { className, reach } of carriers) {
-          const key = className.includes(':') ? className.slice(0, className.indexOf(':')) : undefined
+          const key = layer === COMPONENT_LAYER ? recipePosition(className, reach) : utilityKey(className)
           each.push({ className, node, key, property, declaration, at, reach, tags })
         }
       }

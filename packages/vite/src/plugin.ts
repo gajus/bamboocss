@@ -172,7 +172,7 @@ const SFC_SCRIPT_TAG = /<script[\s>/]/i
 const COMPILED_MDX = /^(?:export default )?function (?:_createMdxContent|MDXContent)\b/m
 const NODE_MODULES = /node_modules/
 const TRANSFORM_META_KEY = 'bamboocss:transform'
-const TRANSFORM_ARTIFACT_VERSION = 12 as const
+const TRANSFORM_ARTIFACT_VERSION = 13 as const
 
 /**
  * Queries that make Vite serve something other than the module's own source.
@@ -644,9 +644,8 @@ const describeSkip = (entry: SkippedCall, root: string) => {
 }
 
 /**
- * Preserve the atoms of each call together for the cascade checks in planSplit. Recipe
- * tables can report a union of possible tokens, so conservatively keep competing rules
- * together even when the corresponding choices might be mutually exclusive.
+ * Keep the possible classes of one invocation in one group. The splitter
+ * distinguishes mutually exclusive recipe values by their cascade position.
  */
 const classGroups = ({ classNames }: FoldResult['folded'][number]) =>
   classNames.length > 1 && !classNames.some((name) => name.includes(' ')) ? [classNames.join(' ')] : classNames

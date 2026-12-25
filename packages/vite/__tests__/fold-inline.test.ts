@@ -35,11 +35,19 @@ const classExpressions = (code: string) => {
 
 /** A class expression the fold wrote, run against `params` with what compiled code is served. */
 const evaluateClass = (expression: string, params: string[]) =>
-  new Function('__bambooInlineCx', 'cxJoin', 'cvaMap', 'cvaJoin', `return (${params.join(', ')}) => (${expression})`)(
+  new Function(
+    '__bambooInlineCx',
+    'cxJoin',
+    'cvaMap',
+    'cvaJoin',
+    'cvaPick',
+    `return (${params.join(', ')}) => (${expression})`,
+  )(
     compiledRuntime.cx,
     compiledRuntime.cxJoin,
     compiledRuntime.cvaMap,
     compiledRuntime.cvaJoin,
+    compiledRuntime.cvaPick,
   ) as (...args: unknown[]) => string
 
 /** The table a compiled lookup reads, as the module declares it. */

@@ -27,6 +27,7 @@ export const evaluateModule = <T>(content: string): T => {
 
 export interface CompiledRuntime {
   cvaMap: (values: unknown[], table: unknown) => unknown
+  cvaPick: (base: string, fallback: number, ...options: string[]) => (value: unknown) => string
   cvaJoin: (values: unknown[], segments: unknown) => string
   cxJoin: (table: [string[], ...Array<string | readonly string[]>], selection: number) => string
   splitProps: (props: object, ...keys: unknown[]) => Array<Record<string, unknown>>

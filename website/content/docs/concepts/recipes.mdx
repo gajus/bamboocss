@@ -374,8 +374,9 @@ them.
 
 ### Using the recipe
 
-Import the recipe from the `<outdir>/recipes` entrypoint. A build ships CSS only for the variants your code selects; a
-selection made at runtime keeps every value of its variant.
+Import the recipe from the `<outdir>/recipes` entrypoint. In production, a literal selection keeps only the chosen
+variant. A conditional like `button({ size: compact ? 'sm' : 'md' })` needs only those two sizes. An open selection like
+`button({ size })` keeps all declared sizes. Other calls and `staticCss` can keep additional rules.
 
 ```js
 import { button } from '../styled-system/recipes'
@@ -556,17 +557,17 @@ Bamboo can't keep track of. Learn more about [static CSS](/docs/guides/static#ge
 [Config recipes](/docs/concepts/recipes#config-recipe) can be shared in presets and inline recipes can be colocated with
 components. Under Vite, both use the same component classes, reachability pruning and selection tables.
 
-|                                                      | Config recipe                          | Inline recipe (`cva`)                                                |
-| ---------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------- |
-| Can use theme tokens, utilities and conditions       | ✅ yes                                 | ✅ yes                                                               |
-| Production CSS follows transformed call reachability | ✅ statically selected values survive  | ✅ selected values or every value of a runtime decision axis survive |
-| Can be shared in a preset                            | ✅ yes                                 | ❌ no                                                                |
-| Can be imported by another module                    | ✅ yes                                 | ✅ yes — see below                                                   |
-| Can be colocated in markup code                      | ❌ defined in config or presets        | ✅ yes                                                               |
-| Emit component classes in `recipes` with Vite        | ✅ yes                                 | ✅ yes                                                               |
-| Can be merged semantically by analyzable `cx()`      | ❌ no                                  | ❌ no                                                                |
-| Can accept a runtime variant selection under Vite    | ✅ finite axes become a decision table | ✅ finite axes become a decision table                               |
-| Can use a responsive object as the runtime selection | ❌ put it in the declarations          | ❌ put it in the declarations                                        |
+|                                                      | Config recipe                   | Inline recipe (`cva`)           |
+| ---------------------------------------------------- | ------------------------------- | ------------------------------- |
+| Can use theme tokens, utilities and conditions       | ✅ yes                          | ✅ yes                          |
+| Production CSS follows transformed call reachability | ✅ reachable values survive     | ✅ reachable values survive     |
+| Can be shared in a preset                            | ✅ yes                          | ❌ no                           |
+| Can be imported by another module                    | ✅ yes                          | ✅ yes — see below              |
+| Can be colocated in markup code                      | ❌ defined in config or presets | ✅ yes                          |
+| Emit component classes in `recipes` with Vite        | ✅ yes                          | ✅ yes                          |
+| Can be merged semantically by analyzable `cx()`      | ❌ no                           | ❌ no                           |
+| Can accept a runtime variant selection under Vite    | ✅ runtime choices are compiled | ✅ runtime choices are compiled |
+| Can use a responsive object as the runtime selection | ❌ put it in the declarations   | ❌ put it in the declarations   |
 
 These rows describe Bamboo's only styling path. Generated recipe functions throw if a build leaves one uncompiled.
 

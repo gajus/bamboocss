@@ -1205,7 +1205,7 @@ fn analyze_facts<'a>(
             }
         }
     }
-    let helper_names: Vec<&str> = ["cvaMap", "cvaJoin", "splitProps"]
+    let helper_names: Vec<&str> = ["cvaMap", "cvaJoin", "cvaPick", "splitProps"]
         .into_iter()
         .chain(imports.iter().flat_map(|import| {
             import
@@ -1214,7 +1214,7 @@ fn analyze_facts<'a>(
                 .filter(|specifier| {
                     matches!(
                         specifier.imported.as_str(),
-                        "cvaMap" | "cvaJoin" | "splitProps"
+                        "cvaMap" | "cvaJoin" | "cvaPick" | "splitProps"
                     )
                 })
                 .map(|specifier| specifier.local.as_str())
@@ -2306,6 +2306,11 @@ fn recipe_invocation<'a>(
                             None
                         };
                         properties.push(FoldSelectionProperty {
+                            choice: condition::variant_choice(
+                                value,
+                                facts.source,
+                                facts.semantic.scoping(),
+                            ),
                             key,
                             shorthand: property.shorthand,
                             literal: if property.shorthand {
@@ -2358,7 +2363,7 @@ fn recipe_invocation<'a>(
         conditions: None,
         value: None,
         guarded: false,
-        statement_start: false,
+        statement_start: is_statement_start(facts.semantic, node),
         once: None,
     }
 }

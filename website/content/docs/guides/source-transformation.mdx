@@ -83,10 +83,18 @@ const badge = cva({
 badge({ tone: 'quiet' })
 ```
 
-For a runtime selection, Bamboo creates a lookup for each dynamic axis and checks the conditions of each compound. The
-number of entries grows with the declared values and compound tests. Even overlapping properties need no table of
-combinations. The compiler imports `cvaMap` or `cvaJoin` from `virtual:bamboo/compiled`, so the tables and their readers
-come from the same release.
+With one dynamic choice, a comparison or a ternary between literals can select a finished class string directly. Bamboo
+evaluates the original test once. The same optimization applies to a slot or a whole slot record.
+
+```tsx
+badge({ tone: active ? 'loud' : 'quiet' }) // only these two tones can reach this call
+badge({ tone }) // any declared tone can reach this call
+```
+
+For an open selection with a base and one axis, `cvaPick` prepares the class strings once per module. With several
+dynamic axes, Bamboo narrows each axis independently and removes impossible compounds. The compiler uses `cvaMap` and
+`cvaJoin` for general lookups. The number of entries grows with the choices and compound tests, without a table of
+combinations. These helpers come from `virtual:bamboo/compiled`.
 
 `undefined` selects the default. `null` and unknown values skip that axis. A compound can match only declared values.
 
@@ -105,7 +113,7 @@ The declaration is erased, so a reference that is not a compiled call has nothin
 ```tsx
 export const badge = cva({ ... })
 
-badge({ tone }) // compiles — a call, rewritten to a cvaMap lookup
+badge({ tone }) // compiles — a call, rewritten to a lookup
 export const alias = badge //   runtime-binding — the value itself is read
 badge.raw({ tone: 'loud' }) //  runtime-binding — returns a style object, not a class
 ```

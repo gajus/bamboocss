@@ -11,6 +11,7 @@ interface RecipeLookupOptions {
   config: StyleSetRecipeConfig
   selection: Dict
   axes: readonly string[]
+  allowed?: ReadonlyMap<string, ReadonlySet<string>>
   styleCompiler: StaticStyleSetCompiler
 }
 
@@ -20,7 +21,7 @@ interface RecipeLookupOptions {
  * checks its own conditions by walking a chain of nodes with a shared miss.
  * Neither the stylesheet nor the lookup enumerates combinations of selections.
  */
-export function createRecipeLookups({ config, selection, axes, styleCompiler }: RecipeLookupOptions) {
+export function createRecipeLookups({ config, selection, axes, allowed, styleCompiler }: RecipeLookupOptions) {
   const selected = { ...config.defaultVariants, ...compact(selection) }
   const positions = new Map(axes.map((key, i) => [key, i]))
   const variants = Object.entries(config.variants ?? {})
@@ -50,7 +51,9 @@ export function createRecipeLookups({ config, selection, axes, styleCompiler }: 
       const leaves = ['']
       const edges: (string | number)[] = []
       let absent = -1
+      const possible = allowed?.get(key)
       for (const [option, fragment] of Object.entries(values)) {
+        if (possible && !possible.has(option)) continue
         const name = nameOf(index + 1, fragment)
         if (!name) continue
         const ref = ~leaves.length
@@ -67,9 +70,11 @@ export function createRecipeLookups({ config, selection, axes, styleCompiler }: 
         if (key === 'css') continue
         const values = config.variants?.[key]
         if (!values) return
+        const possible = allowed?.get(key)
         const options = (Array.isArray(expected) ? expected : [expected])
           .filter((value) => value != null && Object.hasOwn(values, String(value)))
           .map(String)
+          .filter((option) => !possible || possible.has(option))
         if (!options.length) return
         const matches = selected[key] != null && options.includes(String(selected[key]))
         const axis = positions.get(key)

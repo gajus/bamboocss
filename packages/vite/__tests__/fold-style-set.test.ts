@@ -283,7 +283,7 @@ describe('static style-set folding', () => {
         [fixture.componentClass(0, { display: 'flex' }), fixture.componentClass(1, { opacity: 0.8 })].join(' '),
       ),
     )
-    expect(result.code).toContain('cvaJoin([tone]')
+    expect(result.code).toContain('__bambooLookup0(tone)')
     expect(result.code).not.toMatch(/sva_[a-z0-9]+__/)
     expect(result.folded.some((entry) => withoutMergeCodes(entry.classNames).includes('d_flex'))).toBe(true)
   })

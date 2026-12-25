@@ -24,6 +24,7 @@ import {
   type HelperInsert,
   lowerRecipeCall,
   RECIPE_JOIN_HELPER,
+  RECIPE_PICK_HELPER,
   RECIPE_MAP_HELPER,
   SPLIT_PROPS_HELPER,
   type RecipeConfig,
@@ -1044,13 +1045,18 @@ export const foldSource = (options: FoldOptions): FoldResult => {
     const foreign = entry && entry !== AMBIGUOUS ? entry.dependencies : undefined
 
     if (lowered.kind === 'dynamic-style') {
-      const helper = ensureRecipeHelperImport(RECIPE_MAP_HELPER, analysis, call.shadowedHelpers)
-      if (helper) {
-        const compiled = lowered.map
-        const selected = compiled.segmented
-          ? (ensureRecipeHelperImport(RECIPE_JOIN_HELPER, analysis, call.shadowedHelpers) ?? helper)
-          : helper
+      const compiled = lowered.map
+      const picker = compiled.pick && ensureRecipeHelperImport(RECIPE_PICK_HELPER, analysis, call.shadowedHelpers)
+      const selected = !compiled.usesHelper
+        ? { name: '' }
+        : (picker ??
+          (compiled.segmented
+            ? ensureRecipeHelperImport(RECIPE_JOIN_HELPER, analysis, call.shadowedHelpers)
+            : undefined) ??
+          ensureRecipeHelperImport(RECIPE_MAP_HELPER, analysis, call.shadowedHelpers))
+      if (selected) {
         const tables: string[] = []
+        const source = (picker ? compiled.pick! : compiled.source)(selected.name, tableRef(tables))
         return {
           call,
           name,
@@ -1058,7 +1064,9 @@ export const foldSource = (options: FoldOptions): FoldResult => {
           end: replaceEnd,
           className: compiled.staticClasses,
           classNames: compiled.classNames,
-          replacement: compiled.source(selected.name, tableRef(tables)),
+          // A ternary or a lazy selector starts with '('. Keep it separate
+          // from the preceding statement in semicolon-free sources.
+          replacement: call.statementStart && source.startsWith('(') ? `void 0, ${source}` : source,
           insert: compiled.usesHelper ? selected.insert : undefined,
           tables,
           outputKind: compiled.outputKind === 'slots' ? 'slots' : undefined,

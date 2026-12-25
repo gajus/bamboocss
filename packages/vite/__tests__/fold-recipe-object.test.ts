@@ -40,12 +40,14 @@ const compileAndRun = (source: string, exports: string[]) => {
   const { js } = generateCx(fixture.ctx as never)
   const helpers = new Function(js.replace(/export\s*\{[^}]*\}/, 'return { cx }'))()
   const code = result.code.replace(/^import .*$/gm, '').replaceAll('export const ', 'const ')
-  const module = new Function('cx', 'cvaMap', 'cvaJoin', 'splitProps', `${code}\nreturn { ${exports.join(', ')} }`)(
-    helpers.cx,
-    compiledRuntime.cvaMap,
-    compiledRuntime.cvaJoin,
-    compiledRuntime.splitProps,
-  )
+  const module = new Function(
+    'cx',
+    'cvaMap',
+    'cvaJoin',
+    'cvaPick',
+    'splitProps',
+    `${code}\nreturn { ${exports.join(', ')} }`,
+  )(helpers.cx, compiledRuntime.cvaMap, compiledRuntime.cvaJoin, compiledRuntime.cvaPick, compiledRuntime.splitProps)
   return { result, code, module: module as Record<string, any> }
 }
 

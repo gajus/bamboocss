@@ -9,8 +9,58 @@
 
 use oxc_ast::ast::{BinaryOperator, ChainElement, Expression, UnaryOperator};
 use oxc_semantic::Scoping;
+use oxc_span::GetSpan;
 
 use super::{model::FoldCondition, unwrap};
+
+/// A recipe axis may only take the values in its expression. Never infer this
+/// from a type or a partial evaluation. Keep the original test for a direct
+/// branch only when both arms are inert literals, including global undefined.
+pub(super) fn variant_choice(
+    expression: &Expression<'_>,
+    source: &str,
+    scoping: &Scoping,
+) -> Option<super::model::FoldVariantChoice> {
+    use super::model::FoldVariantChoice;
+    fn collect(expr: &Expression<'_>, scoping: &Scoping, values: &mut Vec<String>) -> Option<()> {
+        if let Expression::ConditionalExpression(branch) = unwrap(expr) {
+            collect(&branch.consequent, scoping, values)?;
+            collect(&branch.alternate, scoping, values)?;
+        } else {
+            values.push(literal(expr, scoping)?.0);
+        }
+        Some(())
+    }
+    let boolean = match unwrap(expression) {
+        Expression::ConditionalExpression(branch) => {
+            let mut values = Vec::new();
+            collect(expression, scoping, &mut values)?;
+            return Some(FoldVariantChoice {
+                test: (values.len() == 2)
+                    .then(|| branch.test.span().source_text(source).to_owned()),
+                values,
+            });
+        }
+        Expression::UnaryExpression(unary) => unary.operator == UnaryOperator::LogicalNot,
+        Expression::BinaryExpression(binary) => {
+            binary.operator.is_equality()
+                || matches!(
+                    binary.operator,
+                    BinaryOperator::LessThan
+                        | BinaryOperator::LessEqualThan
+                        | BinaryOperator::GreaterThan
+                        | BinaryOperator::GreaterEqualThan
+                        | BinaryOperator::In
+                        | BinaryOperator::Instanceof
+                )
+        }
+        _ => false,
+    };
+    boolean.then(|| FoldVariantChoice {
+        values: vec!["true".into(), "false".into()],
+        test: Some(expression.span().source_text(source).to_owned()),
+    })
+}
 
 /// What `test` asks, as the decision reasons with it. See `FoldCondition`.
 pub(super) fn condition(test: &Expression<'_>, scoping: &Scoping) -> FoldCondition {

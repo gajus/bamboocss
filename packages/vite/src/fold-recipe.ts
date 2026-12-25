@@ -1,4 +1,4 @@
-import type { FoldAnalysis, FoldCall, FoldSelection } from '@bamboocss/native-extractor'
+import type { FoldAnalysis, FoldCall, FoldSelection, FoldVariantChoice } from '@bamboocss/native-extractor'
 import { inferSlots } from '@bamboocss/shared'
 import { COMPILED_RUNTIME_ID } from './compiled-runtime'
 import { type ClassLookup, createRecipeLookups, type SlotsLookup } from './recipe-table'
@@ -80,6 +80,7 @@ export const collectRecipeConfigs = (analysis: Pick<FoldAnalysis, 'calls'>): Map
 
 /** Pick a complete precompiled StyleSet for one or more runtime recipe axes. */
 export const RECIPE_MAP_HELPER = 'cvaMap'
+export const RECIPE_PICK_HELPER = 'cvaPick'
 
 /**
  * What a lookup compiled in segments calls: the string `cvaMap` would join, the same one again for a
@@ -114,7 +115,12 @@ export interface HelperInsert {
  * module's last one, which a module calling a recipe has: the recipe's, or the `cva` that made it.
  */
 export const ensureRecipeHelperImport = (
-  helper: typeof RECIPE_MAP_HELPER | typeof RECIPE_JOIN_HELPER | typeof CX_JOIN_HELPER | typeof SPLIT_PROPS_HELPER,
+  helper:
+    | typeof RECIPE_PICK_HELPER
+    | typeof RECIPE_MAP_HELPER
+    | typeof RECIPE_JOIN_HELPER
+    | typeof CX_JOIN_HELPER
+    | typeof SPLIT_PROPS_HELPER,
   analysis: Pick<FoldAnalysis, 'imports' | 'moduleScopeNames'>,
   /** Helper names a nested scope around the call site rebinds. */
   shadowedHere: readonly string[],
@@ -158,6 +164,8 @@ export interface CompiledStyleMap {
    * `[root, nodes, leaves]`.
    */
   source(helper: string, tableRef: (table: string) => string): string
+  /** Optional module-level selector for a base and one independent axis. */
+  pick?: CompiledStyleMap['source']
   classNames: string[]
   staticClasses: string
   outputKind: 'class' | 'slots'
@@ -207,6 +215,7 @@ export const lowerRecipeCall = (
   const selection: Dict = {}
   /** Variant → the source expression selecting it, for axes that stay runtime decisions. */
   const dynamicAxes = new Map<string, string>()
+  const choices = new Map<string, FoldVariantChoice>()
   /**
    * Variants whose expression could run something, in the order the source evaluates them.
    *
@@ -243,6 +252,9 @@ export const lowerRecipeCall = (
 
       for (const property of written.properties) {
         const { key } = property
+        // As with dynamicAxes, only the final write to a key describes its value.
+        if (property.choice) choices.set(key, property.choice)
+        else choices.delete(key)
 
         // `{ size: { base: 'sm', md: 'lg' } }`. Taken for a runtime value, an object reached the
         // decision table as `[object Object]`, matched no variant, and rendered the call without
@@ -334,14 +346,58 @@ export const lowerRecipeCall = (
   const axes = Object.keys(config.variants ?? {}).filter((key) => dynamicAxes.has(key))
   const expressions = axes.map((axis) => dynamicAxes.get(axis)!)
   const wholeSlots = Array.isArray(config.slots) && slot === undefined
-  const lookups = createRecipeLookups({
-    config: config as StyleSetRecipeConfig,
-    selection,
-    axes,
-    styleCompiler,
-  })
   const emitted = new Set<string>()
-  const lookup: ClassLookup | SlotsLookup = wholeSlots ? lookups.slots(emitted) : lookups.classes(slot, emitted)
+  const resolve = (selection: Dict, axes: string[], allowed?: Map<string, Set<string>>): ClassLookup | SlotsLookup => {
+    const lookups = createRecipeLookups({
+      config: config as StyleSetRecipeConfig,
+      selection,
+      axes,
+      allowed,
+      styleCompiler,
+    })
+    return wholeSlots ? lookups.slots(emitted) : lookups.classes(slot, emitted)
+  }
+
+  // Literal spellings distinguish null (no variant), undefined (default), and
+  // the strings "null" and "undefined". Numbers already use JS property spelling.
+  const variant = (text: string): string | null | undefined =>
+    text === 'undefined' ? undefined : text === 'null' ? null : text.startsWith('"') ? JSON.parse(text) : text
+
+  const single = axes.length === 1 ? choices.get(axes[0]!) : undefined
+  if (single?.test !== undefined) {
+    // Exactly one runtime test, with no work in either arm. Keep the test
+    // even for equal results: its evaluation can have side effects.
+    const arm = (text: string) => JSON.stringify(resolve({ ...selection, [axes[0]!]: variant(text) }, []))
+    const yes = arm(single.values[0]!)
+    const no = arm(single.values[1]!)
+    return {
+      kind: 'dynamic-style',
+      map: {
+        source: () => `((${single.test}) ? ${yes} : ${no})`,
+        classNames: [...emitted],
+        staticClasses: '',
+        outputKind: wholeSlots ? 'slots' : 'class',
+        usesHelper: false,
+        segmented: false,
+      },
+    }
+  }
+
+  // Keep the axes independent. Even a partially closed selection can rule
+  // out variant fragments and compounds without multiplying combinations.
+  const allowed = new Map<string, Set<string>>()
+  for (const axis of axes) {
+    const choice = choices.get(axis)
+    if (!choice) continue
+    const possible = new Set<string>()
+    for (const text of choice.values) {
+      const value = variant(text)
+      const selected = value === undefined ? config.defaultVariants?.[axis] : value
+      if (selected != null) possible.add(String(selected))
+    }
+    allowed.set(axis, possible)
+  }
+  const lookup = resolve(selection, axes, allowed)
   const classNames = [...emitted]
   if (axes.length === 0) {
     if (typeof lookup === 'string') return { kind: 'class', className: lookup }
@@ -351,7 +407,27 @@ export const lowerRecipeCall = (
     typeof lookup === 'string' || (wholeSlots && Object.values(lookup).every((value) => typeof value === 'string'))
   const usesHelper = !constant || effectful.length > 0
   const table = JSON.stringify(typeof lookup === 'string' ? [~0, [], [lookup]] : lookup)
+  let pick: CompiledStyleMap['pick']
+  if (
+    axes.length === 1 &&
+    Array.isArray(lookup) &&
+    lookup.length === 2 &&
+    typeof lookup[0] === 'string' &&
+    Array.isArray(lookup[1])
+  ) {
+    // A single node after a static prefix. The miss is the prefix alone.
+    // Keep the normal lowering available when the helper name is shadowed.
+    const [base, [, nodes, leaves]] = lookup
+    if (nodes.length === 1) {
+      const [, , absent, edges] = nodes[0]!
+      const options = edges.map((edge, i) => (i % 2 === 0 ? edge : leaves[~Number(edge)]!))
+      const fallback = absent === -1 ? -1 : edges.indexOf(absent) - 1
+      const args = JSON.stringify([base, fallback, ...options]).slice(1, -1)
+      pick = (helper, ref) => `${ref(`/*#__PURE__*/${helper}(${args})`)}(${expressions[0]})`
+    }
+  }
   const compiled: CompiledStyleMap = {
+    pick,
     source: (helper, tableRef) =>
       usesHelper ? `${helper}([${expressions.join(', ')}], ${tableRef(table)})` : JSON.stringify(lookup),
     classNames,

@@ -22,6 +22,13 @@ import { compiledRuntime, createFoldFixture } from './fixture'
  * classes, which is what the call was before.
  */
 const SOURCE = `import { css, cva, cx, sva } from 'styled-system/css'
+const label = cva({
+  base: { display: 'inline-flex' },
+  variants: { tone: { quiet: { color: 'gray.500' }, loud: { color: 'red.500' }, muted: { color: 'gray.300' } } },
+  defaultVariants: { tone: 'quiet' },
+})
+export const open = tone => label({ tone })
+export const closed = active => label({ tone: active ? 'loud' : 'quiet' })
 const badge = cva({
   base: { display: 'inline-flex' },
   variants: {
@@ -82,15 +89,21 @@ const compiled = new Function(
   'cx',
   'cvaMap',
   'cvaJoin',
+  'cvaPick',
   'cxJoin',
   `${code.replace(/^import .*$/gm, '').replaceAll('export const ', 'const ')}
 const joined = (active, kind, wide, spaced, dim) => cx(base, !active && inactive, kind === 'secondary' && secondary, kind === 'ghost' && ghost, wide && full, spaced && roomy, dim && faint)
 const joinedForwarded = (active, kind, wide, spaced, dim, className) => cx(base, !active && inactive, kind === 'secondary' && secondary, kind === 'ghost' && ghost, wide && full, spaced && roomy, dim && faint, className)
-return { className, root, slots, segmented, composed, variant, forwarded, joined, joinedForwarded }`,
-)(helpers.cx, compiledRuntime.cvaMap, compiledRuntime.cvaJoin, compiledRuntime.cxJoin) as Record<
-  'className' | 'root',
-  (tone: unknown, size: unknown) => string
-> & {
+return { open, closed, className, root, slots, segmented, composed, variant, forwarded, joined, joinedForwarded }`,
+)(
+  helpers.cx,
+  compiledRuntime.cvaMap,
+  compiledRuntime.cvaJoin,
+  compiledRuntime.cvaPick,
+  compiledRuntime.cxJoin,
+) as Record<'className' | 'root', (tone: unknown, size: unknown) => string> & {
+  open: (tone: unknown) => string
+  closed: (active: boolean) => string
   segmented: (tone: unknown, size: unknown, shape: unknown) => string
   composed: (tone: unknown, size: unknown, shape: unknown, className: string) => string
   slots: (tone: unknown, size: unknown) => Record<string, string>
@@ -99,6 +112,7 @@ return { className, root, slots, segmented, composed, variant, forwarded, joined
   joined: Variant
   joinedForwarded: Forwarded
 }
+if (!code.includes('cvaPick(')) throw new Error('the label no longer uses a one-axis selector')
 if (!code.includes('cxJoin(')) throw new Error('the variant button is no longer compiled in segments')
 
 const TONES = ['quiet', 'loud', 'muted', undefined, null, 'unknown']
@@ -134,6 +148,22 @@ describe(`compiled recipe lookup x${CALLS}`, () => {
     'control: a nested object lookup',
     () => {
       for (let i = 0; i < CALLS; i++) sink += lookup(tones[i], sizes[i]).length
+    },
+    options,
+  )
+
+  bench(
+    'label({ tone }), one open axis',
+    () => {
+      for (let i = 0; i < CALLS; i++) sink += compiled.open(tones[i]).length
+    },
+    options,
+  )
+
+  bench(
+    'label({ tone: active ? loud : quiet }), two literal choices',
+    () => {
+      for (let i = 0; i < CALLS; i++) sink += compiled.closed(actives[i]!).length
     },
     options,
   )

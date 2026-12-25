@@ -543,7 +543,7 @@ describe('compiler', () => {
       expect(result).toMatchObject({
         meta: {
           'bamboocss:transform': {
-            version: 12,
+            version: 13,
             moduleId: id,
             file: id,
             classNames: [expect.stringMatching(/^_[\w-]{6}:c_red\.300$/)],

@@ -53,6 +53,20 @@ describe('splitting the sheet per chunk', () => {
     expect(withoutMoved(input, session, result.moved)).toBe(result.css)
   })
 
+  test('same-axis alternatives split only on their own element', () => {
+    const a = 'app-_r-1-00000000001'
+    const b = 'app-_r-1-00000000002'
+    const other = 'app-_r-2-00000000003'
+    const split = (right: string, selector = '') => {
+      const input = `@layer recipes{.${a}${selector}{color:red}.${right}${selector}{color:blue}}:root{--made-with-bamboo:🌱}`
+      const plan = planOf([[right, 'route.js']], { together: [a + ' ' + right] })
+      return splitStaticCss(input, sessionHolding([a, right]), plan)
+    }
+    expect(movedClasses(split(b))).toEqual(new Set([b]))
+    expect(movedClasses(split(other))).toEqual(new Set())
+    expect(movedClasses(split(b, ' span'))).toEqual(new Set())
+  })
+
   test('a variant cannot move past a competing base that stays in the entry', () => {
     const input = '@layer recipes{.baseRule{color:red}.variantRule{color:blue}}:root{--made-with-bamboo:🌱}'
     const plan = planOf([['variantRule', 'a.js']], { together: ['baseRule variantRule'] })

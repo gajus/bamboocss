@@ -106,7 +106,7 @@ describe('inline recipe declarations are compile-time only', () => {
 
   test('compiles a runtime axis to the finite decision helper', () => {
     const result = createFoldFixture().fold(inline(`export const cls = (tone) => badge({ tone })`))
-    expect(result.code).toContain('cvaJoin([tone]')
+    expect(result.code).toContain('__bambooLookup0(tone)')
     expect(result.code).not.toContain('badge({ tone })')
     expect(result.code).not.toContain('cva({')
   })

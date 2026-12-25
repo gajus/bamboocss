@@ -199,6 +199,14 @@ pub struct FoldSelection {
     pub unenumerable: bool,
 }
 
+/// The possible results of a closed expression, in JavaScript literal spelling.
+/// When test is present the two values are its true and false branches, in order.
+#[napi(object)]
+pub struct FoldVariantChoice {
+    pub values: Vec<String>,
+    pub test: Option<String>,
+}
+
 #[napi(object)]
 pub struct FoldSelectionProperty {
     pub key: String,
@@ -206,6 +214,7 @@ pub struct FoldSelectionProperty {
     pub shorthand: bool,
     /// The value is a literal: its value, as JSON.
     pub literal: Option<serde_json::Value>,
+    pub choice: Option<FoldVariantChoice>,
     /// Source text of the value expression, to re-emit as a runtime selector.
     pub text: String,
     /// The value cannot run anything when evaluated.

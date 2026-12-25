@@ -3697,6 +3697,7 @@ impl<'a> Inliner<'_, 'a, '_> {
                 // `cva` leaves out what is `undefined`, which selects the default.
                 Choice::Lit(Lit::Undefined) => continue,
                 Choice::Lit(value) => FoldSelectionProperty {
+                    choice: None,
                     key: key.clone(),
                     shorthand: false,
                     literal: Some(value.json()),
@@ -3724,6 +3725,16 @@ impl<'a> Inliner<'_, 'a, '_> {
                     classed[index] = false;
                     let site = &sites[index];
                     FoldSelectionProperty {
+                        choice: match read {
+                            Read::Site(_) => site.expression.and_then(|expr| {
+                                super::condition::variant_choice(
+                                    expr,
+                                    source,
+                                    self.facts.semantic.scoping(),
+                                )
+                            }),
+                            Read::Defaulted(..) => None,
+                        },
                         key: key.clone(),
                         shorthand: false,
                         literal: None,

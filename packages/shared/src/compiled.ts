@@ -1,6 +1,6 @@
 /**
  * The runtime compiled code calls: what the Vite compiler writes in place of a recipe call
- * (`cvaMap`, or `cvaJoin` for one compiled in segments), of a `cx()` compiled in segments (`cxJoin`)
+ * (`cvaPick`, `cvaMap` or `cvaJoin`), of a `cx()` compiled in segments (`cxJoin`)
  * and of a `recipe.splitVariantProps` (`splitProps`).
  *
  * Bundled on its own as `dist/compiled.mjs`, which `scripts/postbuild.ts` copies into the Vite
@@ -16,3 +16,15 @@
 export { cvaJoin, cvaMap } from './cva-map'
 export { cxJoin } from './cx-join'
 export { splitProps } from './split-props'
+
+/**
+ * Build a one-axis selector once per module. Store the base once in source,
+ * join each option once, and return an existing string on every render.
+ * A missing value selects the default. Null and unknown values keep only the base.
+ */
+export function cvaPick(base: string, fallback: number, ...options: string[]) {
+  const classes: Record<string, string> = Object.create(null)
+  for (let i = 0; i < options.length; i += 2) classes[options[i]!] = base + ' ' + options[i + 1]!
+  const absent = fallback < 0 ? base : classes[options[fallback]!]!
+  return (value: unknown) => (value === undefined ? absent : value === null ? base : (classes[String(value)] ?? base))
+}

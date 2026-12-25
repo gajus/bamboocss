@@ -1,5 +1,25 @@
 # @bamboocss/generator
 
+## 2.0.2
+
+### Patch Changes
+
+- 8c4e975: Make recipe output smaller and quicker to use.
+  - Recipe class names end in 6 characters rather than 11. The build fails if two recipe styles ever get the same name.
+  - A production build's `cx()` no longer looks for recipe classes at runtime. TypeScript, the compiler and the dev
+    server still reject them.
+  - Selector lists such as `& > :is(td, th)` in a recipe are written out as one selector each, as they are in `css()`,
+    so a browser can find the rules by the element they style.
+
+- Updated dependencies [8c4e975]
+- Updated dependencies [8c4e975]
+  - @bamboocss/types@2.0.2
+  - @bamboocss/core@2.0.2
+  - @bamboocss/logger@2.0.2
+  - @bamboocss/token-dictionary@2.0.2
+  - @bamboocss/is-valid-prop@2.0.2
+  - @bamboocss/shared@2.0.2
+
 ## 2.0.1
 
 ### Patch Changes

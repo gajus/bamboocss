@@ -1,5 +1,12 @@
 # @bamboocss/plugin-svelte
 
+## 2.0.2
+
+### Patch Changes
+
+- Updated dependencies [8c4e975]
+  - @bamboocss/types@2.0.2
+
 ## 2.0.1
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@bamboocss/plugin-svelte",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Bamboo CSS plugin for Svelte single file component support",
   "homepage": "https://bamboocss.com",
   "license": "MIT",

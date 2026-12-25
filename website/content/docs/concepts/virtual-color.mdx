@@ -20,6 +20,11 @@ const className = css({
 This translates to a `blue.100` background color, and `blue.200` on hover. Virtual colors make components easy to
 customize.
 
+Setting a palette defines a CSS variable for each of its colors. The build leaves out those nothing in your project
+reads, so the example above ships `100` and `200` alone. A project whose own scripts or stylesheets outside
+[`include`](/docs/references/config#include) read them can name them in
+[`prune.keepTokens`](/docs/references/config#prunekeeptokens), as `colors.colorPalette.*`.
+
 ## Using with recipes
 
 Expose the palettes your component supports as variants. Each tone sets `colorPalette` once, and the base styles use it

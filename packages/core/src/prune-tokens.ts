@@ -1,5 +1,5 @@
 import { cssVarRefs } from '@bamboocss/shared'
-import type { Container } from 'postcss'
+import type { ChildNode, Container, Declaration } from 'postcss'
 
 interface PruneOptions {
   /**
@@ -21,6 +21,13 @@ interface PruneOptions {
    * dropping them changes rendering even though nothing appears to reference them.
    */
   tokenVars: Set<string>
+  /**
+   * The virtual properties a `colorPalette` writes, `--colors-color-palette-*`: one for each
+   * shade any palette of the theme has, in every rule that sets a palette. One nothing reads is
+   * removed from wherever it is written, and no longer keeps the token it points at. Read ones
+   * stay in every rule, since any of those can be the palette the reader inherits.
+   */
+  paletteVars?: Set<string>
   /**
    * Custom properties to keep regardless of what the css references, covering what this
    * pass cannot see: `token()` and `token.value()` calls, hand-written `var()` in source
@@ -55,7 +62,7 @@ interface PruneOptions {
  * plugin emits — carries no utilities to reference anything, so every token would look unused.
  */
 export function pruneTokenVars(options: PruneOptions) {
-  const { scan, target, tokenVars, keep, registeredProperties, propertyTarget } = options
+  const { scan, target, tokenVars, paletteVars, keep, registeredProperties, propertyTarget } = options
   // Registrations are pruned by the same walk, so a theme declaring no tokens at all still
   // gets them considered rather than falling out here.
   //
@@ -64,7 +71,7 @@ export function pruneTokenVars(options: PruneOptions) {
   // "every custom property is unreachable" and would strand a keyframe behind a declaration
   // that ships.
   if (!tokenVars.size && !registeredProperties?.size) {
-    return { reachable: undefined, removed: 0, removedProperties: 0, kept: 0 }
+    return { reachable: undefined, removed: 0, removedPalette: 0, removedProperties: 0, kept: 0 }
   }
 
   // References found in a normal declaration reach their token directly. References found
@@ -87,17 +94,21 @@ export function pruneTokenVars(options: PruneOptions) {
    * guaranteed-invalid value, so a colour falls back to *inherited* rather than to nothing.
    * Silently wrong, which is worse than visibly missing.
    *
-   * A `colorPalette` rule is the other shape that reaches here — its properties are virtual
-   * and so absent from `tokenVars` — but it was already safe, because the palette's targets
-   * are pinned by `getAlwaysKeptTokenVars`. Rooting it here is the same guarantee arrived at
-   * without depending on that.
+   * What a `colorPalette` writes is absent from `tokenVars` too, but it is ours: `paletteVars`
+   * names it, and it is removed where nothing reads it rather than rooted here.
    */
   const surviving = new Set<string>()
+  /** The rules writing a palette's properties, in the order they are written. */
+  const paletteRules = new Set<Container>()
 
   for (const container of scan) {
     container.walkDecls((decl) => {
       const isCustomProperty = decl.prop.startsWith('--')
-      if (isCustomProperty && !tokenVars.has(decl.prop)) surviving.add(decl.prop)
+      if (isCustomProperty && !tokenVars.has(decl.prop)) {
+        // In a keyframe it is animated rather than defined, so it ships, as a token there does.
+        if (paletteVars?.has(decl.prop) && !isInsideKeyframes(decl)) paletteRules.add(decl.parent as Container)
+        else surviving.add(decl.prop)
+      }
 
       for (const name of cssVarRefs(decl.value)) {
         if (!isCustomProperty) {
@@ -130,11 +141,35 @@ export function pruneTokenVars(options: PruneOptions) {
   keep?.forEach(visit)
   surviving.forEach(visit)
 
-  while (queue.length) {
-    byDeclaration.get(queue.pop()!)?.forEach(visit)
+  const follow = () => {
+    while (queue.length) {
+      byDeclaration.get(queue.pop()!)?.forEach(visit)
+    }
+  }
+  follow()
+
+  // A rule whose palette nothing reads keeps its first property, as the class compiled code names
+  // for it has to have a rule: the Vite plugin fails a build over one that does not.
+  const isUnreadPalette = (node: ChildNode) =>
+    node.type === 'decl' && Boolean(paletteVars?.has(node.prop)) && !reachable.has(node.prop)
+  for (const rule of paletteRules) {
+    const first = rule.nodes?.find((node) => node.type === 'decl')
+    if (!first || !rule.nodes!.every((node) => node.type === 'comment' || isUnreadPalette(node))) continue
+    visit((first as Declaration).prop)
+    follow()
   }
 
   let removed = 0
+  let removedPalette = 0
+
+  for (const rule of paletteRules) {
+    for (const node of [...rule.nodes!]) {
+      if (!isUnreadPalette(node)) continue
+      node.remove()
+      removedPalette++
+    }
+  }
+
   let removedProperties = 0
 
   target.walkDecls((decl) => {
@@ -178,7 +213,13 @@ export function pruneTokenVars(options: PruneOptions) {
   // answer, because the roots that live outside the css (`keep`, `surviving`) are not
   // visible in it. That disagreement is what shipped `--animations-x: slide-in 400ms` with
   // its `@keyframes` deleted.
-  return { reachable: reachable as Set<string> | undefined, removed, removedProperties, kept: reachable.size }
+  return {
+    reachable: reachable as Set<string> | undefined,
+    removed,
+    removedPalette,
+    removedProperties,
+    kept: reachable.size,
+  }
 }
 
 function isInsideKeyframes(node: { parent?: unknown } | undefined): boolean {

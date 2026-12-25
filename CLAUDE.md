@@ -200,8 +200,17 @@ without keeping anything (`keepsEverything`), and the token scans skip `outdir`,
 variable. A production app's 647 token declarations are 424.
 
 **Multi-environment builds can read styles ahead of time.** `readProjectStyles` batches the project scripts when
-splitting sheets before all renderers have compiled. `takePrepared` reuses each analysis only for the same source and
-overlay revision. A watch rebuild must read imports again even if the importer did not change.
+splitting sheets before all renderers have compiled. `takePrepared` reuses each analysis, in every environment, only for
+the same source and overlay revision, and drops them all if a file one of them read was written between two
+environments. A watch rebuild must read imports again even if the importer did not change.
+
+**A dev server that `configureServer` never reached extracts nothing until its stylesheet is asked for** (`prebuild` in
+`packages/vite/src/css.ts`). React Router starts one inside every build to read route exports, with that hook removed
+from each plugin. A test driving a dev server's hooks by hand has to call `configureServer` first, as Vite does.
+
+**A palette's unread variables are pruned from the rules writing them** (`paletteVars` in
+`packages/core/src/prune-tokens.ts`), where a token goes only from the token layer. A rule none of whose variables are
+read keeps the first, since a build fails over a compiled class with no rule.
 
 **A local style object can be read one property at a time.** For `const styles = { card: css(…), row: stack(…) }`, the
 native fold follows `styles.card` and `styles['row']` like separate bindings in a production build, naming a numeric key

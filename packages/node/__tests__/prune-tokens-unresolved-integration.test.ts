@@ -18,11 +18,15 @@ import { pruneTokensForBuild } from '../src/token-references'
  */
 const FILE = 'app/src/app.tsx'
 
-const buildCss = (source: string, prune: PruneOptions = { tokens: true, unresolvedPath: 'error' }) => {
+const buildCss = (
+  source: string,
+  prune: PruneOptions = { tokens: true, unresolvedPath: 'error' },
+  properties: Record<string, string[]> = { color: ['red.300'] },
+) => {
   const ctx = createFixtureContext({
     prune,
     // Stands in for what extraction would contribute, so the sheet has a utility layer.
-    staticCss: { css: [{ properties: { color: ['red.300'] } }] },
+    staticCss: { css: [{ properties }] },
     // A custom property exported for something outside the stylesheet to read. Nothing in the
     // css references `--brand`, so the colour behind it looks unreachable — this is the shape
     // that stranded one, and the only way the dangling check below can fail at all. Without
@@ -389,5 +393,30 @@ describe('prune.keepTokens', () => {
     expect(warn).not.toHaveBeenCalledWith('prune:tokens', expect.stringContaining('match no token'))
 
     warn.mockRestore()
+  })
+})
+
+/** What a `colorPalette` writes is read from outside the stylesheet the ways a token is. */
+describe('a palette read from outside the stylesheet', () => {
+  const palette = (source: string, keepTokens?: string[]) =>
+    buildCss(source, { tokens: true, ...(keepTokens && { keepTokens }) }, { colorPalette: ['blue'] })
+  const kept = (css: string) => ['400', '500'].filter((shade) => declares(css, `--colors-color-palette-${shade}`))
+
+  test('ships nothing for a shade nobody reads', () => {
+    expect(kept(palette(`export const nothing = 1`))).toEqual([])
+  })
+
+  test('keeps the shade a `token()` call or a `var()` in source names, and the colour behind it', () => {
+    const called = palette(`${imports}export const shade = token('colors.colorPalette.500')`)
+    expect(kept(called)).toEqual(['500'])
+    expect(declares(called, '--colors-blue-500')).toBe(true)
+
+    expect(kept(palette(`export const style = { color: 'var(--colors-color-palette-400)' }`))).toEqual(['400'])
+  })
+
+  test('keeps what `keepTokens` names', () => {
+    const css = palette(`export const nothing = 1`, ['colors.colorPalette.*'])
+    expect(kept(css)).toEqual(['400', '500'])
+    expect(declares(css, '--colors-blue-400')).toBe(true)
   })
 })

@@ -476,6 +476,7 @@ describe('pruneTokensForBuild reads each file once', () => {
     ctx.pruneTokens = (() => ({
       reachable: undefined,
       removed: 0,
+      removedPalette: 0,
       removedProperties: 0,
       kept: 0,
     })) as BambooContext['pruneTokens']
@@ -673,6 +674,7 @@ describe('strict fails only on an unresolved token reference', () => {
     ctx.pruneTokens = (() => ({
       reachable: undefined,
       removed: 0,
+      removedPalette: 0,
       removedProperties: 0,
       kept: 0,
     })) as BambooContext['pruneTokens']

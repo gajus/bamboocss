@@ -12,7 +12,7 @@ import {
   type UnresolvedTokenRef,
 } from '@bamboocss/core'
 import { logger } from '@bamboocss/logger'
-import { cssVarRefs, groupBy, isObject, truncateList, BambooError } from '@bamboocss/shared'
+import { cssVar, cssVarRefs, groupBy, isObject, truncateList, BambooError } from '@bamboocss/shared'
 import type { ArtifactId, CssArtifactType, LoadConfigResult, SpecFile, SpecType, SpecTypeMap } from '@bamboocss/types'
 import { match } from 'ts-pattern'
 import { generateArtifacts } from './artifacts'
@@ -124,6 +124,7 @@ export class Generator extends Context {
       // alone. `pruneTokenVars` already handles this — it is the shape a theme declaring
       // no tokens at all arrives in.
       tokenVars: pruneVars ? this.getTokenVarNames() : new Set<string>(),
+      paletteVars: pruneVars ? this.getPaletteVarNames() : undefined,
       keep: new Set([
         ...this.getAlwaysKeptTokenVars(tokensReachableFromJs),
         ...this.getThemeTokenVars(),
@@ -137,7 +138,8 @@ export class Generator extends Context {
 
     logger.debug(
       'prune:tokens',
-      `Removed ${result.removed} unused token css variable(s) and ${result.removedProperties} unused @property rule(s)`,
+      `Removed ${result.removed} unused token css variable(s), ${result.removedPalette} unread palette declaration(s) ` +
+        `and ${result.removedProperties} unused @property rule(s)`,
     )
 
     return result
@@ -285,6 +287,17 @@ export class Generator extends Context {
     return names
   }
 
+  /** The virtual properties a `colorPalette` writes. @see PruneOptions.paletteVars in prune-tokens */
+  private getPaletteVarNames = () => {
+    const names = new Set<string>()
+    for (const { path, extensions } of this.tokens.allTokens) {
+      // A theme's own tokens are virtual as well, and are declared by the theme.
+      if (extensions.isVirtual && !extensions.theme && path[1] === 'colorPalette') names.add(extensions.var)
+    }
+    for (const name of this.getTokenVarNames()) names.delete(name)
+    return names
+  }
+
   /**
    * Everything the themes refer to.
    *
@@ -388,8 +401,46 @@ export class Generator extends Context {
     }
 
     this.checkSheet(sheet)
+    this.reportUnhashedVars(css)
 
     return css
+  }
+
+  /** The names `reportUnhashedVars` has already reported, for the life of the context. */
+  private reportedUnhashedVars = new Set<string>()
+
+  /**
+   * Warn of a `var()` in the stylesheet naming a token's variable as it is spelled without hashing.
+   *
+   * Under `hash` the sheet declares `--bDjYrS`, so a hand-written `var(--colors-border-error)` reads
+   * nothing and the browser drops the declaration holding it. `hash: 'auto'` hashes a production
+   * build alone, so the same style works in the dev server. A name the sheet declares itself, as
+   * `global.css` can, is left alone.
+   */
+  private reportUnhashedVars = (css: string) => {
+    if (!this.hash.tokens) return
+
+    const read = new Set(cssVarRefs(css))
+    const found = new Map<string, string>()
+    for (const token of this.tokens.allTokens) {
+      if (token.extensions.isNegative) continue
+      const { var: name } = cssVar(token.path.filter(Boolean).join('-'), { prefix: this.tokens.prefix })
+      if (!read.has(name) || this.reportedUnhashedVars.has(name) || css.includes(`${name}:`)) continue
+      found.set(name, token.name)
+    }
+    if (!found.size) return
+    for (const name of found.keys()) this.reportedUnhashedVars.add(name)
+
+    const detail = truncateList(
+      Array.from(found, ([name, path]) => `- \`var(${name})\` — write \`token(${path})\``),
+      { limit: 25, unit: 'variable', separator: '\n' },
+    )
+    logger.warn(
+      'tokens:unhashed',
+      `${found.size} token variable(s) are read by a name this build does not declare:\n\n${detail}\n\n` +
+        `\`hash\` renames token variables, so each of these resolves to nothing and the browser drops the ` +
+        `declaration reading it. Reference the token instead, and the build writes the name it declares.`,
+    )
   }
 
   /** What a finished sheet answers to before it is written out. */

@@ -594,6 +594,10 @@ export interface PruneOptions {
    * the declaration ships whether or not anything in the stylesheet reads it, so whatever it
    * references is kept alongside it.
    *
+   * What a `colorPalette` writes is pruned alike: a rule setting one defines a variable for every
+   * shade, and those nothing reads go, with the tokens only they pointed at. `keepTokens` names
+   * them as `colors.colorPalette.*`.
+   *
    * This was three strategies — `'off' | 'reachable' | 'accounted'` — which conflated two
    * separate questions: how hard to try, and what to say when it fails. `'reachable'` answered
    * one cheap boolean ("does any javascript reach for a token") and threw away everything else

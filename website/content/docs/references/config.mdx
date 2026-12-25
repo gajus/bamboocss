@@ -282,6 +282,10 @@ Set `hash: false` only if markup written by hand names Bamboo's classes — an H
 same for every value of one property under one set of conditions. Nothing can write a hashed name by hand, and a build
 that hashes `staticCss` classes warns about it.
 
+Hashing variables changes the name every token is declared under, so refer to one in a style as
+`token(colors.border.error)` rather than `var(--colors-border-error)`. A build that hashes variables warns about a style
+spelling the readable name.
+
 ```ts
 export default defineConfig({
   // Readable class names in production too:

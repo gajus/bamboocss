@@ -663,6 +663,12 @@ const literalOnly = (folded: FoldResult['folded']) => {
   return [...literal].filter((className) => !named.has(className)).sort()
 }
 
+/** What tells a file written again from one left alone, or from none. */
+const fileStamp = (file: string) => {
+  const stats = statSync(file, { throwIfNoEntry: false })
+  return stats ? `${stats.mtimeMs}:${stats.size}` : ''
+}
+
 /** A module's text as the project style scan read it, and what the native analysis made of it. */
 type PreparedAnalysis = {
   source: string
@@ -2665,13 +2671,17 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
   /** What each of those sheets holds for the client. @see StaticCompilationSession.classesToCome */
   const classesAhead = new Set<string>()
   /**
-   * The analyses `readProjectStyles` read the inventory's modules to, which the first compile of each
-   * reuses where it reads the same text: a batch reads what its modules import once, where a compile
-   * each reads it again for each (5.3 s against 12.3 s for 10,028 modules of a production app). Kept
-   * while no overlay has moved and until the first `buildEnd`, before which nothing on disk changes:
-   * a rebuild compiles a module whose text stood still because what it imports did not.
+   * The analyses `readProjectStyles` read the inventory's modules to, which each environment's compile
+   * of one reuses where it reads the same text: a batch reads what its modules import once, where a
+   * compile each reads it again for each (5.3 s against 12.3 s for 10,028 modules of a production app).
+   * Kept while no overlay has moved and until the last environment's `buildEnd`. A plugin can write a
+   * module between two of them, so what the analyses read is checked as the next one starts
+   * (`stamps`). A watch keeps them only until its first `buildEnd`: a rebuild compiles a module whose
+   * text stood still because what it imports did not.
    */
-  let prepared: { revision: number; analyses: Map<string, PreparedAnalysis> } | undefined
+  let prepared:
+    | { revision: number; analyses: Map<string, PreparedAnalysis>; stamps: Map<string, string>; unchecked: boolean }
+    | undefined
   /**
    * The build writes an SSR manifest: what a client build does whose server bundle another
    * `vite build --ssr` makes, apart from it, rendering what this one cannot see.
@@ -2795,7 +2805,17 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
         }
       }
     }
-    prepared = { revision: ctx.project.overlayRevision, analyses }
+    // Only a later environment reads them, and a watch has none left by then.
+    const stamps = new Map<string, string>()
+    if (!watching) {
+      for (const { analysis } of analyses.values()) {
+        const read = [analysis, ...analysis.inlines, ...analysis.importedRecipes, ...analysis.importedStyles]
+        for (const { dependencies } of read) {
+          for (const file of dependencies) if (!stamps.has(file)) stamps.set(file, fileStamp(file))
+        }
+      }
+    }
+    prepared = { revision: ctx.project.overlayRevision, analyses, stamps, unchecked: false }
     staticSession.projectStyles = {
       classes: new Set([...written].flatMap((entry) => entry.split(' ')).filter(Boolean)),
       together: new Set([...written, ...styles.together]),
@@ -2869,10 +2889,16 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       prepared = undefined
       return undefined
     }
+    if (prepared.unchecked) {
+      prepared.unchecked = false
+      for (const [file, stamp] of prepared.stamps) {
+        if (fileStamp(file) === stamp) continue
+        prepared = undefined
+        return undefined
+      }
+    }
     const held = prepared.analyses.get(parsePath)
-    if (!held) return undefined
-    prepared.analyses.delete(parsePath)
-    return held.source === code ? held.analysis : undefined
+    return held?.source === code ? held.analysis : undefined
   }
 
   /** Include importers outside the extraction scope in the render graph, skipping build outputs. */
@@ -3436,9 +3462,10 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
       return compileModule.call(this, code, id, false)
     },
     buildEnd(buildError) {
-      prepared = undefined
       const environment = environmentName(this)
       const state = environmentState(this)
+      if (buildError || watching || !remainingEnvironments(staticSession, environment).length) prepared = undefined
+      else if (prepared) prepared.unchecked = true
       if (buildError) {
         rollbackEnvironmentGeneration(environment, state)
         return

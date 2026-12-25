@@ -825,9 +825,16 @@ export const bamboocssCss = (options: BambooCssPluginOptions): Plugin => {
    * result in between — the modules that would invalidate it have not been transformed yet.
    * Regenerating would mean a second full extraction on every cold start, to produce the same
    * bytes.
+   *
+   * A dev server no `configureServer` reached gets the artifacts alone. React Router starts one
+   * inside every build, and beside every dev server, to read what its route modules export, with
+   * that hook removed from each plugin, and never asks it for a stylesheet. Extracting the project
+   * for it was 3.4 s of a production app's 31 s build. A request for the sheet still generates one.
    */
   let prebuilt: Promise<string> | undefined
   let prebuildStarted = false
+  /** The artifacts alone, for a dev server serving no stylesheet. */
+  let artifacts: Promise<unknown> | undefined
   const prebuild = async () => {
     // Once per shared plugin instance, not once per environment. `buildStart` fires for each of
     // them against this one instance, so every caller joins the first one's generation. Once it
@@ -836,13 +843,14 @@ export const bamboocssCss = (options: BambooCssPluginOptions): Plugin => {
     // config change affected either way.
     if (!prebuildStarted) {
       prebuildStarted = true
-      prebuilt = generate()
+      if (command === 'serve' && !server) artifacts = host.runCssPass((activeBuilder) => activeBuilder.emit())
+      else prebuilt = generate()
     }
     // After the cold sheet is consumed, a later load owns generation through `pending`. A
     // concurrent environment's buildStart must join that work as well: resolving imports while
     // `builder.emit()` is still updating generated artifacts races the files this hook exists to
     // put on disk first.
-    const attempt = prebuilt ?? pending
+    const attempt = prebuilt ?? pending ?? artifacts
     if (!attempt) return
     try {
       await attempt
@@ -850,9 +858,10 @@ export const bamboocssCss = (options: BambooCssPluginOptions): Plugin => {
       // A failed watch generation must be retryable. Guard the reset by identity: several
       // environments can observe the same rejection, and a late observer must not clear a newer
       // attempt another generation has already started.
-      if (prebuilt === attempt || (prebuilt === undefined && pending === attempt)) {
+      if (prebuilt === attempt || (prebuilt === undefined && (pending ?? artifacts) === attempt)) {
         prebuildStarted = false
         prebuilt = undefined
+        artifacts = undefined
       }
       throw error
     }

@@ -194,6 +194,21 @@ in the text.
 The default is `warn` because the grammar's data lags the spec: `display: masonry` is valid CSS it has not caught up
 with.
 
+### A token variable read by its unhashed name
+
+With [`hash`](/docs/references/config#hash) covering variables, `--colors-border-error` is declared under a hashed name
+such as `--bDjYrS`. A style that spells the readable name by hand reads nothing, and the browser drops its declaration.
+With `hash: 'auto'` the same style works in the dev server, so the build warns:
+
+```text
+1 token variable(s) are read by a name this build does not declare:
+
+- `var(--colors-border-error)` — write `token(colors.border.error)`
+```
+
+Reference the token instead: `boxShadow: '0 0 0 1px token(colors.border.error)'`. A name the stylesheet declares itself,
+through [`global.css`](/docs/references/config#globalcss) for one, is not reported.
+
 ### A call the build could not fully see
 
 The extraction pass reports unresolved values on the `css` and `recipe` warning channels, with a file, line, and

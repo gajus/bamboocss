@@ -5,19 +5,21 @@ const parse = (css: string) => postcss.parse(css)
 
 const prune = (
   tokenCss: string,
-  options: { uses?: string; tokenVars: string[]; keep?: string[] } = { tokenVars: [] },
+  options: { uses?: string; tokenVars: string[]; paletteVars?: string[]; keep?: string[] } = { tokenVars: [] },
 ) => {
   const target = parse(tokenCss)
-  const scan = [target, parse(options.uses ?? '')]
+  const uses = parse(options.uses ?? '')
+  const scan = [target, uses]
 
   const result = pruneTokenVars({
     scan,
     target,
     tokenVars: new Set(options.tokenVars),
+    paletteVars: new Set(options.paletteVars),
     keep: options.keep ? new Set(options.keep) : undefined,
   })
 
-  return { css: target.toString(), ...result }
+  return { css: target.toString(), uses: uses.toString(), ...result }
 }
 
 describe('pruneTokenVars', () => {
@@ -72,6 +74,55 @@ describe('pruneTokenVars', () => {
 
     expect(css).toContain('--colors-red-300')
     expect(css).not.toContain('--colors-blue-300')
+  })
+
+  describe('what a colorPalette writes', () => {
+    const tokens = ':root{--red-1:#f00;--red-2:#e00;--blue-1:#00f;--blue-2:#00e}'
+    const tokenVars = ['--red-1', '--red-2', '--blue-1', '--blue-2']
+    const paletteVars = ['--cp-1', '--cp-2']
+    const palettes = '.r{--cp-1:var(--red-1);--cp-2:var(--red-2)}.b{--cp-1:var(--blue-1);--cp-2:var(--blue-2)}'
+
+    test('goes where nothing reads it, with the tokens only it read', () => {
+      const { css, uses, removedPalette } = prune(tokens, {
+        uses: `${palettes}.c{color:var(--cp-1)}`,
+        tokenVars,
+        paletteVars,
+      })
+
+      expect(uses).toBe('.r{--cp-1:var(--red-1)}.b{--cp-1:var(--blue-1)}.c{color:var(--cp-1)}')
+      expect(css).toBe(':root{--red-1:#f00;--blue-1:#00f}')
+      expect(removedPalette).toBe(2)
+    })
+
+    test('stays where something outside the sheet reads it', () => {
+      const { css, uses } = prune(tokens, { uses: palettes, tokenVars, paletteVars, keep: ['--cp-1', '--cp-2'] })
+
+      expect(uses).toBe(palettes)
+      expect(css).toBe(tokens)
+    })
+
+    test('stays where another custom property reads it', () => {
+      const { uses } = prune(tokens, { uses: `${palettes}.c{--mine:var(--cp-2)}`, tokenVars, paletteVars })
+
+      expect(uses).toBe('.r{--cp-2:var(--red-2)}.b{--cp-2:var(--blue-2)}.c{--mine:var(--cp-2)}')
+    })
+
+    test('leaves every rule it writes one declaration, for the class compiled code names', () => {
+      const { css, uses } = prune(tokens, { uses: palettes, tokenVars, paletteVars })
+
+      expect(uses).toBe('.r{--cp-1:var(--red-1)}.b{--cp-1:var(--blue-1)}')
+      expect(css).toBe(':root{--red-1:#f00;--blue-1:#00f}')
+    })
+
+    test('goes from a rule holding more, and stays in a keyframe', () => {
+      const { uses } = prune(tokens, {
+        uses: '.r{color:red;--cp-1:var(--red-1)}@keyframes k{to{--cp-2:var(--red-2)}}',
+        tokenVars,
+        paletteVars,
+      })
+
+      expect(uses).toBe('.r{color:red}@keyframes k{to{--cp-2:var(--red-2)}}')
+    })
   })
 
   test('does not treat a reference from an unreachable token as a use', () => {

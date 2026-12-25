@@ -33,6 +33,18 @@ const hookOf = <T>(hook: T | { handler: T } | undefined): T | undefined =>
 /** A path spelled with `/`, as the plugin hands Vite a file to watch on every platform. */
 const slash = (path: string) => path.replaceAll('\\', '/')
 
+/** Hand the plugin its dev server, as Vite does before any `buildStart`: one serving pages, not a child compiler. */
+const attachServer = (plugin: ReturnType<typeof bamboocssCss>, root: string) =>
+  hookOf(plugin.configureServer)!.call(
+    {} as never,
+    {
+      moduleGraph: { getModuleById: () => undefined, getModulesByFile: () => undefined },
+      middlewares: { use() {} },
+      config: { root },
+      watcher: { on() {}, add() {} },
+    } as never,
+  )
+
 const load = async (id: string, command: 'build' | 'serve' = 'build') => {
   const plugin = bamboocssCss({ cwd, session: createStaticCompilationSession() })
   const resolvedConfig = hookOf(plugin.configResolved)
@@ -236,6 +248,7 @@ describe('the virtual stylesheet', () => {
         {} as never,
         { build: { sourcemap: false }, command: 'serve', configFileDependencies: [], root: cwd } as never,
       )
+      await attachServer(plugin, cwd)
       await hookOf(plugin.buildStart)!.call({ environment: { name: 'client' } } as never, {} as never)
       expect(emit).toHaveBeenCalledTimes(1)
 
@@ -1725,6 +1738,7 @@ describe('the bamboo config in dev', () => {
     expect(config.configFileDependencies).toContain(spelled(root, 'bamboo.config.ts'))
     expect(config.configFileDependencies, 'named, not imported').not.toContain(spelled(root, 'named-preset.ts'))
 
+    await attachServer(plugin, root)
     await hookOf(plugin.buildStart)!.call({ environment: { name: 'client' } } as never, {} as never)
     expect(config.configFileDependencies).toContain(spelled(root, 'named-preset.ts'))
   })

@@ -121,4 +121,20 @@ describe('pruneTokens', () => {
 
     expect(buildCss(config)).toContain('@keyframes spin')
   })
+
+  test('drops the palette properties nothing reads, unless pruning is off or `token()` can reach them', () => {
+    const palette: Config = {
+      staticCss: { css: [{ properties: { colorPalette: ['red', 'blue'], color: ['colorPalette.300'] } }] },
+    }
+    const css = buildCss(palette)
+
+    expect(declares(css, '--colors-color-palette-300')).toBe(true)
+    expect(declares(css, '--colors-color-palette-400')).toBe(false)
+    expect(declares(css, '--colors-blue-300')).toBe(true)
+    expect(declares(css, '--colors-blue-400')).toBe(false)
+
+    expect(declares(buildCss({ ...palette, prune: { tokens: false } }), '--colors-color-palette-400')).toBe(true)
+    expect(declares(buildCss(palette, undefined, true), '--colors-color-palette-400')).toBe(true)
+    expect(declares(buildCss(palette, new Set(['--colors-color-palette-400'])), '--colors-blue-400')).toBe(true)
+  })
 })

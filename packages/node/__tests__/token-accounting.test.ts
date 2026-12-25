@@ -731,3 +731,75 @@ describe('strict fails only on an unresolved token reference', () => {
     expect(blanketKeepFor(barrel, { unresolvedPath: 'error' }).blanket).toBe(false)
   })
 })
+
+/**
+ * One decline keeps the whole theme, so what is merely called `token` must not be one: a credential,
+ * a word, a session. What is used the way the artifact is, called or handed on by an import, still is.
+ */
+describe('a value that is only called token', () => {
+  test.each([
+    [
+      'a credential from a request',
+      `export const f = (request) => { const { token } = request.params; return { bearer: token } }`,
+    ],
+    [
+      'a credential read off a call',
+      `export const f = async () => { const token = await mint(); return \`Bearer \${token}\` }`,
+    ],
+    ['a member of a value', `export const f = (session) => session.token`],
+    ['a member of a cast', `export const f = (request) => (request.params as { token: string }).token`],
+    ['a computed member', `export const f = (session) => session['token']`],
+    [
+      'a string method',
+      `export const f = (body) => { const { token } = body; return token.trim() + body.token.slice(1) }`,
+    ],
+    ['a key of a map', `export const f = (words, seen) => { for (const token of words()) seen.set(token, 1) }`],
+    [
+      "one of the project's own exports",
+      `import { cookie, token } from './session.ts'\nexport const f = () => ({ [cookie]: token })`,
+    ],
+    ['a variable declared with itself', `var token = token || read()\nexport const f = () => ({ token })`],
+  ])('%s does not decline', (_label, code) => {
+    expect(analyse(code).declined).toEqual([])
+  })
+
+  test.each([
+    [
+      'called after being destructured',
+      `export const f = (ui) => { const { token } = ui(); return token('colors.red.300') }`,
+    ],
+    ['called through its method', `export const f = (ui) => ui.token.value('colors.red.300')`],
+    ['called by a method of functions', `export const f = (ui, k) => ui.token.call(null, k)`],
+    ['called under another name', `export const f = (ui, k) => { const t = ui.theme.token; return t(k) }`],
+    ['called once assigned', `export const f = (ui, k) => { let t; t = ui.theme.token; return t(k) }`],
+    ['called after a fallback', `export const f = (ui, k) => (ui.theme.token ?? other)(k)`],
+    [
+      'called after being renamed',
+      `export const f = async (p, k) => { const { token: t } = await import(p); return t(k) }`,
+    ],
+    [
+      'called where a parameter takes it from a load',
+      `export const f = (p, k) => import(p).then(({ token }) => token(k))`,
+    ],
+    ['a method taken off it', `export const f = (ui, k) => { const { value } = ui.theme.token; return value(k) }`],
+    ['handed on from an import', `import { theme } from '@acme/ui'\nexport const f = () => run(theme.token)`],
+    ["called, of the project's own", `import { token } from './design'\nexport const f = (k) => token(k)`],
+  ])('%s still declines', (_label, code) => {
+    expect(analyse(code).declined.map((entry) => entry.reason)).not.toEqual([])
+    expect(analyse(code).declined.some((entry) => entry.reason !== 'unread-specifier')).toBe(true)
+  })
+
+  test('an import() of a path the build cannot read is reported and keeps nothing', () => {
+    const load = `export const load = (url) => import(url)\n`
+    expect(analyse(load).declined.map((entry) => entry.reason)).toEqual(['unread-specifier'])
+
+    const { keep, blanket } = blanketKeepFor(`${imports}${load}export const a = token('colors.red.300')`, {
+      tokens: true,
+    })
+    expect(blanket).toBe(false)
+    expect(keep?.has('--colors-red-300')).toBe(true)
+    // An import of the artifact itself still does.
+    const artifact = `export const load = () => import('styled-system/tokens')\n`
+    expect(blanketKeepFor(artifact, { tokens: true }).blanket).toBe(true)
+  })
+})

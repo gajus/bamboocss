@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, join, relative } from 'node:path'
 import remapping from '@ampproject/remapping'
 import type { AtomOrigin } from '@bamboocss/core'
 import { toHash } from '@bamboocss/shared'
@@ -377,7 +378,14 @@ const replaceFileReference = (path: string, previous: string, next: string) => {
 }
 
 /** Move every reference the written text `outputs` make to `previous` onto `next`, but in `skip`. */
-const rewriteWrittenReferences = (outputs: readonly WrittenOutput[], previous: string, next: string, skip?: string) => {
+const rewriteWrittenReferences = (
+  outputs: readonly Pick<WrittenOutput, 'dir' | 'files'>[],
+  previous: string,
+  next: string,
+  skip?: string,
+  /** Told of each script rewritten, by its text before and after. */
+  onScript?: (before: string, after: string) => void,
+) => {
   const seen = new Set<string>()
   for (const output of outputs) {
     for (const file of output.files) {
@@ -386,10 +394,48 @@ const rewriteWrittenReferences = (outputs: readonly WrittenOutput[], previous: s
       if (seen.has(target) || file === skip) continue
       seen.add(target)
       if (!existsSync(target)) continue
-      replaceFileReference(target, previous, next)
+      const before = onScript && CHUNK_EXTENSIONS.test(file) ? readFileSync(target, 'utf8') : undefined
+      if (!replaceFileReference(target, previous, next) || before === undefined) continue
+      onScript!(before, readFileSync(target, 'utf8'))
     }
   }
 }
+
+/**
+ * The text files under `dir` that no bundler reported, by their path relative to it.
+ *
+ * A framework can write one itself: React Router writes the manifest its browser code reads the
+ * sheets of each route from as the server's build loads a virtual module, before the run's last
+ * environment settles what the sheet is called. Left alone, it named a file that was gone.
+ */
+const unreportedFiles = (dir: string, reported: ReadonlySet<string>) => {
+  const found: string[] = []
+  const pending = [dir]
+  for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name)
+      if (entry.isDirectory()) {
+        // An output directory can be a project's own root.
+        if (entry.name !== 'node_modules' && entry.name !== '.git') pending.push(path)
+      } else if (
+        entry.isFile() &&
+        REFERENCING_EXTENSIONS.test(entry.name) &&
+        !entry.name.endsWith('.map') &&
+        !reported.has(path)
+      ) {
+        found.push(relative(dir, path))
+      }
+    }
+  }
+  return found
+}
+
+const listsIntegrity = (path: string) =>
+  REFERENCING_EXTENSIONS.test(path) && existsSync(path) && /\bsha(?:256|384|512)-/.test(readFileSync(path, 'utf8'))
+
+/** What subresource integrity can name a script by. */
+const digestsOf = (text: string) =>
+  ['sha256', 'sha384', 'sha512'].map((algorithm) => createHash(algorithm).update(text).digest('base64'))
 
 /**
  * Give an environment's copy of the sheet the name and bytes of the one another wrote
@@ -528,7 +574,30 @@ export const finalizeDeferredSheets = (
       rmSync(copy, { force: true })
     }
 
-    rewriteWrittenReferences(outputs, sheet.fileName, nextName, sheet.fileName)
+    // Files no bundler reported are looked for on disk, a rename being rare enough to walk for.
+    const reported = new Set(outputs.flatMap(({ dir, files }) => files.map((file) => join(dir, file))))
+    const written = [
+      ...outputs,
+      ...[...directories]
+        .filter((dir) => existsSync(dir))
+        .map((dir) => ({ dir, files: unreportedFiles(dir, reported) })),
+    ]
+    const digests: Array<[previous: string, next: string]> = []
+    const scriptChanged = (before: string, after: string) => {
+      const now = digestsOf(after)
+      digestsOf(before).forEach((digest, index) => digests.push([digest, now[index]!]))
+    }
+    rewriteWrittenReferences(written, sheet.fileName, nextName, sheet.fileName, scriptChanged)
+    // A browser refuses a script whose bytes are not those its integrity was taken from, which a
+    // framework listing one for each script did before the name moved. A script holding another's
+    // digest gets one of its own, so the list grows as it is read.
+    const listing = digests.length
+      ? written.map(({ dir, files }) => ({ dir, files: files.filter((file) => listsIntegrity(join(dir, file))) }))
+      : []
+    for (const [before, after] of digests) {
+      rewriteWrittenReferences(listing, before, after, sheet.fileName, scriptChanged)
+      if (bundle) replaceAssetReferences(bundle as Rollup.OutputBundle, before, after, sourcemap)
+    }
 
     // The asset as the bundler still holds it, and the finished bundle around it, for a
     // framework that keeps that bundle and copies the sheet into a later build by the name its

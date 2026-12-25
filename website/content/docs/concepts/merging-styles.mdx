@@ -113,7 +113,8 @@ For spacing between buttons, put the gap on the parent. For a component with sev
 | `cx(css(base), css(extra))`           | Keep this utility merge.                                                  |
 
 Check wrappers that pass a recipe through a string prop into another `cx()` call. Widening the type to `string` can hide
-the error from TypeScript. The runtime still rejects the generated recipe class.
+the error from TypeScript. The dev server still throws on the generated recipe class. A production build leaves that
+check out, and joins the class as it would any other.
 
 ### When a component must accept an external class
 

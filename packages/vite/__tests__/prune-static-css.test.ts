@@ -278,6 +278,14 @@ describe('making the styled child directly matchable', () => {
     expect(prune(after)).toBe(prune(before))
   })
 
+  test("does so in a recipe's rules too", () => {
+    const recipes = (selector: string) =>
+      `@layer reset, base, tokens, recipes, utilities;@layer recipes{${selector}{color:red}}:root{--made-with-bamboo:🌱}`
+    expect(pruneStaticCss(recipes('.grid>:is(td, th)'), createStaticCompilationSession())).toBe(
+      recipes('.grid>td,.grid>th'),
+    )
+  })
+
   test('targets known children while keeping positional, interactive and pseudo-element conditions', () => {
     const before =
       '.grid > *:is(.item,.row):first-child,.form :is(input,textarea)::placeholder,.a :is(button,input):hover'

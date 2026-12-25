@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { build, type Rollup } from 'vite'
 import { expect, test } from 'vitest'
+import { generateCxRuntime } from '@bamboocss/node'
+import { bamboocssCompiledRuntime, COMPILED_RUNTIME_ID } from '../src/compiled-runtime'
 import { bamboocss } from '../src/plugin'
 import { compiledRuntimeFor, createFoldFixture } from './fixture'
 
@@ -76,8 +78,9 @@ test('client and SSR agree on grouped fragments, independent slots and utility o
       expect(name).toMatch(/^test-_r-/)
       expect(css).toContain('.' + name)
     }
-    expect(() => client.merge(client.literal, client.utility)).toThrow(/cannot merge recipe/)
-    expect(() => client.merge(null, [false, client.slots.label])).toThrow(/cannot merge recipe/)
+    // A production build leaves out the check for a recipe's class, which the dev server makes.
+    expect(client.merge(client.literal, client.utility)).toBe(client.literal + ' ' + client.utility)
+    expect(client.merge(null, [false, client.slots.label])).toBe(client.slots.label)
     expect(client.merge('external', client.utility)).toBe('external ' + client.utility)
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -92,6 +95,22 @@ test('runtime rejects forwarded recipe strings even on the single argument fast 
     expect(() => cx(...args)).toThrow(/cannot merge recipe/)
   }
   expect(cx('_r-user-defined-class', 'x')).toBe('_r-user-defined-class x')
+})
+
+test('only a production build leaves the recipe check out', async () => {
+  const load = async (command: 'build' | 'serve') => {
+    const asked: boolean[] = []
+    const plugin = bamboocssCompiledRuntime(async (dev) => {
+      asked.push(dev)
+      return ''
+    })
+    ;(plugin.configResolved as (config: object) => void)({ command })
+    await (plugin.load as (id: string) => unknown)('\0' + COMPILED_RUNTIME_ID)
+    return asked
+  }
+  expect(await load('serve')).toEqual([true])
+  expect(await load('build')).toEqual([false])
+  expect(generateCxRuntime('', { checkRecipes: false })).not.toContain('cxCheck')
 })
 
 test('a slot result inside a nested cx is a compile error', () => {

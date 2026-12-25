@@ -95,7 +95,10 @@ const exposeTargets = (root: postcss.Root, session: StaticCompilationSession) =>
     if (count > MAX_SHEET_SELECTORS) return false
     if (!/[\s>+~]\*?:is\(\s*\.?[\w-]+\s*,/.test(text)) return
     let parent = rule.parent
-    while (parent?.type === 'atrule' && (parent.name !== 'layer' || parent.params !== session.utilityLayer)) {
+    while (
+      parent?.type === 'atrule' &&
+      (parent.name !== 'layer' || (parent.params !== session.utilityLayer && parent.params !== session.recipeLayer))
+    ) {
       parent = parent.parent
     }
     if (parent?.type !== 'atrule') return

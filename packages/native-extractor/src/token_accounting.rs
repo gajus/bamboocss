@@ -16,10 +16,13 @@ use napi_derive::napi;
 use oxc_allocator::Allocator;
 use oxc_ast::{
     AstKind,
-    ast::{Argument, Expression, ImportDeclarationSpecifier, Statement, TSModuleReference},
+    ast::{
+        Argument, AssignmentTarget, Expression, ImportDeclarationSpecifier, Statement,
+        TSModuleReference,
+    },
 };
 use oxc_ast_visit::{Visit, walk};
-use oxc_semantic::{Scoping, Semantic, SemanticBuilder};
+use oxc_semantic::{NodeId, Scoping, Semantic, SemanticBuilder};
 use oxc_span::{GetSpan, Span};
 use oxc_syntax::symbol::SymbolId;
 
@@ -133,13 +136,19 @@ pub(crate) fn account(
                     for item in specifiers {
                         match item {
                             ImportDeclarationSpecifier::ImportSpecifier(named) => {
-                                if !named.import_kind.is_type() && named.imported.name() == "token"
+                                if !named.import_kind.is_type()
+                                    && named.imported.name() == "token"
+                                    && !(is_own_module(specifier)
+                                        && !called_as_artifact(&semantic, scoping, &named.local))
                                 {
                                     accountant.decline(named.span, "unclassified-import");
                                 }
                             }
                             ImportDeclarationSpecifier::ImportDefaultSpecifier(default) => {
-                                if default.local.name == "token" {
+                                if default.local.name == "token"
+                                    && !(is_own_module(specifier)
+                                        && !called_as_artifact(&semantic, scoping, &default.local))
+                                {
                                     accountant.decline(default.local.span, "unclassified-import");
                                 }
                             }
@@ -218,12 +227,43 @@ pub(crate) fn account(
         if provably_local(&semantic, scoping, symbol) {
             continue;
         }
+        // Most values called `token` are a credential or a word. Only a call asks for a design
+        // token, unless what holds it was imported and could be a barrel handing the artifact on.
+        let handed_on =
+            initializer(&semantic, symbol).is_some_and(|init| is_imported(init, scoping));
         for reference in scoping.get_resolved_references(symbol) {
-            if !reference.is_value() {
+            if !reference.is_value()
+                || !(handed_on || asks_for_token(&semantic, scoping, reference.node_id()))
+            {
                 continue;
             }
             let span = semantic.nodes().get_node(reference.node_id()).kind().span();
             accountant.decline(span, "unresolved-reference");
+        }
+    }
+
+    // `const { token: t } = await import(path)`, then `t(k)`: renamed, so nothing above names it.
+    // Nor does anything where a parameter takes it, `import(path).then(({ token }) => token(k))`,
+    // which counts beside a load of something this file does not say.
+    let loads_unread = accountant
+        .declined
+        .iter()
+        .any(|entry| entry.reason == "unread-specifier");
+    for node in semantic.nodes().iter() {
+        if let AstKind::BindingProperty(property) = node.kind()
+            && property.key.static_name().as_deref() == Some("token")
+            && let Some(local) = property.value.get_binding_identifier()
+            && let Some(symbol) = local.symbol_id.get()
+            && if provably_local(&semantic, scoping, symbol) {
+                loads_unread
+            } else {
+                local.name != "token"
+            }
+            && scoping
+                .get_resolved_references(symbol)
+                .any(|reference| asks_for_token(&semantic, scoping, reference.node_id()))
+        {
+            accountant.decline(local.span, "unresolved-reference");
         }
     }
 
@@ -254,7 +294,10 @@ pub(crate) fn account(
     for node in semantic.nodes().iter() {
         match node.kind() {
             AstKind::StaticMemberExpression(member) if member.property.name == "token" => {
-                if !is_namespace_read(&member.object, scoping, &namespaces) {
+                if !is_namespace_read(&member.object, scoping, &namespaces)
+                    && (is_imported(&member.object, scoping)
+                        || asks_for_token(&semantic, scoping, node.id()))
+                {
                     accountant.decline(member.property.span, "unresolved-reference");
                 }
             }
@@ -262,7 +305,8 @@ pub(crate) fn account(
                 if matches!(
                     member.expression.get_inner_expression(),
                     Expression::StringLiteral(literal) if literal.value == "token"
-                ) =>
+                ) && (is_imported(&member.object, scoping)
+                    || asks_for_token(&semantic, scoping, node.id())) =>
             {
                 accountant.decline(member.span, "unresolved-reference");
             }
@@ -296,6 +340,124 @@ pub(crate) fn account(
         declined: accountant.declined,
         unparsed: false,
     }
+}
+
+/// A specifier no package can answer, so the module it names is the project's own.
+fn is_own_module(specifier: &str) -> bool {
+    specifier.starts_with('.') || specifier.starts_with('#')
+}
+
+fn called_as_artifact(
+    semantic: &Semantic<'_>,
+    scoping: &Scoping,
+    local: &oxc_ast::ast::BindingIdentifier<'_>,
+) -> bool {
+    local.symbol_id.get().is_none_or(|symbol| {
+        scoping
+            .get_resolved_references(symbol)
+            .any(|reference| asks_for_token(semantic, scoping, reference.node_id()))
+    })
+}
+
+/// What a variable is declared with, `const { token } = ui` included.
+fn initializer<'a>(semantic: &'a Semantic<'a>, symbol: SymbolId) -> Option<&'a Expression<'a>> {
+    match semantic.symbol_declaration(symbol).kind() {
+        AstKind::VariableDeclarator(declarator) => declarator.init.as_ref(),
+        _ => None,
+    }
+}
+
+/// Whether an expression is an imported binding itself, `ui` rather than `ui.x` or `ui()`.
+fn is_imported(expression: &Expression<'_>, scoping: &Scoping) -> bool {
+    let Expression::Identifier(identifier) = expression.get_inner_expression() else {
+        return false;
+    };
+    identifier
+        .reference_id
+        .get()
+        .and_then(|reference| scoping.get_reference(reference).symbol_id())
+        .is_some_and(|symbol| scoping.symbol_flags(symbol).is_import())
+}
+
+/// Whether a value read at `node` is used as the artifact is: called, itself or as `.value(…)`, or
+/// given to a variable that is. A string's methods, `token.trim()`, are not among those.
+fn asks_for_token(semantic: &Semantic<'_>, scoping: &Scoping, node: NodeId) -> bool {
+    asks_through(semantic, scoping, node, &mut Vec::new())
+}
+
+/// `asks_for_token`, noting each variable it follows: `var token = token || other` leads to itself.
+fn asks_through(
+    semantic: &Semantic<'_>,
+    scoping: &Scoping,
+    node: NodeId,
+    followed: &mut Vec<SymbolId>,
+) -> bool {
+    let nodes = semantic.nodes();
+    let mut current = node;
+    let holders: Vec<SymbolId> = loop {
+        let span = nodes.get_node(current).kind().span();
+        let parent = nodes.parent_node(current);
+        match parent.kind() {
+            AstKind::CallExpression(call) => return call.callee.span() == span,
+            AstKind::StaticMemberExpression(member) => {
+                if !matches!(
+                    member.property.name.as_str(),
+                    "value" | "var" | "call" | "apply" | "bind"
+                ) {
+                    return false;
+                }
+            }
+            AstKind::ComputedMemberExpression(member) => {
+                if member.object.span() != span
+                    || matches!(
+                        member.expression.get_inner_expression(),
+                        Expression::StringLiteral(literal) if literal.value != "value"
+                    )
+                {
+                    return false;
+                }
+            }
+            AstKind::VariableDeclarator(declarator) => {
+                break declarator
+                    .id
+                    .get_binding_identifiers()
+                    .iter()
+                    .filter_map(|local| local.symbol_id.get())
+                    .collect();
+            }
+            AstKind::AssignmentExpression(assignment) => {
+                let AssignmentTarget::AssignmentTargetIdentifier(target) = &assignment.left else {
+                    return false;
+                };
+                break target
+                    .reference_id
+                    .get()
+                    .and_then(|reference| scoping.get_reference(reference).symbol_id())
+                    .into_iter()
+                    .collect();
+            }
+            AstKind::ParenthesizedExpression(_)
+            | AstKind::ChainExpression(_)
+            | AstKind::AwaitExpression(_)
+            | AstKind::ConditionalExpression(_)
+            | AstKind::LogicalExpression(_)
+            | AstKind::SequenceExpression(_)
+            | AstKind::TSNonNullExpression(_)
+            | AstKind::TSAsExpression(_)
+            | AstKind::TSSatisfiesExpression(_) => {}
+            _ => return false,
+        }
+        current = parent.id();
+    };
+    holders.into_iter().any(|symbol| {
+        if followed.contains(&symbol) {
+            return false;
+        }
+        followed.push(symbol);
+        scoping
+            .get_resolved_references(symbol)
+            .any(|reference| asks_through(semantic, scoping, reference.node_id(), followed))
+    })
 }
 
 /// Whether a symbol is bound to something this file defines, and so cannot be the artifact.
@@ -400,7 +562,7 @@ enum Accepted {
 fn account_reference(
     accountant: &mut Accountant<'_>,
     semantic: &Semantic<'_>,
-    node: oxc_semantic::NodeId,
+    node: NodeId,
     kind: Binding,
 ) {
     // `export { token }` hands the binding to a module this pass may never visit.
@@ -427,11 +589,7 @@ fn account_reference(
 
 /// Accepts the callee position and nothing else: `token('x')`, `token.value('x')`, and the
 /// namespaced `ns.token('x')` / `ns.token.value('x')`. Anything else is the binding escaping.
-fn accepted_path(
-    semantic: &Semantic<'_>,
-    node: oxc_semantic::NodeId,
-    kind: Binding,
-) -> (Option<Accepted>, Span) {
+fn accepted_path(semantic: &Semantic<'_>, node: NodeId, kind: Binding) -> (Option<Accepted>, Span) {
     let nodes = semantic.nodes();
     let identifier_span = nodes.get_node(node).kind().span();
     let mut current = node;
@@ -504,6 +662,20 @@ struct ImportShapes<'a, 's> {
     accountant: &'a mut Accountant<'s>,
 }
 
+impl ImportShapes<'_, '_> {
+    /// A load of the artifact declines as `reason`, and one of a specifier this cannot read as itself.
+    fn load(&mut self, specifier: Option<&Expression<'_>>, span: Span, reason: &str) {
+        match specifier.map(Expression::get_inner_expression) {
+            Some(Expression::StringLiteral(literal)) => {
+                if (self.accountant.is_entrypoint)(literal.value.as_str()) {
+                    self.accountant.decline(span, reason);
+                }
+            }
+            _ => self.accountant.decline(span, "unread-specifier"),
+        }
+    }
+}
+
 impl<'ast> Visit<'ast> for ImportShapes<'_, '_> {
     fn visit_ts_import_equals_declaration(
         &mut self,
@@ -527,25 +699,14 @@ impl<'ast> Visit<'ast> for ImportShapes<'_, '_> {
         if let Expression::Identifier(callee) = &call.callee
             && callee.name == "require"
         {
-            let readable = matches!(
-                call.arguments.first().and_then(Argument::as_expression).map(Expression::get_inner_expression),
-                Some(Expression::StringLiteral(literal)) if !(self.accountant.is_entrypoint)(literal.value.as_str())
-            );
-            if !readable {
-                self.accountant.decline(call.span, "require");
-            }
+            let specifier = call.arguments.first().and_then(Argument::as_expression);
+            self.load(specifier, call.span, "require");
         }
         walk::walk_call_expression(self, call);
     }
 
     fn visit_import_expression(&mut self, expression: &oxc_ast::ast::ImportExpression<'ast>) {
-        let readable = matches!(
-            expression.source.get_inner_expression(),
-            Expression::StringLiteral(literal) if !(self.accountant.is_entrypoint)(literal.value.as_str())
-        );
-        if !readable {
-            self.accountant.decline(expression.span, "dynamic-import");
-        }
+        self.load(Some(&expression.source), expression.span, "dynamic-import");
         walk::walk_import_expression(self, expression);
     }
 }

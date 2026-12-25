@@ -21,6 +21,7 @@ const createContext = (files: Record<string, string>, tracked: Record<string, st
   ({
     config: { cwd: '/app' },
     getFiles: () => Object.keys({ ...files, ...tracked }),
+    isGenerated: (file: string) => file.startsWith('/app/styled-system/'),
     // The copy extraction reads — a `parser:before` transform's output when the project holds
     // one, and nothing otherwise, which is what the old `getSourceFile` stub modelled.
     parsedSourceText: (file: string) => tracked[file.replace('/app/', '')],
@@ -70,6 +71,23 @@ describe('collectTokenReferences', () => {
    */
   test('ignores the removed .var alias', () => {
     expect(collect({ 'a.tsx': `token.var('colors.pink.400')` })).toEqual(new Set())
+  })
+
+  // The tokens artifact names the variable of every token, so read as source it kept them all.
+  test("asks nothing on behalf of bamboo's own output", () => {
+    const files = {
+      'styled-system/tokens/index.js': `export const token = (p) => vars[p]\nconst vars = { a: 'var(--colors-teal-300)' }`,
+      'styled-system/patterns/flex.js': `import { token } from '../tokens/index.js'\ntoken(path)`,
+      'a.tsx': `token('spacing.4')`,
+    }
+
+    expect(collect(files)).toEqual(new Set(['--spacing-4']))
+    const { cssVars, reachableFromJs } = collectSourceScans(createContext({ ...files, 'a.tsx': '' }), {
+      keyframeNames: [],
+      elements: false,
+    })
+    expect(cssVars).toEqual(new Set())
+    expect(reachableFromJs).toBe(false)
   })
 
   test('ignores a call that merely ends in token', () => {

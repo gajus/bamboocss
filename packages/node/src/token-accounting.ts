@@ -15,6 +15,7 @@ export type DeclineReason =
   | 'import-equals'
   | 'require'
   | 'dynamic-import'
+  | 'unread-specifier'
   | 'unclassified-import'
   | 'unsupported-import'
   | 'unresolved-reference'
@@ -37,6 +38,15 @@ export type DeclineReason =
  * declaration, which is what they always did, and say so.
  */
 export const failsStrict = (entry: DeclinedReference) => entry.reason === 'unresolved-reference'
+
+/**
+ * Whether a decline has every token declaration kept.
+ *
+ * Not a `require()` or `import()` of a specifier the build cannot read. It could be the artifact,
+ * but whatever it loads asks for a token by calling one, and that call declines where it is written.
+ * Counted, one `import(url)` in a project's server kept its whole theme in the stylesheet.
+ */
+export const keepsEverything = (entry: DeclinedReference) => entry.reason !== 'unread-specifier'
 
 /** A reference the accounting could not resolve, and where to find it. */
 export interface DeclinedReference {

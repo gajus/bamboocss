@@ -426,8 +426,8 @@ export class BambooContext extends Generator {
    * `include` conventionally covers a source tree that `outdir` sits inside — `./src/**` and
    * `src/styled-system` — so the build routinely parses its own output. That is load-bearing
    * rather than accidental, which is why the answer here is "do not report it" rather than
-   * "do not read it": the token and keyframe scans read whatever `include` covers, and a
-   * project that excludes its `outdir` should not lose them.
+   * "do not read it": the element and keyframe scans read whatever `include` covers. The token
+   * scans skip these files, since the tokens artifact names every variable there is.
    */
   isGenerated = (file: string) => {
     const outdir = this.runtime.path.join(...this.paths.root)

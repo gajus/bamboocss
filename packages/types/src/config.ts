@@ -580,7 +580,8 @@ export interface PruneOptions {
    * A local binding named `token` is not the artifact and is not a reference: `token` is the
    * obvious name for a token *object*, and `items.map((token) => token.value)` reads a
    * parameter. Parameters, catch variables, function and class declarations, and a variable
-   * destructured off one of those are all resolved rather than matched by spelling.
+   * destructured off one of those are all resolved rather than matched by spelling. Any other value
+   * called `token`, as a credential is, counts only where it is called or comes from an import.
    *
    * Three things stay invisible: a token named by a path assembled from a value that only
    * exists at runtime, one referenced only from a stylesheet outside `include`, and one used

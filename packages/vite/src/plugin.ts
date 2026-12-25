@@ -4073,9 +4073,9 @@ export const bamboocss = (options: BambooVitePluginOptions = {}): Plugin[] => {
     compilerSfc,
     // `cx` for this project's classes, from the context the compiler folds against: its prefix is
     // what the classes compiled code joins carry.
-    bamboocssCompiledRuntime(async () => {
+    bamboocssCompiledRuntime(async (dev) => {
       const [{ generateCxRuntime }, generation] = await Promise.all([loadNodeModule(), host.ensureGeneration()])
-      return generateCxRuntime(generation.context.utility.prefix)
+      return generateCxRuntime(generation.context.utility.prefix, { checkRecipes: dev })
     }),
   ]
 }

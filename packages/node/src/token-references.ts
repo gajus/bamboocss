@@ -5,7 +5,13 @@ import { isMatch } from 'matcher'
 import { existsSync, statSync } from 'node:fs'
 import type { BambooContext } from './create-context'
 import { readSnapshot, snapshotTexts, sourceSnapshots } from './source-snapshots'
-import { accountSnapshot, type DeclinedReference, failsStrict, type TokenAccounting } from './token-accounting'
+import {
+  accountSnapshot,
+  type DeclinedReference,
+  failsStrict,
+  keepsEverything,
+  type TokenAccounting,
+} from './token-accounting'
 
 /**
  * `token('spacing.4')` and `token.value('colors.red.300')`, including the whitespace a
@@ -79,6 +85,13 @@ function* sourceTexts(ctx: BambooContext): Generator<string> {
   for (const snapshot of sourceSnapshots(ctx)) yield* snapshotTexts(snapshot)
 }
 
+/** `sourceTexts` less bamboo's own output, whose tokens artifact names the variable of every token. */
+function* tokenTexts(ctx: BambooContext): Generator<string> {
+  for (const snapshot of sourceSnapshots(ctx)) {
+    if (!ctx.isGenerated(snapshot.filePath)) yield* snapshotTexts(snapshot)
+  }
+}
+
 /**
  * Collect token references that reading the generated css cannot reveal.
  *
@@ -126,7 +139,7 @@ export function collectTokenReferences(ctx: BambooContext, results: ParserResult
     }
   }
 
-  for (const content of sourceTexts(ctx)) {
+  for (const content of tokenTexts(ctx)) {
     for (const match of content.matchAll(TOKEN_CALL)) paths.add(match[1])
     for (const name of cssVarRefs(content)) vars.add(name)
   }
@@ -328,11 +341,16 @@ const scanSnapshot = (
   const elements = new Set<string>()
   const keyframeHits = new Set<string>()
   let reachable = false
+  // Bamboo's own output, where `include` covers `outdir`, asks for no token: `tokens/index.js` names
+  // the variable of every one, and read as source it kept them all.
+  const generated = ctx.isGenerated(snapshot.filePath)
 
   for (const text of snapshotTexts(snapshot)) {
-    for (const match of text.matchAll(TOKEN_CALL)) tokenPaths.add(match[1]!)
-    for (const name of cssVarRefs(text)) cssVars.add(name)
-    if (!reachable && reachableFromJs(text)) reachable = true
+    if (!generated) {
+      for (const match of text.matchAll(TOKEN_CALL)) tokenPaths.add(match[1]!)
+      for (const name of cssVarRefs(text)) cssVars.add(name)
+      if (!reachable && reachableFromJs(text)) reachable = true
+    }
     if (options.elements) {
       // `(?=…|$)` rather than consuming the delimiter, so an element written at the very end
       // of a file still counts. Lowercased to meet `elementOf`, which lowercases too.
@@ -344,7 +362,7 @@ const scanSnapshot = (
   }
 
   const accounting: TokenAccounting = { paths: new Set<string>(), prefixes: new Set<string>(), declined: [] }
-  accountSnapshot(ctx, snapshot, accounting)
+  if (!generated) accountSnapshot(ctx, snapshot, accounting)
   reconcileAccounting(accounting, resolvedReferences)
 
   return {
@@ -544,7 +562,7 @@ export function pruneTokensForBuild(
   // it comes from cannot see an artifact reached under a configured specifier — `importMap:
   // { tokens: '@acme/design' }` — so a file bounding `colors.` through such an import, beside one
   // unrelated decline, skipped the prefix *and* got no blanket, deleting the category it bounded.
-  if (accounting.prefixes.size && (bounded || !accounting.declined.length || !reachable)) {
+  if (accounting.prefixes.size && (bounded || !accounting.declined.some(keepsEverything) || !reachable)) {
     const prefixes = Array.from(accounting.prefixes)
     const matched: string[] = []
 
@@ -569,7 +587,7 @@ export function pruneTokensForBuild(
   // `failsStrict` for why, and why widening it would fail builds over `import()` calls with
   // nothing to do with tokens.
   const failing = accounting.declined.filter(failsStrict)
-  const reported = accounting.declined.filter((entry) => !failsStrict(entry))
+  const reported = accounting.declined.filter((entry) => !failsStrict(entry) && keepsEverything(entry))
 
   // `keepTokens` and `error` are contradictory requests — one asserts every path resolves, the
   // other declares where the ones that do not will land — so the build stops rather than
@@ -634,7 +652,7 @@ export function pruneTokensForBuild(
         (bounded ? `\`prune.keepTokens\` decides what they keep` : `every token declaration is kept`) +
         `.\n\n${formatDeclined(ctx, reported)}\n\n` +
         `These are shapes the build cannot follow rather than paths you can respell — a component stored ` +
-        `post-transform, a file it could not parse, a barrel it cannot classify, a dynamic \`import()\`. ` +
+        `post-transform, a file it could not parse, a barrel it cannot classify, an \`import()\` of the artifact. ` +
         (bounded
           ? `Nothing checks that they stay inside \`keepTokens\`, which is why it is yours to declare: ` +
             `a read landing outside it loses its declaration. Narrow \`include\`, or widen the patterns.`
@@ -646,7 +664,9 @@ export function pruneTokensForBuild(
   // A decline falls back to what `reachable` would have answered — unless the author declared
   // the bound, which is the whole point of `keepTokens`: it replaces that fallback rather than
   // adding to it, so a single unfollowable reference stops costing every declaration.
-  return ctx.pruneTokens(sheet, vars, !bounded && accounting.declined.length > 0 && reachable)?.reachable ?? 'all'
+  return (
+    ctx.pruneTokens(sheet, vars, !bounded && accounting.declined.some(keepsEverything) && reachable)?.reachable ?? 'all'
+  )
 }
 
 /**
@@ -848,7 +868,7 @@ export const keyframeNames = (ctx: BambooContext) => Object.keys(ctx.config.them
  * 'off' }` keeps the lot.
  */
 export function tokensReachableFromJs(ctx: BambooContext) {
-  for (const content of sourceTexts(ctx)) {
+  for (const content of tokenTexts(ctx)) {
     if (reachableFromJs(content)) return true
   }
 

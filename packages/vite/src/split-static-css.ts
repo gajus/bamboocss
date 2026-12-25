@@ -129,7 +129,7 @@ const utilityKey = (name: string) => (name.includes(':') ? name.slice(0, name.in
 // so that proof applies only to the element carrying the class itself.
 // See componentClass in core for the position encoded in a recipe name.
 const recipePosition = (name: string, reach: string) =>
-  reach === '' ? /(?:^|-)_r-([a-z0-9]+)-[a-z0-9]{11}$/.exec(name)?.[1] : undefined
+  reach === '' ? /(?:^|-)_r-([a-z0-9]+)-[\w-]{6}$/.exec(name)?.[1] : undefined
 
 /** Read compiled selectors and the layers they stand in. */
 const createReader = (session: StaticCompilationSession) => {

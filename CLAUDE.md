@@ -126,9 +126,11 @@ own `styled-system` answers wrong.
 
 **The compiler emits atomic utilities and component recipes.** `css()` and patterns use mergeable atoms in `utilities`.
 Recipe classes in `recipes` group a base, variant value or compound per slot. The class key includes the position so
-equal-specificity rules keep declaration order. Dynamic calls select independent fragments. `cx()` merges utility atoms
-and rejects recipe results. Apply recipe and slot results directly. Express supported styling choices as variants and
-keep layout between components on the parent. Avoid manual joins as a substitute for `cx()`.
+equal-specificity rules keep declaration order, and codes the styles in six characters; a build in which two collide
+fails (`componentRules`). Dynamic calls select independent fragments. `cx()` merges utility atoms and rejects recipe
+results: the types, the compiler and the dev server's runtime do, and a production build's `cx` leaves the check out
+(`checkRecipes`). Apply recipe and slot results directly. Express supported styling choices as variants and keep layout
+between components on the parent. Avoid manual joins as a substitute for `cx()`.
 
 `pruneStaticCss` limits the simple selectors per rule and warns if the stylesheet exceeds Chromium's selector limit. The
 Vite plugin can report costly selectors with `reportSelectors`.
@@ -183,6 +185,19 @@ the client completes; until it did, no check at the end of a run ever ran there.
 sheet from `vite:css-post`'s own hook and Astro notes it in the next, so `bamboocssCssSettled` is spliced between the
 two. `sandbox/runtime-perf/__tests__/linked-server-sheets.test.ts` builds a stand-in for Astro under both bundlers, and
 CI's Astro job a real site, whose `check-styled.mjs` asks each page's own sheets for its rules.
+
+**A sheet can be renamed after a framework wrote its name down.** A style only a later environment holds has
+`finalizeDeferredSheets` put a rule back into a sheet already on disk, which moves it to a new name. The references
+bundlers report are rewritten, and so are those in text files found by walking the output directories
+(`unreportedFiles`), as React Router writes its browser manifest itself while the server's build loads a module. A
+script rewritten so has the integrity recorded for it replaced too.
+`sandbox/runtime-perf/__tests__/written-manifest.test.ts` builds a stand-in for React Router under both bundlers.
+
+**One token reference the build cannot follow keeps the whole theme,** so a decline has to be about the artifact. A
+value merely called `token` declines only where it is used as the artifact is (`asks_for_token` in
+`packages/native-extractor/src/token_accounting.rs`) or comes from an import, a load of an unreadable specifier declines
+without keeping anything (`keepsEverything`), and the token scans skip `outdir`, whose `tokens/index.js` names every
+variable. A production app's 647 token declarations are 424.
 
 **Multi-environment builds can read styles ahead of time.** `readProjectStyles` batches the project scripts when
 splitting sheets before all renderers have compiled. `takePrepared` reuses each analysis only for the same source and

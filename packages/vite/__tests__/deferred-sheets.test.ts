@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -126,6 +127,28 @@ describe('finalizing a deferred stylesheet on disk', () => {
 
     // Nothing was removed from source this time, so the loss history is empty.
     expect(active.prunedClasses).toEqual(new Set())
+  })
+
+  test('rewrites a file no bundler reported, and the integrity taken from what it rewrites', () => {
+    const both = ['w_[12.5px]', 'h_[345.6789px]']
+    const integrityOf = (text: string) => `sha384-${createHash('sha384').update(text).digest('base64')}`
+    const manifest = join(client, 'assets/manifest-abc.js')
+    writeFileSync(manifest, `window.manifest = ${JSON.stringify({ css: [`/${provisionalName}`] })}`)
+    const list = () => [manifest, join(client, CHUNK)].map((file) => integrityOf(readFileSync(file, 'utf8')))
+    const integrity = join(server, 'integrity.js')
+    writeFileSync(integrity, `export default ${JSON.stringify(list())}`)
+    // A package installed beside the output is not the build's.
+    mkdirSync(join(client, 'node_modules'))
+    writeFileSync(join(client, 'node_modules/kept.js'), provisionalName)
+
+    const [result] = finalizeDeferredSheets([deferred], session(both), {
+      requiredClasses: required(both),
+      outputs: outputs(),
+    })
+
+    expect(readFileSync(manifest, 'utf8')).toBe(`window.manifest = ${JSON.stringify({ css: [`/${result!.renamed}`] })}`)
+    expect(readFileSync(integrity, 'utf8')).toBe(`export default ${JSON.stringify(list())}`)
+    expect(readFileSync(join(client, 'node_modules/kept.js'), 'utf8')).toBe(provisionalName)
   })
 
   test('carries a chunk sourcemap across the rewrite', () => {

@@ -1,17 +1,17 @@
-import { hash32, hash32b } from '@bamboocss/shared'
+import { atomKeyCode, BambooError } from '@bamboocss/shared'
 import type { Dict } from '@bamboocss/types'
 
 /**
  * A recipe contributes one rule per nonempty fragment, independently for each slot.
  * The position is part of the key. Sharing a declaration block across positions would
  * let a later axis lose to an earlier one in another recipe.
+ *
+ * Six characters code the fragment, 36 bits: two of 4,000 fragments at one position share a name
+ * about once in 8,000 projects, and a build that has two fails (`componentRules`).
  */
 export function componentClass(prefix: string, position: number, styles: Dict): string {
   if (!hasDeclaration(styles)) return ''
-  const key = JSON.stringify(styles)
-  const digest =
-    hash32(key).toString(36).padStart(7, '0') + (hash32b(key, 0x811c9dc5) & 0xffff).toString(36).padStart(4, '0')
-  return (prefix ? prefix + '-' : '') + '_r-' + position.toString(36) + '-' + digest
+  return (prefix ? prefix + '-' : '') + '_r-' + position.toString(36) + '-' + atomKeyCode(JSON.stringify(styles))
 }
 
 function hasDeclaration(styles: Dict): boolean {
@@ -39,7 +39,16 @@ export function componentRules(
     if (!value || typeof value !== 'object') return
     const styles = value as Dict
     const name = componentClass(prefix, position, styles)
-    if (name) rules.set(name, { position, styles })
+    if (!name) return
+    const known = rules.get(name)
+    if (known && known.styles !== styles && JSON.stringify(known.styles) !== JSON.stringify(styles)) {
+      throw new BambooError(
+        'CONFIG_ERROR',
+        `Two recipe styles hash to one class name, \`${name}\`, so each would apply both. Change either, ` +
+          `such as by reordering its declarations:\n\n${JSON.stringify(known.styles)}\n${JSON.stringify(styles)}`,
+      )
+    }
+    rules.set(name, { position, styles })
   }
   const add = (position: number, fragment: unknown) => {
     if (!config.slots) return take(position, fragment)

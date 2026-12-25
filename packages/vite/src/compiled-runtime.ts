@@ -25,18 +25,25 @@ export const compiledRuntimeSource = (cx: string) => `${compiledRuntime.content}
  * Serves `virtual:bamboo/compiled`. @see COMPILED_RUNTIME_ID
  *
  * `cx` is asked for on every load rather than once, since it is the current config's: a dev server
- * restarts when the config changes, and loads the module again.
+ * restarts when the config changes, and loads the module again. `dev` is whether one is asking.
  */
-export const bamboocssCompiledRuntime = (cx: () => Promise<string>): Plugin => ({
-  name: 'bamboocss:compiled-runtime',
+export const bamboocssCompiledRuntime = (cx: (dev: boolean) => Promise<string>): Plugin => {
+  let dev = false
+  return {
+    name: 'bamboocss:compiled-runtime',
 
-  resolveId(id) {
-    return id === COMPILED_RUNTIME_ID || id === RESOLVED_ID ? RESOLVED_ID : null
-  },
+    configResolved(config) {
+      dev = config.command === 'serve'
+    },
 
-  async load(id) {
-    // A dev server can re-request a module with a timestamp query once it has been invalidated.
-    if (id.split('?')[0] !== RESOLVED_ID) return null
-    return compiledRuntimeSource(await cx())
-  },
-})
+    resolveId(id) {
+      return id === COMPILED_RUNTIME_ID || id === RESOLVED_ID ? RESOLVED_ID : null
+    },
+
+    async load(id) {
+      // A dev server can re-request a module with a timestamp query once it has been invalidated.
+      if (id.split('?')[0] !== RESOLVED_ID) return null
+      return compiledRuntimeSource(await cx(dev))
+    },
+  }
+}

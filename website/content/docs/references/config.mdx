@@ -642,13 +642,19 @@ Bamboo resolves the binding rather than the spelling, so a parameter (destructur
 function or class declaration, a named function or class expression, a variable destructured off one of those, and a
 type or class member named `token` are all skipped.
 
-What still declines is anything whose value the build cannot see:
+Nor is a value a token reference for being called `token`: `const { token } = await signIn()` sent as a header, or
+`session.token`. What still declines is one the build cannot see that is used as the artifact is, called or taken from
+an import:
 
 ```ts
-const { token } = useTheme() // an initializer that could be the artifact, through a barrel
-const { token } = ui // a namespace import, likewise
+const { token } = useTheme()
+token(key) // could be the artifact, through a barrel
+const { token } = ui // an import, likewise
 theme.token(key) // a member on an object bamboo never bound
 ```
+
+An `import()` or `require()` of a path the build cannot read keeps nothing by itself, since what it loads has to call
+`token` to ask for one. Neither does Bamboo's own `outdir`, where `include` covers it.
 
 #### prune.keepTokens
 

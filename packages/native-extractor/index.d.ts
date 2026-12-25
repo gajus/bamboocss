@@ -153,6 +153,8 @@ export interface NativeTokenDecline {
     | 'import-equals'
     | 'require'
     | 'dynamic-import'
+    /** A `require()` or `import()` of something other than a string. */
+    | 'unread-specifier'
     | 'unclassified-import'
     | 'unsupported-import'
     | 'unresolved-reference'

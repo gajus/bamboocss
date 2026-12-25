@@ -54,9 +54,9 @@ describe('splitting the sheet per chunk', () => {
   })
 
   test('same-axis alternatives split only on their own element', () => {
-    const a = 'app-_r-1-00000000001'
-    const b = 'app-_r-1-00000000002'
-    const other = 'app-_r-2-00000000003'
+    const a = 'app-_r-1-aB3-_1'
+    const b = 'app-_r-1-aB3-_2'
+    const other = 'app-_r-2-aB3-_3'
     const split = (right: string, selector = '') => {
       const input = `@layer recipes{.${a}${selector}{color:red}.${right}${selector}{color:blue}}:root{--made-with-bamboo:🌱}`
       const plan = planOf([[right, 'route.js']], { together: [a + ' ' + right] })

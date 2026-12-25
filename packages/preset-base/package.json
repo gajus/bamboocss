@@ -1,6 +1,6 @@
 {
   "name": "@bamboocss/preset-base",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "The base preset for Bamboo CSS that contains the conditions and utilities",
   "homepage": "https://bamboocss.com",
   "license": "MIT",

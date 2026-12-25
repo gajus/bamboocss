@@ -1,5 +1,14 @@
 # @bamboocss/token-dictionary
 
+## 2.0.2
+
+### Patch Changes
+
+- Updated dependencies [8c4e975]
+  - @bamboocss/types@2.0.2
+  - @bamboocss/logger@2.0.2
+  - @bamboocss/shared@2.0.2
+
 ## 2.0.1
 
 ### Patch Changes

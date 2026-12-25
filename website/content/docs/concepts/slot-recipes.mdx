@@ -86,8 +86,12 @@ that adjusts the control and label together. Slot classes work independently of 
 
 ### Compound Variants
 
-Compound variants apply style overrides to a slot based on a combination of variants. For example, to change the
-checkbox control's border color based on its `size` and `isChecked` variants:
+Apply [variant ownership](/docs/concepts/recipes#give-each-variant-axis-a-clear-responsibility) **per slot**. Two axes
+can set `color` on different slots without competing. If both would set `color` on the same slot under the same
+conditions, give one axis control and put the exception in a compound variant.
+
+Here `size` controls the checkbox dimensions and label font size. `isChecked` controls the background. Only a small,
+checked control gets a green border.
 
 ```ts filename="checkbox.recipe.ts"
 import { sva, type RecipeVariantProps } from '../styled-system/css'
@@ -114,8 +118,12 @@ export type CheckboxVariants = RecipeVariantProps<typeof checkbox>
 
 ### Targeting slots
 
-Generated classes carry no slot or recipe identity, so add a semantic data attribute when one slot must target another
-in the DOM. For example, to style the button text from the `root` slot:
+[Style each slot directly](/docs/concepts/writing-styles#style-elements-directly) when you control the markup. If a
+variant changes several parts, set their styles together in that variant.
+
+A selector is useful when one part responds to a browser state on another. Here, hovering anywhere on the button
+underlines only its text. Use a stable `data-slot` attribute for that relationship. Generated class names carry no slot
+identity.
 
 ```tsx
 import { sva } from '../styled-system/css'
@@ -124,24 +132,29 @@ const button = sva({
   slots: ['root', 'text'],
   base: {
     root: {
-      bg: 'blue.500',
       _hover: {
-        // v--- 🎯 this will target the `text` slot
-        '& [data-slot="text"]': {
-          color: 'white',
-        },
+        '& > [data-slot="text"]': { textDecorationLine: 'underline' },
       },
     },
+    text: { fontWeight: 'medium' },
   },
 })
 
-const classes = button()
-;<button className={classes.root}>
-  <span data-slot="text" className={classes.text} />
-</button>
+export function DetailsButton() {
+  const classes = button()
+  return (
+    <button type="button" className={classes.root}>
+      <span data-slot="text" className={classes.text}>
+        Details
+      </span>
+      <span aria-hidden="true"> →</span>
+    </button>
+  )
+}
 ```
 
-The selector is stable across compact-name modes and does not couple application behavior to generated CSS names.
+The `>` limits the rule to direct children. If you wrap the text or render it through a portal, the slot class still
+applies but the hover selector no longer matches.
 
 ### TypeScript Guide
 

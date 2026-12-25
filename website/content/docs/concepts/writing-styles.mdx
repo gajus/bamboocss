@@ -211,24 +211,66 @@ Bamboo supports the native CSS nesting syntax. Use the `&` selector to create ne
 />
 ```
 
-You can also target children and siblings using the `&` syntax.
+### Style elements directly
 
-```jsx
-<div
-  className={css({
-    bg: 'red.400',
-    '& span': {
-      color: 'pink.400',
-    },
-  })}
-/>
+**When you control the markup, put the class on the element it styles.** Use `css()` for an individual element or a
+[slot recipe](/docs/concepts/slot-recipes) for parts of a component that belong together.
+
+For example, these selectors assume the icon is a direct child of the card header. Adding a wrapper breaks the icon
+style, and adding a second SVG beside it gives both icons the same color.
+
+```tsx
+import { css } from '../styled-system/css'
+
+const card = css({
+  padding: '4',
+  '& > header': { display: 'flex' },
+  '& > header > svg': { color: 'gray.500' },
+})
 ```
 
-We recommend not using descendant selectors. `& span` is `(0,1,1)` where a class is `(0,1,0)`, and both are in
-`utilities`, where specificity decides, so it silently outranks any `css()` applied to that span directly. See
-[inside a layer, specificity still decides](/docs/concepts/cascade-layers#inside-a-layer-specificity-still-decides).
+Give the header and icon their own slots so the styles follow those elements as the markup changes.
 
-Colocating styles directly on the element is the preferred way of writing styles in Bamboo.
+```tsx
+import { sva } from '../styled-system/css'
+
+const card = sva({
+  slots: ['root', 'header', 'icon'],
+  base: {
+    root: { padding: '4' },
+    header: { display: 'flex' },
+    icon: { color: 'gray.500' },
+  },
+})
+
+export function StatusCard() {
+  const styles = card()
+  return (
+    <article className={styles.root}>
+      <header className={styles.header}>
+        <svg className={styles.icon} width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="4" fill="currentColor" />
+        </svg>
+        Available
+      </header>
+    </article>
+  )
+}
+```
+
+Direct classes keep selectors simple and avoid
+[specificity surprises](/docs/concepts/cascade-layers#inside-a-layer-specificity-still-decides). They also give Bamboo
+more freedom to [split CSS across routes](/docs/installation/vite#per-route-stylesheets). When two ancestors can style
+the same descendant, Bamboo may need to keep their rules together to preserve which one wins.
+
+Use descendant selectors for [rendered Markdown or CMS content](/docs/theming/typography), or when a
+[third-party component](/docs/concepts/slot-recipes#one-class-that-reaches-its-parts) only accepts a class on its root.
+Keep each selector as narrow as the markup allows. For a part that responds to another part’s hover state, see
+[Targeting slots](/docs/concepts/slot-recipes#targeting-slots). Conditions like `&:hover` and `_focus` still style the
+element itself.
+
+To flag selectors that style another element, enable the optional
+[`bamboo/no-descendant-selectors` rule](/docs/concepts/cascade-layers#inside-a-layer-specificity-still-decides).
 
 ### Using Pseudo Props
 

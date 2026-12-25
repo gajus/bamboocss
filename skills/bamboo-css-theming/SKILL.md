@@ -217,7 +217,9 @@ export const card = sva({
 - Boolean variants are `true` and `false` keys. Keep them for things that are really binary.
 - Each axis selects a class independently. Base styles come first, then axes in declaration order, then matching
   compounds in array order. A slot recipe does this per slot. Keep recipe and slot results out of `cx()`.
-- A matching compound adds its own class for each styled slot. Use it for interactions between axes.
+- Prefer one axis per property on the same slot under the same conditions. Let `size` control padding and `tone` control
+  color. Put a special color for small primary buttons in `compoundVariants` so it works in either axis order. Check
+  omitted selections against `defaultVariants`.
 - A selection cannot be responsive. Put the condition in the variant's styles:
   `size: { sm: { fontSize: { base: 'sm', md: 'md' } } }`.
 - One recipe for several palettes: `colorPalette: 'blue'` on the element or a variant, with `bg: 'colorPalette.600'` in

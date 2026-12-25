@@ -159,8 +159,9 @@ Not failures: `not-imported` (a local function with the same name), `overlapping
 - An array is not a responsive value. `fontSize: ['sm', 'lg']` throws.
 - A nested selector needs `&`: `'& svg'`, `'&:has(svg)'`, `'&[data-state=open]'`. Without it the key is
   `unknown-condition` and the build fails.
-- Style the element you are on. Within one layer, `'& p'` is more specific than a class on the `<p>`, so it wins over
-  that class with nothing to report.
+- When you control the markup, style each element directly. Use `css()` on the element or give it a slot in `sva()`.
+  Reserve descendant selectors for markup you cannot style directly (Markdown, CMS content or third-party internals) or
+  a part that responds to another element’s browser state.
 
 ## Composition
 

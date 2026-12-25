@@ -198,11 +198,10 @@ It does not draw a component boundary, though — a card nested in that article 
 `& :is(p, li) a` — and it does not change the arithmetic: `& > p` is `(0,1,1)` too, so it still outranks a class on the
 paragraph it matches.
 
-Putting the styles on the element itself avoids the question. That is the
-[recommendation for nested styles](/docs/concepts/writing-styles#native-css-nesting) generally.
+When you control the markup, [style each element directly](/docs/concepts/writing-styles#style-elements-directly).
 
-To enforce it, `@bamboocss/eslint-plugin` reports every nested selector that reaches another element, scoped or not,
-since each outranks a class on what it matches:
+The optional `bamboo/no-descendant-selectors` rule flags nested selectors that style another element, including direct
+children. Enable it in your [ESLint configuration](/docs/guides/linting).
 
 ```js filename="eslint.config.js"
 rules: {

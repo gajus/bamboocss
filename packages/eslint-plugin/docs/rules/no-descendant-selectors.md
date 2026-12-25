@@ -4,8 +4,8 @@
 
 <!-- end auto-generated rule header -->
 
-Cascade layers do not help here: two `css()` calls are always in the same layer, so specificity decides, and a nested
-selector is more specific than a class.
+A selector like `& p` can override a utility applied directly to the paragraph. Both are in `utilities`, where Bamboo
+preserves the more specific selector’s priority.
 
 ```jsx
 const prose = css({ '& p': { fontSize: '14.5px' } }) // (0,1,1)
@@ -25,13 +25,12 @@ including the ones in a navigation card that styles itself.
 
 ## How to fix it
 
-**Style the element itself.** That is the recommendation for
-[nested styles](https://bamboocss.com/docs/concepts/writing-styles#native-css-nesting) generally.
+**Style the element itself.** Apply `css()` directly or give each part of a component its own slot. See
+[Style elements directly](https://bamboocss.com/docs/concepts/writing-styles#style-elements-directly) for an example
+using `sva()`.
 
-**Scoping is worth doing, and does not satisfy this rule.** `& > p` and `& :is(p, li) a` bound what a selector can
-reach, which stops a prose block from underlining the anchors in a card nested inside it. But `& > p` is `(0,1,1)` as
-well, so it still outranks a class on the paragraph it matches: the collision is narrowed, not removed, and the rule
-reports it.
+Changing `& p` to `& > p` narrows the match to direct children. Both selectors have specificity `(0,1,1)` and both style
+a different element, so the rule reports either form.
 
 ## When not to use it
 

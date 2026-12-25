@@ -134,10 +134,42 @@ const button = cva({
 })
 ```
 
+### Give each variant axis a clear responsibility
+
+An axis is one choice a caller makes, such as `size` or `tone`. **Prefer one axis per property on a given element under
+the same conditions.** For example, let `size` control padding and `tone` control text color.
+
+Bamboo allows both axes to set `color`. If `size.small` sets red and `tone.primary` sets blue, the later axis wins at
+equal specificity. Reordering the axes can then change the button’s appearance.
+
+If only a small primary button should have red text, express that exception in `compoundVariants`.
+
+```ts
+import { cva } from '../styled-system/css'
+
+export const button = cva({
+  variants: {
+    size: {
+      small: { padding: '2' },
+      large: { padding: '4' },
+    },
+    tone: {
+      primary: { color: 'blue.700' },
+      secondary: { color: 'gray.700' },
+    },
+  },
+  compoundVariants: [{ size: 'small', tone: 'primary', css: { color: 'red.700' } }],
+})
+```
+
+A small primary button now gets red text regardless of axis order. A small secondary button keeps its gray text. With
+`button({ size: 'small' })` the recipe sets no color because this example has no default tone. Set
+`defaultVariants: { tone: 'primary' }` if omitting the tone should select primary.
+
 ### Compound Variants
 
-Compound variants combine multiple variants to create more complex sets of styles. The `compoundVariants` property takes
-an array of objects, each a set of conditions that must be met for its styles to apply:
+Each entry in `compoundVariants` applies its `css` when all its conditions match. An array of values for one axis
+matches any of those values.
 
 ```js
 import { cva } from '../styled-system/css'
@@ -541,7 +573,8 @@ export const Demo = {
 ## Best Practices
 
 - Put shared styles in `base` and expose supported choices as variants.
-- Use `compoundVariants` for styles that depend on a combination of choices.
+- [Give each variant axis a clear responsibility](#give-each-variant-axis-a-clear-responsibility). Use
+  `compoundVariants` for styles that depend on a combination of choices.
 - Apply the result directly. Avoid merging or concatenating classes to customize the component.
 - Let the parent control layout between components. Use tokens for shared theme values.
 

@@ -7,6 +7,9 @@
   // adapter and Worker entry point in addition to this assets binding.
   "assets": {
     "directory": "./build/client",
-    "not_found_handling": "single-page-application",
+    // Every page is a file, so an address without one gets `404.html` and a 404. The router
+    // depends on that status: it fetches a page's `.data` file as the reader follows a link, and
+    // reads whatever comes back as data unless it is an error.
+    "not_found_handling": "404-page",
   },
 }

@@ -22,6 +22,11 @@
 # be the directory holding its children.
 /docs/*.mdx                /llms/:splat.mdx                301
 
+# Page data, which the router fetches as a reader moves between pages. Cloudflare ends the address
+# of a page opened directly with a slash, so pressing Back to it asks for `<path>/_.data`, while the
+# build writes `<path>.data`.
+/docs/*/_.data             /docs/:splat.data               302
+
 # Category summaries are files named <category>.txt so they can coexist with the
 # <category>/ directory alongside them. This keeps the extensionless URL working.
 # A placeholder matches neither `/` nor `.`, so this catches `/llms/concepts`

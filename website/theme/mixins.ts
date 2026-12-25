@@ -4,7 +4,8 @@ export const mixins = defineMixins({
   bamboo: {
     h1: {
       value: {
-        fontSize: '14.5rem',
+        // Three digits at 14.5rem are wider than a phone.
+        fontSize: 'min(14.5rem, 45vw)',
         lineHeight: '1',
         letterSpacing: 'tighter',
       },

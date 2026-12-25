@@ -1,5 +1,17 @@
 # @bamboocss/dev
 
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies [44e69f3]
+  - @bamboocss/types@2.0.3
+  - @bamboocss/node@2.0.3
+  - @bamboocss/logger@2.0.3
+  - @bamboocss/preset-bamboo@2.0.3
+  - @bamboocss/preset-base@2.0.3
+  - @bamboocss/shared@2.0.3
+
 ## 2.0.2
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @bamboocss/mcp
 
+## 2.0.3
+
+### Patch Changes
+
+- @bamboocss/node@2.0.3
+- @bamboocss/logger@2.0.3
+- @bamboocss/token-dictionary@2.0.3
+
 ## 2.0.2
 
 ### Patch Changes

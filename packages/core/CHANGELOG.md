@@ -1,5 +1,19 @@
 # @bamboocss/core
 
+## 2.0.3
+
+### Patch Changes
+
+- 44e69f3: Leave out the variables of a `colorPalette` that nothing reads, and the tokens only they used. Setting a
+  palette used to define one for every shade in the theme. `prune: { tokens: false }` keeps them all, and
+  `prune.keepTokens` keeps those it names, as `colors.colorPalette.*`.
+- Updated dependencies [44e69f3]
+  - @bamboocss/types@2.0.3
+  - @bamboocss/logger@2.0.3
+  - @bamboocss/token-dictionary@2.0.3
+  - @bamboocss/is-valid-prop@2.0.3
+  - @bamboocss/shared@2.0.3
+
 ## 2.0.2
 
 ### Patch Changes

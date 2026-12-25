@@ -1,5 +1,12 @@
 # @bamboocss/logger
 
+## 2.0.0
+
+### Patch Changes
+
+- Updated dependencies [cc374c1]
+  - @bamboocss/types@2.0.0
+
 ## 1.69.0
 
 ### Patch Changes
